@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://energyiq.local/contracts/schemas/mcp-tools-v1.schema.json",
+  "title": "EnergyIQ Bounded MCP Tool Definitions v1 (Reserved Draft - Phase 5)",
+  "description": "Reserved contract draft for bounded, non-destructive MCP tools inside services/ai-engine/app/mcp/. Not implemented in Phase 1 runtime.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "provenanceDefault", "unitSystem", "tools"],
+  "properties": {
+    "schemaVersion": { "type": "string", "const": "1.0.0" },
+    "provenanceDefault": {
+      "type": "string",
+      "enum": ["SIMULATED", "PREDICTED", "OPTIMIZED_RECOMMENDATION", "HISTORICAL", "EXTERNAL"]
+    },
+    "unitSystem": { "type": "string", "const": "SI" },
+    "tools": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "description", "mutatesState", "requiresConfirmation", "inputSchema"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^energyiq_[a-z0-9_]+$"
+          },
+          "description": { "type": "string", "minLength": 10 },
+          "mutatesState": { "type": "boolean", "const": false },
+          "requiresConfirmation": { "type": "boolean" },
+          "inputSchema": {
+            "type": "object",
+            "required": ["type", "additionalProperties"],
+            "properties": {
+              "type": { "type": "string", "const": "object" },
+              "additionalProperties": { "type": "boolean", "const": false },
+              "properties": { "type": "object" },
+              "required": {
+                "type": "array",
+                "items": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

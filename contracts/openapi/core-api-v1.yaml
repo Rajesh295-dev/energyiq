@@ -1,0 +1,551 @@
+openapi: 3.1.0
+info:
+  title: EnergyIQ Core API
+  version: 1.0.0
+  description: |
+    Public REST API for EnergyIQ — Gautam University Energy Digital Twin (Phase 1 Foundation).
+    Gautam University is a fictional university. All campus, asset, link, and scenario records
+    carry explicit `SIMULATED` provenance and SI units.
+  license:
+    name: Portfolio / Educational Use
+servers:
+  - url: http://127.0.0.1:8081
+    description: Local development server
+tags:
+  - name: Campus
+    description: Fictional campus catalog, energy assets, and feeder links
+  - name: Scenarios
+    description: Seeded deterministic simulation scenario definitions
+  - name: System
+    description: Service health, readiness, and dependency diagnostics
+paths:
+  /api/v1/campus:
+    get:
+      operationId: getCampus
+      tags: [Campus]
+      summary: Get canonical Gautam University campus metadata and summary counts
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+      responses:
+        "200":
+          description: Campus metadata retrieved
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/CorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CampusResponse"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /api/v1/assets:
+    get:
+      operationId: listAssets
+      tags: [Campus]
+      summary: List energy assets with optional category filter
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - name: category
+          in: query
+          required: false
+          description: Filter assets by category enum
+          schema:
+            $ref: "#/components/schemas/AssetCategory"
+      responses:
+        "200":
+          description: Asset list retrieved
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/CorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AssetListResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /api/v1/assets/{assetId}:
+    get:
+      operationId: getAssetById
+      tags: [Campus]
+      summary: Get detailed physical ratings and connected links for one asset
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - name: assetId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^[a-z0-9-]+$"
+            maxLength: 64
+      responses:
+        "200":
+          description: Asset detail retrieved
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/CorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AssetDetailResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /api/v1/links:
+    get:
+      operationId: listLinks
+      tags: [Campus]
+      summary: List directed electrical distribution links for the campus microgrid
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+      responses:
+        "200":
+          description: Distribution link list retrieved
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/CorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LinkListResponse"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /api/v1/scenarios:
+    get:
+      operationId: listScenarios
+      tags: [Scenarios]
+      summary: List seeded deterministic scenario definitions
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+      responses:
+        "200":
+          description: Scenario list retrieved
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/CorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScenarioListResponse"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /api/v1/system/status:
+    get:
+      operationId: getSystemStatus
+      tags: [System]
+      summary: Aggregated operational readiness across core-api, database, and ai-engine
+      description: |
+        Returns `DEGRADED` within the bounded timeout when the downstream AI engine is
+        unreachable or unhealthy; campus catalog endpoints remain available.
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+      responses:
+        "200":
+          description: System status snapshot (operational health, not physical telemetry)
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/CorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SystemStatusResponse"
+components:
+  parameters:
+    CorrelationIdHeader:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      schema:
+        type: string
+        pattern: "^[A-Za-z0-9._-]{8,64}$"
+  headers:
+    CorrelationId:
+      description: Correlation ID propagated across service boundaries
+      schema:
+        type: string
+  responses:
+    ValidationError:
+      description: Invalid request parameter or path identifier
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotFoundError:
+      description: Requested resource was not found
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    InternalError:
+      description: Unexpected server error without internal stack traces
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+  schemas:
+    Provenance:
+      type: string
+      enum:
+        - SIMULATED
+        - HISTORICAL
+        - PREDICTED
+        - EXTERNAL
+        - OPTIMIZED_RECOMMENDATION
+    AssetCategory:
+      type: string
+      enum:
+        - ACADEMIC
+        - RESIDENCE
+        - LIBRARY
+        - RESEARCH
+        - ADMINISTRATIVE
+        - SOLAR_PV
+        - BATTERY_STORAGE
+        - EV_CHARGING
+        - UTILITY_GRID
+    LinkTier:
+      type: string
+      enum:
+        - MV_FEEDER
+        - LV_DISTRIBUTION
+        - PV_INTERCONNECT
+    ServiceStatus:
+      type: string
+      enum: [UP, DEGRADED, DOWN]
+    CampusResponse:
+      type: object
+      required:
+        - id
+        - name
+        - isFictional
+        - provenance
+        - timezone
+        - currencyCode
+        - canvasWidth
+        - canvasHeight
+        - schemaVersion
+        - assetCount
+        - linkCount
+        - scenarioCount
+        - categoryCounts
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        isFictional:
+          type: boolean
+        provenance:
+          $ref: "#/components/schemas/Provenance"
+        timezone:
+          type: string
+        currencyCode:
+          type: string
+          minLength: 3
+          maxLength: 3
+        canvasWidth:
+          type: integer
+          minimum: 1
+        canvasHeight:
+          type: integer
+          minimum: 1
+        schemaVersion:
+          type: string
+        assetCount:
+          type: integer
+          minimum: 0
+        linkCount:
+          type: integer
+          minimum: 0
+        scenarioCount:
+          type: integer
+          minimum: 0
+        categoryCounts:
+          type: object
+          additionalProperties:
+            type: integer
+            minimum: 0
+    EnergyAssetSummary:
+      type: object
+      required:
+        - id
+        - campusId
+        - name
+        - category
+        - description
+        - schematicX
+        - schematicY
+        - provenance
+        - unitSystem
+      properties:
+        id:
+          type: string
+        campusId:
+          type: string
+        name:
+          type: string
+        category:
+          $ref: "#/components/schemas/AssetCategory"
+        description:
+          type: string
+        schematicX:
+          type: number
+          minimum: 0
+          maximum: 1000
+        schematicY:
+          type: number
+          minimum: 0
+          maximum: 650
+        ratedLoadKw:
+          type: [number, "null"]
+          minimum: 0
+        ratedGenerationKw:
+          type: [number, "null"]
+          minimum: 0
+        energyCapacityKwh:
+          type: [number, "null"]
+          exclusiveMinimum: 0
+        maxChargeKw:
+          type: [number, "null"]
+          exclusiveMinimum: 0
+        maxDischargeKw:
+          type: [number, "null"]
+          exclusiveMinimum: 0
+        socMinPct:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 100
+        socMaxPct:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 100
+        initialSocPct:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 100
+        roundTripEfficiency:
+          type: [number, "null"]
+          exclusiveMinimum: 0
+          maximum: 1
+        chargerCount:
+          type: [integer, "null"]
+          minimum: 1
+        flexibleLoadRatio:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 1
+        maxImportKw:
+          type: [number, "null"]
+          exclusiveMinimum: 0
+        maxExportKw:
+          type: [number, "null"]
+          minimum: 0
+        provenance:
+          $ref: "#/components/schemas/Provenance"
+        unitSystem:
+          type: string
+    DistributionLinkDto:
+      type: object
+      required:
+        - id
+        - campusId
+        - sourceAssetId
+        - targetAssetId
+        - tier
+        - capacityKw
+        - lineLossFactor
+        - provenance
+      properties:
+        id:
+          type: string
+        campusId:
+          type: string
+        sourceAssetId:
+          type: string
+        targetAssetId:
+          type: string
+        tier:
+          $ref: "#/components/schemas/LinkTier"
+        capacityKw:
+          type: number
+          exclusiveMinimum: 0
+        lineLossFactor:
+          type: number
+          minimum: 0
+          exclusiveMaximum: 0.2
+        provenance:
+          $ref: "#/components/schemas/Provenance"
+    AssetListResponse:
+      type: object
+      required: [schemaVersion, provenance, unitSystem, assets]
+      properties:
+        schemaVersion:
+          type: string
+        provenance:
+          $ref: "#/components/schemas/Provenance"
+        unitSystem:
+          type: string
+        assets:
+          type: array
+          items:
+            $ref: "#/components/schemas/EnergyAssetSummary"
+    AssetDetailResponse:
+      type: object
+      required: [schemaVersion, asset, inboundLinks, outboundLinks]
+      properties:
+        schemaVersion:
+          type: string
+        asset:
+          $ref: "#/components/schemas/EnergyAssetSummary"
+        inboundLinks:
+          type: array
+          items:
+            $ref: "#/components/schemas/DistributionLinkDto"
+        outboundLinks:
+          type: array
+          items:
+            $ref: "#/components/schemas/DistributionLinkDto"
+    LinkListResponse:
+      type: object
+      required: [schemaVersion, provenance, unitSystem, links]
+      properties:
+        schemaVersion:
+          type: string
+        provenance:
+          $ref: "#/components/schemas/Provenance"
+        unitSystem:
+          type: string
+        links:
+          type: array
+          items:
+            $ref: "#/components/schemas/DistributionLinkDto"
+    ScenarioDefinitionDto:
+      type: object
+      required:
+        - id
+        - campusId
+        - name
+        - description
+        - randomSeed
+        - timestepMinutes
+        - horizonHours
+        - loadMultiplier
+        - solarMultiplier
+        - evMultiplier
+        - tariffMultiplier
+        - optimizationEnabled
+        - provenance
+      properties:
+        id:
+          type: string
+        campusId:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        randomSeed:
+          type: integer
+        timestepMinutes:
+          type: integer
+          enum: [5, 15, 30, 60]
+        horizonHours:
+          type: integer
+          minimum: 1
+          maximum: 168
+        loadMultiplier:
+          type: number
+          exclusiveMinimum: 0
+          maximum: 3
+        solarMultiplier:
+          type: number
+          minimum: 0
+          maximum: 2
+        evMultiplier:
+          type: number
+          minimum: 0
+          maximum: 4
+        tariffMultiplier:
+          type: number
+          exclusiveMinimum: 0
+          maximum: 5
+        optimizationEnabled:
+          type: boolean
+        provenance:
+          $ref: "#/components/schemas/Provenance"
+    ScenarioListResponse:
+      type: object
+      required: [schemaVersion, provenance, scenarios]
+      properties:
+        schemaVersion:
+          type: string
+        provenance:
+          $ref: "#/components/schemas/Provenance"
+        scenarios:
+          type: array
+          items:
+            $ref: "#/components/schemas/ScenarioDefinitionDto"
+    ServiceHealthSnapshot:
+      type: object
+      required: [service, status, latencyMs, checkedAt, message]
+      properties:
+        service:
+          type: string
+          enum: [core-api, database, ai-engine]
+        status:
+          $ref: "#/components/schemas/ServiceStatus"
+        latencyMs:
+          type: integer
+          minimum: 0
+        checkedAt:
+          type: string
+          format: date-time
+        message:
+          type: string
+    SystemStatusResponse:
+      type: object
+      required: [schemaVersion, overallStatus, checkedAt, dataClassification, services]
+      properties:
+        schemaVersion:
+          type: string
+        overallStatus:
+          $ref: "#/components/schemas/ServiceStatus"
+        checkedAt:
+          type: string
+          format: date-time
+        dataClassification:
+          type: string
+          const: OPERATIONAL_STATUS
+        services:
+          type: array
+          items:
+            $ref: "#/components/schemas/ServiceHealthSnapshot"
+    FieldErrorItem:
+      type: object
+      required: [field, issue]
+      properties:
+        field:
+          type: string
+        issue:
+          type: string
+    ErrorResponse:
+      type: object
+      required: [code, message, timestamp, correlationId, fieldErrors]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        correlationId:
+          type: string
+        fieldErrors:
+          type: array
+          items:
+            $ref: "#/components/schemas/FieldErrorItem"

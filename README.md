@@ -126,7 +126,7 @@ flowchart TD
     AI --> ML[Forecasting and Anomaly Detection]
     AI --> OPT[Constrained Optimization]
     DATA[Historical and External Data] --> AI
-    BE --> MCP[Bounded MCP Tools]
+    AI --> MCP[Bounded MCP Tools]
     MCP <--> LLM[AI Decision Support]
     SIM --> BE
     SC --> SIM
@@ -253,7 +253,7 @@ This approach supports controlled AI-assisted development while maintaining engi
 | Phase | Milestone | Status |
 |---|---|---|
 | 0 | Engineering governance and development foundation | Complete |
-| 1 | System architecture and application foundation | Planned |
+| 1 | System architecture and application foundation | Local runtime accepted *(hosted CI pending)* |
 | 2 | Interactive campus digital twin | Planned |
 | 3 | Energy simulation and real-time streaming | Planned |
 | 4 | Data engineering and predictive analytics | Planned |
@@ -277,7 +277,15 @@ The platform is not intended to operate physical energy infrastructure, replace 
 
 ## Project Status
 
-EnergyIQ is under active development. The engineering foundation and development environment have been established. Application capabilities, model performance, deployment results, and engineering validation evidence will be documented as they are implemented and verified.
+EnergyIQ is under active development. **Phase 0** (governance and environment) and **Phase 1 local runtime acceptance** (modular monorepo, contracts, PostgreSQL 16 + Flyway seed schema, core API, FastAPI AI service shell, accessible catalog UI, and isolated Docker Compose stack) are complete.
+
+Verified Phase 1 foundation evidence (`2026-12-22`):
+
+- **Database & tests**: PostgreSQL `16.16` (Flyway schema v`2`), `1` fictional campus (`Gautam University`), `13` assets across `9` categories, `13` feeder links, and `7` starter scenarios; `9/9` unit/slice tests (Surefire), `1/1` PostgreSQL integration test (`PostgresMigrationIT`), `4/4` AI service tests (`pytest`), and `3/3` frontend tests (`vitest`) passed.
+- **Contracts & resilience**: `10/10` active Phase 1 OpenAPI responses validated live before and after `core-api` restart; degraded-mode status returned in `1026.7 ms` (under `3000 ms` limit) with all `13` assets remaining available while `ai-engine` was stopped, followed by clean recovery.
+- **Security & hygiene**: `npm audit --audit-level=high` (`0` vulnerabilities) and `pip-audit` (`0` vulnerabilities) passed locally. Hosted GitHub Actions CI and Maven `osv-scanner` execution remain pending push.
+
+Future simulation, forecasting, optimization, MCP, 3D campus rendering, and deployment capabilities are documented as planned architecture and will be reported with measured evidence as each phase is implemented.
 
 ---
 

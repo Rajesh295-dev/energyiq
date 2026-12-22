@@ -1,0 +1,6 @@
+# Optional overlay exposing PostgreSQL ONLY on 127.0.0.1:5432 for host-executed PostgresMigrationIT / psql.
+# Usage: docker compose -p energyiq -f docker-compose.yml -f docker-compose.db-host.yml up -d postgres
+services:
+  postgres:
+    ports:
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432"

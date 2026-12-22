@@ -1,0 +1,20 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:energyiq_test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1
+    username: sa
+    password:
+    driver-class-name: org.h2.Driver
+  jpa:
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+energyiq:
+  cors:
+    allowed-origins: http://127.0.0.1:5173
+  ai-engine:
+    base-url: http://127.0.0.1:18000
+    connect-timeout-ms: 500
+    read-timeout-ms: 1000

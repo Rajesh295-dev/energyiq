@@ -1,0 +1,137 @@
+openapi: 3.1.0
+info:
+  title: EnergyIQ AI Engine API (Internal)
+  version: 1.0.0
+  description: |
+    Internal HTTP API served by `services/ai-engine` (Python 3.12 + FastAPI).
+    Called exclusively by `services/core-api` over private networking.
+    Phase 1 exposes operational health and declared capability metadata only;
+    forecasting, optimization, and bounded MCP runtimes arrive in Phases 4-5.
+servers:
+  - url: http://127.0.0.1:8000
+    description: Local internal development server
+tags:
+  - name: Health
+    description: Liveness, readiness, and capability declarations
+paths:
+  /health/live:
+    get:
+      operationId: healthLive
+      tags: [Health]
+      summary: Lightweight liveness probe
+      responses:
+        "200":
+          description: Service process is alive
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+  /health/ready:
+    get:
+      operationId: healthReady
+      tags: [Health]
+      summary: Readiness probe with service version and phase stage
+      responses:
+        "200":
+          description: Service is ready to handle internal requests
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReadinessResponse"
+  /api/v1/capabilities:
+    get:
+      operationId: getCapabilities
+      tags: [Health]
+      summary: Declare active vs. planned AI, optimization, and MCP capabilities
+      responses:
+        "200":
+          description: Capability metadata retrieved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CapabilitiesResponse"
+components:
+  schemas:
+    HealthResponse:
+      type: object
+      required: [service, status, checkedAt]
+      properties:
+        service:
+          type: string
+          const: ai-engine
+        status:
+          type: string
+          enum: [UP, DOWN]
+        checkedAt:
+          type: string
+          format: date-time
+    ReadinessResponse:
+      type: object
+      required: [service, status, version, stage, checkedAt, provenanceDefault, unitSystem]
+      properties:
+        service:
+          type: string
+          const: ai-engine
+        status:
+          type: string
+          enum: [UP, DEGRADED, DOWN]
+        version:
+          type: string
+        stage:
+          type: string
+        checkedAt:
+          type: string
+          format: date-time
+        provenanceDefault:
+          type: string
+          enum:
+            - SIMULATED
+            - HISTORICAL
+            - PREDICTED
+            - EXTERNAL
+            - OPTIMIZED_RECOMMENDATION
+        unitSystem:
+          type: string
+          const: SI
+    CapabilityItem:
+      type: object
+      required: [name, status, targetPhase, provenance]
+      properties:
+        name:
+          type: string
+        status:
+          type: string
+          enum: [ACTIVE, PLANNED]
+        targetPhase:
+          type: string
+        provenance:
+          type: string
+          enum:
+            - SIMULATED
+            - HISTORICAL
+            - PREDICTED
+            - EXTERNAL
+            - OPTIMIZED_RECOMMENDATION
+    CapabilitiesResponse:
+      type: object
+      required:
+        - service
+        - schemaVersion
+        - requiresPaidLlm
+        - unitSystem
+        - capabilities
+      properties:
+        service:
+          type: string
+          const: ai-engine
+        schemaVersion:
+          type: string
+        requiresPaidLlm:
+          type: boolean
+        unitSystem:
+          type: string
+          const: SI
+        capabilities:
+          type: array
+          items:
+            $ref: "#/components/schemas/CapabilityItem"

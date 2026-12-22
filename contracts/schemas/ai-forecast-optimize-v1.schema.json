@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://energyiq.local/contracts/schemas/ai-forecast-optimize-v1.schema.json",
+  "title": "EnergyIQ AI Forecast & Optimization Payloads v1 (Reserved Draft - Phases 4-5)",
+  "description": "Reserved contract draft for demand/solar forecasting, anomaly events, and OR-Tools optimization. Not implemented in Phase 1 runtime.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "provenance", "unitSystem", "kind", "metadata"],
+  "properties": {
+    "schemaVersion": { "type": "string", "const": "1.0.0" },
+    "provenance": {
+      "type": "string",
+      "enum": ["PREDICTED", "OPTIMIZED_RECOMMENDATION", "SIMULATED", "HISTORICAL", "EXTERNAL"]
+    },
+    "unitSystem": { "type": "string", "const": "SI" },
+    "kind": {
+      "type": "string",
+      "enum": ["FORECAST_RESPONSE", "ANOMALY_RESPONSE", "OPTIMIZATION_RESPONSE"]
+    },
+    "metadata": {
+      "type": "object",
+      "required": ["modelOrSolver", "horizonHours", "timestepMinutes", "generatedAt"],
+      "properties": {
+        "modelOrSolver": { "type": "string", "minLength": 1 },
+        "baselineReference": { "type": "string" },
+        "horizonHours": { "type": "integer", "minimum": 1, "maximum": 168 },
+        "timestepMinutes": { "type": "integer", "enum": [5, 15, 30, 60] },
+        "generatedAt": { "type": "string", "format": "date-time" },
+        "constraintViolations": { "type": "integer", "minimum": 0 },
+        "solveTimeMs": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "metrics": {
+      "type": "object",
+      "properties": {
+        "maeKw": { "type": "number", "minimum": 0 },
+        "rmseKw": { "type": "number", "minimum": 0 },
+        "baselineMaeKw": { "type": "number", "minimum": 0 },
+        "baselineRmseKw": { "type": "number", "minimum": 0 },
+        "costDeltaCurrency": { "type": "number" },
+        "peakDemandDeltaKw": { "type": "number" },
+        "solarUtilizationPct": { "type": "number", "minimum": 0, "maximum": 100 }
+      }
+    },
+    "points": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["timestamp", "valueKw"],
+        "properties": {
+          "timestamp": { "type": "string", "format": "date-time" },
+          "valueKw": { "type": "number" },
+          "lowerKw": { "type": "number" },
+          "upperKw": { "type": "number" },
+          "baselineKw": { "type": "number" }
+        }
+      }
+    }
+  }
+}

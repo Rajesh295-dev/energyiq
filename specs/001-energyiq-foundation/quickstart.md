@@ -50,27 +50,37 @@ cp -n .env.example .env
 docker compose -p energyiq up --build -d
 docker compose -p energyiq ps
 
-# 4. Confirm PostgreSQL migrations, campus catalog & healthy status
-curl -fsS http://127.0.0.1:8081/api/v1/system/status | jq
-curl -fsS http://127.0.0.1:8081/api/v1/campus | jq
-curl -fsS http://127.0.0.1:8081/api/v1/assets | jq '.assets | length'   # expect 13
-curl -fsS http://127.0.0.1:8081/api/v1/scenarios | jq '.scenarios | length' # expect 7
+# 4. Run authoritative PostgreSQL 16 + Flyway integration tests (PostgresMigrationIT)
+# Expose ONLY 127.0.0.1:5432 temporarily via the optional db-host overlay:
+docker compose -p energyiq -f docker-compose.yml -f docker-compose.db-host.yml up -d postgres
+(
+  set -euo pipefail
+  set -a && source .env && set +a
+  export JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home
+  export SPRING_DATASOURCE_URL="jdbc:postgresql://127.0.0.1:${POSTGRES_HOST_PORT:-5432}/${POSTGRES_DB:-energyiq}"
+  export AI_ENGINE_BASE_URL="http://127.0.0.1:18000"
+  cd services/core-api
+  ./mvnw -B verify -Ppostgres-it
+)
 
-# 5. Authoritative PostgreSQL + Flyway idempotency integration check
+# 5. Live active-contract validation + domain/count assertions
+services/ai-engine/.venv/bin/python scripts/validate_live_contracts.py
+
+# 6. Confirm idempotent restart
 docker compose -p energyiq restart core-api
 curl -fsS http://127.0.0.1:8081/api/v1/assets | jq '.assets | length'   # still 13
 
-# 6. Degraded-mode verification (stop ONLY EnergyIQ ai-engine)
+# 7. Degraded-mode verification (stop ONLY EnergyIQ ai-engine)
 docker compose -p energyiq stop ai-engine
 curl -fsS http://127.0.0.1:8081/api/v1/system/status | jq '.overallStatus' # expect "DEGRADED"
 curl -fsS http://127.0.0.1:8081/api/v1/assets | jq '.assets | length'     # still 13
 docker compose -p energyiq start ai-engine
 
-# 7. Confirm open-webui on port 3000 is untouched
+# 8. Confirm open-webui on port 3000 is untouched
 docker ps --filter "name=open-webui" --format "{{.Names}} {{.Status}} {{.Ports}}"
 
-# 8. Optional teardown when done (keeps unrelated containers untouched)
-docker compose -p energyiq down
+# 9. Safe cleanup (preserves open-webui and all unrelated images/volumes)
+docker compose -p energyiq -f docker-compose.yml -f docker-compose.db-host.yml down
 ```
 
 ## 4. Expected Browser Verification (`http://127.0.0.1:5173`)

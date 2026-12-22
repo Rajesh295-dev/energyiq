@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://energyiq.local/contracts/schemas/ws-telemetry-v1.schema.json",
+  "title": "EnergyIQ WebSocket Telemetry Envelope v1 (Reserved Draft - Phase 3)",
+  "description": "Reserved contract draft for Phase 3 real-time WebSocket JSON frames. Not implemented in Phase 1 runtime.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "eventType",
+    "runId",
+    "sequence",
+    "simulationTime",
+    "emittedAt",
+    "provenance",
+    "unitSystem",
+    "payload"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "const": "1.0.0"
+    },
+    "eventType": {
+      "type": "string",
+      "enum": ["SNAPSHOT", "STATUS_CHANGED", "RUN_RESET", "HEARTBEAT", "ERROR"]
+    },
+    "runId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "sequence": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "simulationTime": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "emittedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "provenance": {
+      "type": "string",
+      "enum": [
+        "SIMULATED",
+        "HISTORICAL",
+        "PREDICTED",
+        "EXTERNAL",
+        "OPTIMIZED_RECOMMENDATION"
+      ]
+    },
+    "unitSystem": {
+      "type": "string",
+      "const": "SI"
+    },
+    "payload": {
+      "type": "object",
+      "required": ["totalLoadKw", "totalSolarKw", "gridImportKw", "gridExportKw", "assets", "links"],
+      "properties": {
+        "totalLoadKw": { "type": "number", "minimum": 0 },
+        "totalSolarKw": { "type": "number", "minimum": 0 },
+        "gridImportKw": { "type": "number", "minimum": 0 },
+        "gridExportKw": { "type": "number", "minimum": 0 },
+        "batterySocPct": { "type": "number", "minimum": 0, "maximum": 100 },
+        "energyBalanceErrorKw": { "type": "number" },
+        "assets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["assetId", "loadKw", "generationKw", "storagePowerKw"],
+            "properties": {
+              "assetId": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+              "loadKw": { "type": "number", "minimum": 0 },
+              "generationKw": { "type": "number", "minimum": 0 },
+              "storagePowerKw": { "type": "number" },
+              "socPct": { "type": "number", "minimum": 0, "maximum": 100 }
+            }
+          }
+        },
+        "links": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["linkId", "flowKw", "utilizationPct"],
+            "properties": {
+              "linkId": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+              "flowKw": { "type": "number" },
+              "utilizationPct": { "type": "number", "minimum": 0 }
+            }
+          }
+        }
+      }
+    }
+  }
+}

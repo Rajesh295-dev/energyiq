@@ -1,0 +1,174 @@
+name: EnergyIQ CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  contracts:
+    name: Validate Contracts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - name: Validate active OpenAPI and reserved JSON schemas
+        run: uv run --no-project --python 3.12 --with jsonschema --with pyyaml python scripts/validate_contracts.py
+
+  web:
+    name: Web Lint, Typecheck, Test & Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run test
+      - name: Production build check (explicit non-localhost API URL guard)
+        env:
+          VITE_API_BASE_URL: https://api.energyiq.invalid
+        run: npm run build
+
+  core-api:
+    name: Core API Tests & PostgreSQL 16 IT
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: energyiq
+          POSTGRES_USER: energyiq
+          POSTGRES_PASSWORD: ci-ephemeral-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U energyiq -d energyiq"
+          --health-interval 10s
+          --health-timeout 3s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: Run unit and slice tests (non-authoritative H2 mode)
+        working-directory: services/core-api
+        run: ./mvnw -B test
+      - name: Run authoritative PostgreSQL 16 + Flyway integration tests
+        working-directory: services/core-api
+        run: >-
+          ./mvnw -B verify -Ppostgres-it
+          -Dit.datasource.url=jdbc:postgresql://127.0.0.1:5432/energyiq
+          -Dit.datasource.username=energyiq
+          -Dit.datasource.password=ci-ephemeral-password
+          -Dit.datasource.expected-db=energyiq
+          -Dit.ai-engine.base-url=http://127.0.0.1:18000
+
+  ai-engine:
+    name: AI Engine Lint & Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - name: Sync locked environment and run ruff + pytest
+        working-directory: services/ai-engine
+        run: |
+          uv sync --frozen
+          uv run --frozen ruff check .
+          uv run --frozen pytest
+
+  security:
+    name: Dependency & Secret Hygiene
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - name: Audit npm dependencies (fails on high/critical or scanner error)
+        working-directory: apps/web
+        run: npm audit --audit-level=high
+      - name: Audit Python runtime dependencies via pip-audit (fails on vuln or error)
+        working-directory: services/ai-engine
+        run: |
+          uv export --frozen --no-dev --no-hashes --format requirements-txt -o /tmp/req.txt
+          uv run --no-project --python 3.12 --with pip-audit pip-audit -r /tmp/req.txt
+      - name: Audit Java/Maven, npm, and Python lockfiles via OSV-Scanner
+        uses: google/osv-scanner-action/osv-scanner-action@v1.9.2
+        with:
+          scan-args: |-
+            --lockfile=apps/web/package-lock.json
+            --lockfile=services/ai-engine/uv.lock
+            --recursive services/core-api
+      - name: Lightweight secret pattern check
+        run: |
+          python3 - <<'EOF'
+          import pathlib, re, sys
+          pat = re.compile(r'(AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9]{20,}|BEGIN (RSA|EC|OPENSSH|PRIVATE) KEY)')
+          hits = []
+          for p in pathlib.Path('.').rglob('*'):
+              if any(part in {'.git', 'node_modules', '.venv', 'target', '.tools'} for part in p.parts):
+                  continue
+              if not p.is_file() or p.stat().st_size > 2_000_000:
+                  continue
+              try:
+                  txt = p.read_text(encoding='utf-8')
+              except UnicodeDecodeError:
+                  continue
+              for i, line in enumerate(txt.splitlines(), 1):
+                  if pat.search(line):
+                      hits.append(f'{p}:{i}')
+          if hits:
+              print('Potential secret patterns detected:', hits, file=sys.stderr)
+              sys.exit(1)
+          print('Secret pattern scan clean.')
+          EOF
+
+  docker-build:
+    name: Build Container Images (no push)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build ai-engine image
+        uses: docker/build-push-action@v6
+        with:
+          context: services/ai-engine
+          push: false
+      - name: Build core-api image
+        uses: docker/build-push-action@v6
+        with:
+          context: services/core-api
+          push: false
+      - name: Build web image
+        uses: docker/build-push-action@v6
+        with:
+          context: apps/web
+          push: false
+          build-args: |
+            VITE_API_BASE_URL=https://api.energyiq.invalid
