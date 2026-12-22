@@ -46,23 +46,46 @@ Do not introduce:
 - Random, idle, or decorative animations decoupled from simulation state.
 - Artificial metrics, placeholder filler statistics, or misleading "live" indicators.
 
-## 4. Target Digital Twin Experience *(Future Milestones — Not Yet Implemented)*
+## 4. Target Digital Twin Experience *(Phases 2–5 — Not Yet Implemented)*
 
 These capabilities guide layout and visual planning for Phases 2–5:
 
-- Interactive campus or microgrid map/topology canvas.
-- Buildings and energy-consuming assets.
-- Solar PV generation assets.
-- Battery energy storage systems (BESS) with SoC visualization.
-- EV charging infrastructure.
-- Grid interconnection/import-export points.
-- Simulation-state-driven animated energy flows between assets.
-- Asset inspection drawer/panel.
-- Simulation controls (play/pause, step, speed, reset, seed awareness) and scenario selection.
-- Historical playback controls and timeline scrubbing.
-- Demand/generation forecast visualization (Apache ECharts).
-- Baseline versus optimized energy allocation comparisons.
-- AI-generated explanations grounded explicitly in actual simulation, forecast, and optimizer data.
+- **Immersive map-first campus homepage (primary page)**: Entering EnergyIQ should feel like
+  arriving at and exploring **Gautam University**—not opening a generic monitoring dashboard.
+  Features recognizable, visually distinct architectural buildings, a branded **fictional campus
+  entrance gateway**, landscaped grounds, paved roads, **courtyards**, pedestrian pathways, parking
+  lots, solar PV arrays, containerized battery storage (BESS) with SoC indicator, EV charging
+  canopies, utility substation, and electrical feeder infrastructure—zero external map tiles, zero
+  external `.glb` blobs, zero copied assets.
+- **Immersive camera & navigation**: Establishing perspective framing the campus entrance and
+  central quad; smooth bounded pan, zoom, and orbit (or 2D pan/zoom fallback); click/tap and
+  keyboard building/asset inspection; and one-click **Reset View**.
+- **Three visualization modes (Campus Twin page)**:
+  1. **Campus View** — immersive architectural, seasonal, weather, and day/night lighting view with
+     minimal UI chrome.
+  2. **Energy View** — restrained/desaturated architecture foregrounding solar, BESS, EV hubs,
+     substation, feeders, and simulation-driven directional energy flows.
+  3. **Analytics View** — backend-driven consumption, generation, and lighting-load overlays
+     (with predictive overlays appearing only once Phase 4–5 land).
+- **Dedicated secondary pages**:
+  - **Assets**: Structured filterable inventory of all assets, ratings, feeders, and `lighting_zone`
+    specs (evolving the Phase 1 catalog view).
+  - **Operations**: Continuous 24-hour simulation clock, manual scrubber, dawn/day/sunset/night
+    presets, season & weather selectors, scenario execution, campus & per-building/zone lighting
+    controls (`Auto` / `On` / `Off` / `Dim`), playback controls, and Apache ECharts analytical views.
+- **Seasonal & atmospheric environments**: Visually distinct **Spring** (fresh greens/blossoms),
+  **Summer** (warm foliage/high-sun shadows), **Fall** (amber/russet canopy), and **Winter**
+  (dormant trees/muted frost or snow when weather = `Snow`) palettes combined cleanly with
+  independent **weather** overlays (`Clear`, `Partly Cloudy`, `Overcast`, `Rain`, `Snow`).
+- **Continuous day/night & dynamic lighting**: Smooth dawn, daytime, sunset, and nighttime tonal
+  shifts driven by simulated solar elevation/azimuth while keeping UI chrome, labels, focus rings,
+  and text at **WCAG 2.1 AA contrast**. Individually rendered **building windows**, **exterior
+  facade fixtures**, **streetlights**, **pedestrian pathway lights**, **parking lot lights**, and
+  **courtyard lights** illuminate **strictly from actual authoritative simulated lighting state**
+  (`effectiveMode`, `activeDimPct`, `activePowerKw`)—zero random twinkling.
+- **Real-time energy & decision views**: Simulation-state-driven directional energy flows, historical
+  playback scrubbing, demand/generation forecasts (ECharts), baseline-vs-optimized comparisons, and
+  grounded AI explanations (shown only once each phase lands).
 
 ## 5. Data Provenance & Honesty Taxonomy
 
@@ -85,8 +108,15 @@ invent independent particle speeds, directions, or operational numbers.
 
 - **Analytical charts**: Apache ECharts (time series, forecasts with uncertainty bands, baseline vs.
   optimized dispatch stacks, anomaly highlights).
-- **Digital twin canvas**: Select the lightest SVG, Canvas, or map-rendering technology matched to
-  actual topology requirements during Phases 1–2.
+- **Digital twin canvas (approved target — ADR-0004 during Phase 2 planning)**: **Lightweight
+  procedural 3D** (`Three.js` + `React Three Fiber v9`, lazy-loaded, `InstancedMesh` windows/trees/
+  lamps, distinct rooflines/facades/entrances—no simplistic rectangular placeholders in the final
+  experience, no mandatory intro animations, no heavy external `.glb`/tile assets, no unnecessary
+  post-processing), paired with a **synchronized accessible DOM layer** and **functional non-WebGL
+  2D fallback**. Validate first via an **early 3D vertical slice** (university entrance + one
+  representative building + landscaping + working day/night lighting) before extending to all
+  assets. *ADR-0002 remains preserved until Phase 2 `/speckit-plan` writes ADR-0004; no packages
+  installed yet.*
 - **Styling & data fetching**: Tailwind CSS (or equivalent maintainable tokenized system) and
   TanStack Query where beneficial; avoid hardcoded one-off visual styles once Phase 2 tokens lock.
 - **Typography direction** *(to finalize in Phase 2)*: Crisp geometric/humanist sans for UI paired
@@ -110,4 +140,10 @@ Frontend milestones are not complete until automated and visual checks cover:
   - **Error** states
   - **Stale-data** states (clear age/out-of-date warning)
   - **Disconnected WebSocket** states (clear offline/reconnecting indicator; no fake live motion)
-  - **Reduced-motion** behavior (`prefers-reduced-motion: reduce`)
+  - **Reduced-motion** behavior (`prefers-reduced-motion: reduce` — suppresses animated flow pulses,
+    weather particles, and continuous transition fades; state changes remain legible instantaneously)
+- **Environmental & mode visual matrix (Phase 2–3)**: Screenshot and contrast verification across
+  **Campus View / Energy View / Analytics View**, **Dawn / Daytime / Sunset / Nighttime**,
+  **Spring / Summer / Fall / Winter**, representative **weather** states (`Clear`, `Overcast`,
+  `Rain`, `Snow`), **lighting modes** (`Auto`, `On`, `Off`, `Dim`), and **accessible non-WebGL
+  fallback** proving illumination and overlays match backend simulation state.

@@ -31,27 +31,45 @@ EnergyIQ helps a university facilities planner answer:
 
 ## 3. Core Product Capabilities
 
-### A. Interactive Campus Digital Twin
-An original, fictional **Gautam University** campus serving as the primary map-first workspace:
-- Academic buildings, student residences, university library, research facilities, and
-  administrative buildings.
-- Solar PV generation installations.
-- Battery energy storage systems (BESS).
-- EV charging stations.
-- Utility grid interconnection / substation.
-- Electrical distribution connections linking assets into a coherent microgrid topology.
-- Interactive asset inspection and live energy-movement visualization.
+### A. Interactive Campus Digital Twin (2.5D Experience & Dedicated Pages)
+An original, fictional **Gautam University** 2.5D campus serving as the primary map-first workspace,
+paired with dedicated **Assets** and **Operations** pages:
+- **2.5D campus map (primary view)**: Architectural oblique/isometric-style campus scene displaying
+  academic buildings, student residences, university library, research facilities, administrative
+  buildings, solar PV installations, battery energy storage systems (BESS), EV charging stations,
+  utility grid interconnection, and electrical distribution connections.
+- **Seasonal & atmospheric environments**: Visually distinct **Spring, Summer, Fall, and Winter**
+  themes alongside **Dawn, Daytime, Sunset, and Nighttime** lighting transitions and independent
+  **weather** conditions (`Clear`, `Partly Cloudy`, `Overcast`, `Rain`, `Snow`).
+- **Dynamic campus lighting**: Individually rendered illuminated building windows, exterior facade
+  lighting, streetlights, pedestrian pathway lights, parking lot lights, and courtyard lights
+  driven strictly by actual simulated lighting state—never decorative random animation.
+- **Dedicated navigation pages** (Phase 2+): **Campus Twin** (map-first interactive scene),
+  **Assets** (filterable catalog, feeder topology, ratings, lighting-zone metadata), and
+  **Operations** (24-hour clock, time-of-day presets, season/weather/scenario controls, campus &
+  per-building lighting controls, live energy balance, and time-series playback).
 
-### B. Deterministic Energy Simulation
+### B. Deterministic Energy Simulation & Dynamic Lighting Load
 An authoritative backend simulation with explicit SI units (`kW`, `kWh`, `MW`, `MWh`, `% SoC`,
-currency/tariff units), simulation clock, physical constraints, conservation rules, and
-deterministic random seeds:
-- Building electricity demand driven by occupancy and time-of-day profiles.
-- Weather-dependent solar generation.
+currency/tariff units), continuous 24-hour simulation clock (manual time selection, dawn/day/sunset/
+night presets, automatic progression, pause/resume/reset/speed), physical constraints, conservation
+rules, and deterministic random seeds:
+- Building electricity demand driven by seasonal occupancy, HVAC/temperature, and time-of-day
+  profiles—with **lighting load decomposed cleanly out of existing building `ratedLoadKw`** (zero
+  double-counting: `total_building_kw = non_lighting_base_kw + lighting_kw`).
+- Dedicated `lighting_zone` records (future `V3` migration — **config separated from runtime
+  state**): per-building interior/exterior lighting zones plus separate metered outdoor zones
+  (**streetlights**, **pedestrian pathways**, **parking lots**, and **courtyards**) with fixture
+  counts, rated fixture wattage, explicit feeder associations, occupancy/operating schedules, and
+  zone-level energy/cost tracking. Modes: **Auto**, **On**, **Off**, and **Dim** globally and per
+  building/zone; **Auto** responds to simulated seasonal sunrise/sunset, weather cloud cover,
+  occupancy, and operating schedules.
+- Switching lighting modes alters authoritative backend electricity demand, cumulative energy
+  (`kWh`), grid import/export, battery dispatch requirements, and estimated operating costs.
+- Weather- and season-dependent solar generation (`dayOfYear` solar elevation + cloud attenuation).
 - Battery state of charge (SoC), round-trip efficiency, charge/discharge power, and ramp limits.
-- EV charging demand (including flexible load metadata for optimization).
+- EV charging demand (including flexible load metadata for Phase 5 optimization).
 - Grid electricity import and export, time-of-use tariffs, peak demand, and estimated operating cost.
-- Controls: pause, resume, reset, playback speed, and scenario selection.
 - Target scenarios: normal weekday, weekend operation, summer heatwave, high EV charging demand,
   reduced solar generation, peak electricity pricing, and optimized battery operation.
 
