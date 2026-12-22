@@ -1,0 +1,85 @@
+# EnergyIQ — Project Architecture & Engineering Context
+
+Concise technical overview complementing (not duplicating) [`.specify/memory/constitution.md`](../.specify/memory/constitution.md),
+[`AGENTS.md`](../AGENTS.md), and [`DESIGN.md`](../DESIGN.md).
+
+## 1. System Topology (Modular Monorepo)
+
+```text
+Browser (React + TypeScript + Vite)
+   │  REST (HTTPS/JSON)   │  WebSocket (WSS/JSON, Phase 3+)
+   ▼                      ▼
+services/core-api  (Java 21 LTS + Spring Boot)  ◄── Authoritative state, domain rules,
+   │        │                                        simulation loop (Phases 2–3), WS,
+   │        │  Internal HTTP/JSON (private net)      public APIs, Flyway/JPA
+   │        ▼
+   │   services/ai-engine (Python 3.12 + FastAPI) ◄── Forecasting, anomaly detection (Phase 4),
+   │                                                   OR-Tools optimization & bounded MCP (Phase 5)
+   ▼
+PostgreSQL (owned exclusively by core-api via Flyway)
+```
+
+### Engineering Inspiration (Conceptual Only)
+Informed by the systems design of `rides.jurajmajerik.com/map` and `github.com/jurajmajerik/rides`:
+- Authoritative backend simulation state (client never invents operational physics).
+- Predictable, deterministic tick-based state transitions.
+- Real-time snapshot publication separated from heavy analytics/optimization compute.
+- Smooth frontend interpolation between authoritative snapshots.
+- Zero copied source code, maps, visual assets, branding, or UI design.
+
+## 2. Planned Monorepo Layout
+
+```text
+energyiq/
+├── .github/workflows/       # CI pipelines (Phase 1+)
+├── .specify/                # Spec Kit 1.5.1 config, templates, scripts, constitution v2.0.1
+├── .agents/skills/          # Spec Kit Antigravity (agy) skills
+├── .tools/                  # Git-ignored local Node.js v24.22.3 runtime
+├── apps/web/                # React + TypeScript + Vite frontend (Apache ECharts, SVG twin)
+├── services/core-api/       # Java 21 + Spring Boot control plane, JPA, Flyway, WS, OpenAPI
+├── services/ai-engine/      # Python 3.12 + FastAPI (uv), NumPy, pandas, scikit-learn, OR-Tools
+├── contracts/               # Single source of truth for versioned OpenAPI & JSON schemas
+├── docs/                    # PRODUCT.md, ROADMAP.md, PROJECT.md, PROGRESS.md, adr/
+├── specs/                   # Consolidated Spec Kit feature specs, plans, data models, tasks
+├── docker-compose.yml       # Local isolated `energyiq` stack (Phase 1+)
+├── .env.example             # Safe configuration template (zero secrets)
+├── AGENTS.md / GEMINI.md / DESIGN.md / README.md
+```
+
+## 3. Service Ownership Boundaries
+
+| Component | Owns | Does NOT Own |
+|---|---|---|
+| `apps/web` | Map-first SVG digital twin, ECharts analytics, snapshot interpolation, provenance labels, UX state handling | Simulation physics, database access, direct calls to `ai-engine`, secret keys |
+| `services/core-api` | Campus topology, scenarios, authoritative deterministic simulation (Phases 2–3), PostgreSQL schema & Flyway migrations, REST/OpenAPI, WebSocket broadcast, input validation & rate limits, graceful proxy to `ai-engine` | ML model training/inference, OR-Tools solver internals, LLM orchestration |
+| `services/ai-engine` | Dataset processing, forecasting & anomaly detection (Phase 4), OR-Tools optimization (Phase 5), bounded MCP tool execution, optional provider-independent LLM adapter | Authoritative simulation loop, PostgreSQL DDL/direct DB writes, public browser CORS exposure |
+| `contracts/` | Versioned OpenAPI specs, WebSocket event schemas, AI/optimizer payload schemas, MCP tool JSON schemas | Runtime business logic |
+
+## 4. Architecture Decision Records (ADRs)
+
+| ADR | Title | Status |
+|---|---|---|
+| [ADR-0001](adr/0001-monorepo-and-service-boundaries.md) | Modular Monorepo, Service Boundaries, and Single-Owner Database | Proposed (Phase 1) |
+| [ADR-0002](adr/0002-campus-map-rendering-svg.md) | Interactive SVG for Fictional Gautam University Campus Twin | Proposed (Phase 1) |
+| [ADR-0003](adr/0003-websocket-protocol-and-contract-strategy.md) | Plain Typed WebSocket JSON Frames and Root `contracts/` Source of Truth | Proposed (Phase 1) |
+
+## 5. Deployment & Cost Context
+
+- **Target (evaluated in Phase 7)**: Vercel (`apps/web`), Railway (`core-api`, `ai-engine`,
+  PostgreSQL), Docker Compose locally (`energyiq` project, `127.0.0.1` bindings, `open-webui:3000`
+  preserved), GitHub Actions CI/CD.
+- **Cost rule**: Prioritize free-tier hosting, validate locally first, evaluate actual costs in
+  Phase 7 (do not assume Railway/Vercel offer unlimited free resources), avoid idle simulation
+  compute, and never provision billable resources without owner approval.
+- **Deferred**: AWS, Terraform, Kafka, Redis, Kubernetes, vector DBs, enterprise SSO, multi-tenancy.
+
+## 6. Key Local Runtime References
+
+See [`AGENTS.md`](../AGENTS.md) for full verified paths and host-executed Docker rules:
+- Node.js `v24.22.3` / npm `11.19.1` via `.tools/node/bin` (`PATH="$PWD/.tools/node/bin:$PATH"`)
+- Java Temurin `21.0.13.1` LTS (`JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home`)
+- Python `3.12.16` via `uv 0.14.0`
+- Docker Engine `29.9.3` / Compose `v5.7.0` (owner host-executed; sandbox stays restricted)
+- Proposed local ports (pending availability check & owner approval): Web `5173`, `core-api` `8081`,
+  `ai-engine` `8000`, PostgreSQL `5432` (host-bound only if required); port `3000` reserved by
+  existing `open-webui` container.
