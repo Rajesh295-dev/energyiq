@@ -14,6 +14,7 @@ const CATEGORY_ORDER: AssetCategory[] = [
   'RESEARCH',
   'LIBRARY',
   'ADMINISTRATIVE',
+  'RECREATION',
   'RESIDENCE',
 ];
 

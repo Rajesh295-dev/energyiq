@@ -18,3 +18,5 @@ energyiq:
     base-url: http://127.0.0.1:18000
     connect-timeout-ms: 500
     read-timeout-ms: 1000
+  weather:
+    enabled: false

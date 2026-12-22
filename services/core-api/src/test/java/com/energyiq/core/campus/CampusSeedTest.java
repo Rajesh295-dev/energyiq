@@ -42,8 +42,8 @@ class CampusSeedTest {
 
         List<EnergyAssetEntity> assets = assetRepository.findByCampusIdOrderByCategoryAscIdAsc(campus.getId());
         List<DistributionLinkEntity> links = linkRepository.findByCampusIdOrderByIdAsc(campus.getId());
-        assertThat(assets).hasSize(13);
-        assertThat(links).hasSize(13);
+        assertThat(assets).hasSize(14);
+        assertThat(links).hasSize(14);
         assertThat(scenarioRepository.countByCampusId(campus.getId())).isEqualTo(7L);
 
         Set<AssetCategory> categories = EnumSet.noneOf(AssetCategory.class);
@@ -82,8 +82,8 @@ class CampusSeedTest {
     void repeatMigrationIsIdempotent() {
         flyway.migrate();
         assertThat(campusRepository.count()).isEqualTo(1L);
-        assertThat(assetRepository.count()).isEqualTo(13L);
-        assertThat(linkRepository.count()).isEqualTo(13L);
+        assertThat(assetRepository.count()).isEqualTo(14L);
+        assertThat(linkRepository.count()).isEqualTo(14L);
         assertThat(scenarioRepository.count()).isEqualTo(7L);
     }
 }

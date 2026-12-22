@@ -128,7 +128,7 @@ uv run --no-project --python 3.12 --with jsonschema --with pyyaml python scripts
 - [X] T035 [P] [US3] Create slim multi-stage unprivileged `apps/web/Dockerfile` (`node:24-alpine` → `nginx:1.27-alpine` on port `8080`, accepting build-time `ARG VITE_API_BASE_URL` with empty-fail guard for prod builds and zero hardcoded prod `localhost`) with `apps/web/nginx.conf` (SPA fallback + security headers) and `.dockerignore`
 - [X] T036 [US3] Create `docker-compose.yml` for isolated project `energyiq` *(verified locally: `ALL_PHASE1_LOCAL_RUNTIME_CHECKS=PASS`, restart persistence, degraded mode `1026.7 ms`, `open-webui` unchanged)*
 - [X] T037 [P] [US3] Create **mandatory authoritative** PostgreSQL 16 + Flyway integration test (`services/core-api/src/test/java/com/energyiq/core/campus/PostgresMigrationIT.java`, verified `1/1` passed on real PostgreSQL `16.16`, Flyway v`2`, isolated disposable DB dropped cleanly)
-- [ ] T038 [US3] Create `.github/workflows/ci.yml` *(authored & YAML-validated; hosted GitHub Actions execution and Maven OSV scan pending push)*
+- [X] T038 [US3] Create `.github/workflows/ci.yml` *(verified PASS on hosted GitHub Actions run `50988006272` for commit `eeb7bd6`: `pip-audit`, Java/Maven + npm + Python lockfile `OSV-Scanner`, and secret pattern check all succeeded)*
 
 **Validation (Batch 5 — In-Sandbox + Owner Terminal)**:
 - In-sandbox: Run Batch 1–4 non-Docker commands (`quickstart.md` Section 2) + validate `docker-compose.yml` / `.github/workflows/ci.yml` YAML syntax.

@@ -50,6 +50,29 @@ def validate_openapi(path: Path) -> list[str]:
         errors.append(f"{path.name}: missing provenance enum values {missing_prov}")
     if "unitSystem" not in text:
         errors.append(f"{path.name}: missing explicit unitSystem field")
+
+    # Guard against YAML 1.1 scalar coercion (e.g. unquoted ON/OFF parsed as bool True/False)
+    schemas = data.get("components", {}).get("schemas", {})
+    for schema_name, schema in schemas.items():
+        if not isinstance(schema, dict):
+            continue
+        enum_vals = schema.get("enum")
+        if enum_vals is not None and schema.get("type") == "string":
+            bad = [v for v in enum_vals if not isinstance(v, str)]
+            if bad:
+                errors.append(
+                    f"{path.name}: schema '{schema_name}' string enum contains non-string values {bad!r} "
+                    "(quote YAML 1.1 boolean-like scalars such as 'ON'/'OFF')"
+                )
+    if path.name == "core-api-v1.yaml":
+        expected_enums = {
+            "LightingControlMode": ["AUTO", "ON", "OFF"],
+            "LightingEffectiveMode": ["AUTO", "ON", "OFF", "DIM"],
+        }
+        for name, expected in expected_enums.items():
+            actual = schemas.get(name, {}).get("enum")
+            if actual != expected or not all(isinstance(v, str) for v in (actual or [])):
+                errors.append(f"{path.name}: schema '{name}' enum mismatch: got {actual!r}, expected {expected!r}")
     return errors
 
 

@@ -1,19 +1,49 @@
 # EnergyIQ Design System (`DESIGN.md`)
 
-**Status**: Preliminary Baseline (Phase 0) — *Detailed design tokens, typography scales, and
-component specifications will be authored during Phase 2 (Frontend and Digital Twin).*
+**Status**: Authoritative Phase 2 Visual Baseline *(Owner-Approved Reference Recreated — Warm Ivory & Botanical Forest-Green System)*
 
 ## 1. Visual Identity Direction
 
-EnergyIQ is an intelligent energy monitoring, simulation, and optimization platform. Its visual
-identity must feel **original, calm, precise, and engineering-oriented**—closer to a modern grid
-control surface or technical telemetry instrument than a generic SaaS marketing dashboard.
+EnergyIQ — **Gautam University Campus Microgrid Digital Twin** — uses an **original, sunlit, calm, architectural-miniature identity** anchored in warm ivory surfaces, deep botanical forest-green branding, soft sage-green selection states, clean modern sans-serif typography with tabular numerals, and rounded panels/pills.
 
-- **Design-tool policy**: Hallmark is intentionally excluded. Do not install Hallmark or search
-  for replacement design-agent skills or extra AI design dependencies.
-- **Conceptual inspiration**: [`rides.jurajmajerik.com/map`](https://rides.jurajmajerik.com/map)
-  serves solely as inspiration for an interactive, map-first, engineering-driven spatial simulation
-  canvas. Do **not** reproduce its branding, source code, layout geometry, or visual styling.
+- **Design-tool policy**: Hallmark is intentionally excluded. Do not install Hallmark or search for replacement design-agent skills or extra AI design dependencies.
+- **Conceptual inspiration**: [`rides.jurajmajerik.com/map`](https://rides.jurajmajerik.com/map) informs the backend-authoritative spatial simulation architecture (never copy branding, code, or design).
+
+### Approved Reference Tokens (`apps/web/src/styles/index.css`)
+
+| Token | Value | Role |
+|---|---|---|
+| `--eiq-bg` | `#f5f3ea` | Warm ivory global canvas background |
+| `--eiq-surface` | `#fcfbf6` | Primary header, right panel, bottom timeline, floating labels |
+| `--eiq-surface-card` | `#f1f4ec` | Selected building/asset detail card fill |
+| `--eiq-border` | `#d9d6c8` | Warm hairline panel & divider borders |
+| `--eiq-ink` / `--eiq-ink-muted` | `#1b241c` / `#525d52` | Primary & secondary WCAG AA text |
+| `--eiq-accent` | `#145a32` | Active rounded nav tab, buttons, primary brand forest green |
+| `--eiq-accent-bright` | `#1b7f37` | Timeline track fill, active toggle switches, leaf mark |
+| `--eiq-accent-soft` | `#e2f1dc` | Selected row fill & soft pill accent |
+| Semantic status chips | Green `#d8efcf/#17592a`, Violet `#e7dffa/#4d2cb3`, Amber `#faedd1/#96530a` | `OCCUPIED` / `GENERATING` / `LIGHTS ON` / `Battery` / `Grid` |
+| Typography | `Inter`, `SF Pro Display`, system sans + `tabular-nums` | Clean modern sans-serif across UI & numeric KPIs |
+| Energy feeders | Solar `#1ee69c`, Battery `#a78bfa`, Grid `#fbbf24` | Directional conduits & bottom-right legend |
+
+### Layout Anatomy (Campus Homepage — `1920×1080` target)
+
+1. **Single-row warm ivory header** *(wraps neatly to 2 compact rows below `1420px`)*: EnergyIQ green leaf logo, vertical divider, `Gautam University` / `Campus Microgrid Digital Twin`, rounded-full `Campus` / `Assets` / `Operations` tabs, `SIMULATED · LIVE` indicator (explicitly fictional/simulated, never real hardware), authoritative live KPIs (`Demand`, `Solar`, `Grid import`, `Battery %` + battery fill icon), rounded `Season` & `Weather` dropdown pills with matching weather icons (`Sunny`/`Clear`, `Partly Cloudy`, `Cloudy`, `Foggy`, `Rainy`, `Snowing`), **Fahrenheit (`°F`) default temperature readout** (with local-only `°F`/`°C` preference toggle in the Environment popover; backend/API/DB remain Celsius), and `Day` / `Night` segmented toggle pill.
+2. **Side-by-side main workspace**: Rounded bordered 3D campus viewport (left, flex-1, straight-facing symmetrical axis `[0, 90, 120] → [0, 1.5, 2.0]` centered on `GAUTAM UNIVERSITY` gate with shortened foreground approach road, Administration Hall classical clock tower with live synchronized hour/minute hands & spire, widened `31 m` open central quadrangle with symmetrical intersecting walkways/fountain/8 benches/flowerbeds, and Library portico & dome; `13/13` floating kW labels clear of the clock face, animated directional feeder conduits, compact bottom-right feeder legend) + clean `Live campus activity` panel (right, `310–338px`, fits unclipped without scrolling at `1280×800` via `min-[1440px]:` spacious padding: 5-row activity list, selected asset card with asset-specific utilization & `Interior`/`Exterior Lighting` switches + collapsible `Show lighting modes`, **Campus · Energy Activity** campus-wide grid capacity utilization meter & compact 24h SVG multi-line Demand/Solar/Grid trend chart clearly labeling `Calculated 24h profile (SIMULATED) · N recorded samples`, and collapsible `Outdoor (4) & buildings (8)` footer).
+3. **Full-width 24-hour bottom timeline**: Clock badge (`Live campus: HH:MM` in green or `Explore scenario: HH:MM` in amber) + timezone/hemisphere/DST metadata, progress track with circular thumb, `00:00`–`24:00` 3-hour markers, compact **Location & Weather popover** (10 global cities spanning N/S hemispheres, optional ~11 km geolocation, CC BY 4.0 `Open-Meteo` attribution or fallback badge), and `Sync with My Environment` / `Return to Live Campus`. **Zero Play, Pause, Resume, or simulation speed controls.**
+
+### Location-Aware Environmental Sync & Provenance Honesty (`ADR-0005`)
+
+- Default visitor sessions initialize automatically from browser IANA timezone (`Intl.DateTimeFormat().resolvedOptions().timeZone`) with zero permission prompts, advancing naturally every minute while in `LIVE` mode.
+- **External weather inputs** (`EXTERNAL_OPEN_METEO`, `Weather data by Open-Meteo.com` CC BY 4.0) are distinguished explicitly from **Simulated fallback** (`SIMULATED_FALLBACK`) and **Manual explore** (`MANUAL_SCENARIO`); campus energy loads, lighting kW, PV output, and tariffs always remain `SIMULATED`.
+### Seasonal Vegetation Architecture & Realism Baseline
+
+Every season must be **immediately identifiable without reading the season selector**, preserving permanent tree IDs, locations, species, roads, crosswalks, buildings, and lighting across transitions while separating permanent trunk/branch skeletons (`oak`, `maple`, `elm`, `cherry`, `dogwood`, `conifer`) from seasonal foliage (`InstancedMesh`, zero external `.glb` assets, `prefers-reduced-motion` honored for falling leaves):
+
+- **Spring**: Fresh light-green foliage at varied leaf-out stages, distinct **pink** (`cherry`) and **white** (`dogwood`) flowering trees, spring flowerbeds along entrance piers/pathways/courtyard/building entries, pink gate planters, healthy green lawns (soft radial-gradient procedural turf, zero tiling circles).
+- **Summer**: Full, dense, species-varied deep green deciduous canopies, healthy green evergreens, rich mature green lawns and clipped green gate planters, **zero** spring blossoms or pathway flowerbeds.
+- **Fall**: Multi-stage autumn transition driven by deterministic per-tree phenology (`green_gold`, `peak_color` in crimson/burnt-orange/amber/gold, `thinning` exposing real branches, `sparse` wisps, and `bare` leafless deciduous trees), preserved green evergreens, russet gate planters, **non-uniform fallen leaf drifts** clustered under trees/curbs/sidewalks/building walls/quad (excluding asphalt travel lanes and zebra crosswalks), and gently falling leaves (frozen when `prefers-reduced-motion: reduce`).
+- **Winter**: **Zero** deciduous or flowering foliage (`leafClusterRef.count === 0`) — genuinely leafless multi-level trunks, main limbs, secondary branches, and fine twigs casting long low-angle winter shadows; green evergreens; zero blossoms/flowers; muted olive, beige, and golden-brown dormant turf and olive-green gate planters when `Sunny` (**snow-free**). Under `SNOW`, snow-covered ground/roofs/white gate planters, falling snowflakes, plowed dark roads/crosswalks, and organic scalloped top snow mantles on evergreen boughs (no horizontal striped rings).
+- **Weather Independence**: `CLEAR`, `PARTLY_CLOUDY`, `OVERCAST`, `FOG`, `RAIN` (wet glossy roads + rain streaks), and `SNOW` modify atmospheric lighting, precipitation, and ground wetness independently without replacing the active season's defining vegetation structure.
 
 ## 2. Core Visual Principles
 
@@ -76,7 +106,7 @@ These capabilities guide layout and visual planning for Phases 2–5:
 - **Seasonal & atmospheric environments**: Visually distinct **Spring** (fresh greens/blossoms),
   **Summer** (warm foliage/high-sun shadows), **Fall** (amber/russet canopy), and **Winter**
   (dormant trees/muted frost or snow when weather = `Snow`) palettes combined cleanly with
-  independent **weather** overlays (`Clear`, `Partly Cloudy`, `Overcast`, `Rain`, `Snow`).
+  independent **weather** overlays (`Clear`/`Sunny`, `Partly Cloudy`, `Overcast`/`Cloudy`, `Fog`/`Foggy`, `Rain`, `Snow`).
 - **Continuous day/night & dynamic lighting**: Smooth dawn, daytime, sunset, and nighttime tonal
   shifts driven by simulated solar elevation/azimuth while keeping UI chrome, labels, focus rings,
   and text at **WCAG 2.1 AA contrast**. Individually rendered **building windows**, **exterior
@@ -144,6 +174,6 @@ Frontend milestones are not complete until automated and visual checks cover:
     weather particles, and continuous transition fades; state changes remain legible instantaneously)
 - **Environmental & mode visual matrix (Phase 2–3)**: Screenshot and contrast verification across
   **Campus View / Energy View / Analytics View**, **Dawn / Daytime / Sunset / Nighttime**,
-  **Spring / Summer / Fall / Winter**, representative **weather** states (`Clear`, `Overcast`,
+  **Spring / Summer / Fall / Winter**, representative **weather** states (`Clear`, `Overcast`, `Fog`,
   `Rain`, `Snow`), **lighting modes** (`Auto`, `On`, `Off`, `Dim`), and **accessible non-WebGL
   fallback** proving illumination and overlays match backend simulation state.

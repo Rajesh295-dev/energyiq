@@ -66,3 +66,9 @@ energyiq:
     base-url: ${AI_ENGINE_BASE_URL:http://127.0.0.1:8000}
     connect-timeout-ms: ${AI_ENGINE_CONNECT_TIMEOUT_MS:1000}
     read-timeout-ms: ${AI_ENGINE_READ_TIMEOUT_MS:2000}
+  weather:
+    enabled: ${ENERGYIQ_WEATHER_ENABLED:true}
+    base-url: ${ENERGYIQ_WEATHER_BASE_URL:https://api.open-meteo.com/v1/forecast}
+    connect-timeout-ms: ${ENERGYIQ_WEATHER_CONNECT_TIMEOUT_MS:2500}
+    read-timeout-ms: ${ENERGYIQ_WEATHER_READ_TIMEOUT_MS:3500}
+    cache-ttl-seconds: ${ENERGYIQ_WEATHER_CACHE_TTL_SECONDS:900}

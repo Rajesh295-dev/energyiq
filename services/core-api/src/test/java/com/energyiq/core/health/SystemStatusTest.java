@@ -82,6 +82,6 @@ class SystemStatusTest {
 
         mockMvc.perform(get("/api/v1/assets"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.assets.length()").value(13));
+                .andExpect(jsonPath("$.assets.length()").value(14));
     }
 }

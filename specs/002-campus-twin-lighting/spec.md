@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-22
 
-**Status**: Draft — Documentation Only *(Pending Phase 1 runtime acceptance and owner go-ahead before rendering ADR update, planning, or implementation)*
+**Status**: Accepted — Phase 2 Complete (`V5` / OpenAPI `1.4.0`; Phase 3A EV simulation split into `specs/003-ev-movement-charging/`)
 
 **Input**: Consolidated Phase 2–3 requirements for **EnergyIQ — Gautam University Energy Digital Twin**, delivering an immersive campus-first homepage (recognizable architectural buildings, branded fictional entrance, landscaped grounds, roads, courtyards, walkways, parking, and energy infrastructure), three visualization modes (**Campus View**, **Energy View**, **Analytics View**), dedicated **Assets** and **Operations** pages, four seasonal environments, independent weather and 24-hour day/night lighting, and backend-authoritative non-double-counted `lighting_zone` electrical loads.
 

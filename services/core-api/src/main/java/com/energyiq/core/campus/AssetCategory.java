@@ -6,6 +6,7 @@ public enum AssetCategory {
     LIBRARY,
     RESEARCH,
     ADMINISTRATIVE,
+    RECREATION,
     SOLAR_PV,
     BATTERY_STORAGE,
     EV_CHARGING,

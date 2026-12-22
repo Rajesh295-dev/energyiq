@@ -1,11 +1,12 @@
 openapi: 3.1.0
 info:
   title: EnergyIQ Core API
-  version: 1.0.0
+  version: 1.4.0
   description: |
-    Public REST API for EnergyIQ — Gautam University Energy Digital Twin (Phase 1 Foundation).
-    Gautam University is a fictional university. All campus, asset, link, and scenario records
-    carry explicit `SIMULATED` provenance and SI units.
+    Public REST API for EnergyIQ — Gautam University Energy Digital Twin.
+    Phase 1 foundation, Phase 2A vertical-slice lighting, and Phase 2B+2C full-campus
+    14-asset / 20-zone independent lighting & 4-season weather simulation endpoints.
+    Gautam University is a fictional university. All records carry `SIMULATED` provenance and SI units.
   license:
     name: Portfolio / Educational Use
 servers:
@@ -18,6 +19,8 @@ tags:
     description: Seeded deterministic simulation scenario definitions
   - name: System
     description: Service health, readiness, and dependency diagnostics
+  - name: Lighting
+    description: Static lighting_zone definitions and Phase 2A vertical-slice lighting simulation state
 paths:
   /api/v1/campus:
     get:
@@ -153,6 +156,198 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SystemStatusResponse"
+  /api/v1/lighting/zones:
+    get:
+      operationId: listLightingZones
+      tags: [Lighting]
+      summary: List static lighting_zone specifications (non-double-counted against building ratedLoadKw)
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - name: assetId
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: "^[a-z0-9-]+$"
+            maxLength: 64
+        - name: scope
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [vertical-slice, all]
+            default: all
+      responses:
+        "200":
+          description: Lighting zones retrieved
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/CorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LightingZoneListResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+  /api/v1/simulation/lighting:
+    get:
+      operationId: getVerticalSliceLighting
+      tags: [Lighting]
+      summary: Get authoritative Phase 2A vertical-slice solar geometry and lighting demand state
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+      responses:
+        "200":
+          description: Vertical-slice lighting simulation snapshot
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/CorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VerticalSliceLightingResponse"
+    put:
+      operationId: updateVerticalSliceLighting
+      tags: [Lighting]
+      summary: Update simulated clock, campus lighting mode, or vertical-slice per-zone overrides
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateLightingControlRequest"
+      responses:
+        "200":
+          description: Updated authoritative vertical-slice lighting state
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/CorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VerticalSliceLightingResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+  /api/v1/simulation/lighting/reset:
+    post:
+      operationId: resetVerticalSliceLighting
+      tags: [Lighting]
+      summary: Reset Phase 2A vertical-slice clock and lighting overrides to deterministic defaults
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+      responses:
+        "200":
+          description: Reset authoritative vertical-slice lighting state
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/CorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VerticalSliceLightingResponse"
+  /api/v1/simulation/campus:
+    get:
+      operationId: getCampusSimulation
+      tags: [Lighting]
+      summary: Get authoritative full-campus seasonal, weather, energy, tariff, and 20-zone lighting snapshot
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+      responses:
+        "200":
+          description: Full-campus simulation snapshot
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/CorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CampusSimulationResponse"
+    put:
+      operationId: updateCampusSimulation
+      tags: [Lighting]
+      summary: Update season, weather, clock, campus-wide lighting, or independent zone overrides
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateCampusSimulationRequest"
+      responses:
+        "200":
+          description: Updated full-campus simulation snapshot
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/CorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CampusSimulationResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+  /api/v1/simulation/campus/sync:
+    post:
+      operationId: syncCampusEnvironment
+      summary: Synchronize visitor-isolated campus simulation with local timezone, hemisphere season, and optional Open-Meteo weather
+      parameters:
+        - name: X-Session-Id
+          in: header
+          required: true
+          schema:
+            type: string
+            pattern: "^[a-zA-Z0-9_-]{8,64}$"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SyncEnvironmentRequest"
+      responses:
+        "200":
+          description: Synchronized visitor simulation state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CampusSimulationResponse"
+        "400":
+          description: Invalid timezone, city preset, coordinates, or session header
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/simulation/campus/cities:
+    get:
+      operationId: listLocationCities
+      summary: List curated global city presets spanning Northern/Southern hemispheres and DST zones
+      responses:
+        "200":
+          description: City preset list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CityPresetDto"
+  /api/v1/simulation/campus/reset:
+    post:
+      operationId: resetCampusSimulation
+      tags: [Lighting]
+      summary: Reset full-campus simulation state to Spring Clear 12:00 AUTO defaults
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+      responses:
+        "200":
+          description: Reset full-campus simulation snapshot
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/CorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CampusSimulationResponse"
 components:
   parameters:
     CorrelationIdHeader:
@@ -203,6 +398,7 @@ components:
         - LIBRARY
         - RESEARCH
         - ADMINISTRATIVE
+        - RECREATION
         - SOLAR_PV
         - BATTERY_STORAGE
         - EV_CHARGING
@@ -549,3 +745,576 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/FieldErrorItem"
+    LightingZoneType:
+      type: string
+      enum: [INTERIOR, EXTERIOR, STREETLIGHT, PATHWAY, PARKING_LOT, COURTYARD]
+    LightingControlMode:
+      type: string
+      enum: ["AUTO", "ON", "OFF"]
+    LightingEffectiveMode:
+      type: string
+      enum: ["AUTO", "ON", "OFF", "DIM"]
+    LightingTriggerReason:
+      type: string
+      enum:
+        - DAYLIGHT_SUFFICIENT
+        - DUSK_SCHEDULE
+        - WEATHER_LOW_LUX
+        - OCCUPANCY_DAYLIGHT
+        - OCCUPANCY_EGRESS
+        - MANUAL_ON
+        - MANUAL_OFF
+        - MANUAL_DIM
+    DaylightBand:
+      type: string
+      enum: [NIGHT, DAWN, DAY, SUNSET]
+    Season:
+      type: string
+      enum: [SPRING, SUMMER, FALL, WINTER]
+    WeatherCondition:
+      type: string
+      enum: [CLEAR, PARTLY_CLOUDY, OVERCAST, FOG, RAIN, SNOW]
+    ZoneOverridePatch:
+      type: object
+      required: [mode]
+      additionalProperties: false
+      properties:
+        mode:
+          $ref: "#/components/schemas/LightingEffectiveMode"
+        dimPct:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 100
+    UpdateCampusSimulationRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        season:
+          $ref: "#/components/schemas/Season"
+        weatherCondition:
+          $ref: "#/components/schemas/WeatherCondition"
+        timeOfDayMinutes:
+          type: integer
+          minimum: 0
+          maximum: 1439
+        dayOfYear:
+          type: integer
+          minimum: 1
+          maximum: 366
+        campusLightingMode:
+          $ref: "#/components/schemas/LightingEffectiveMode"
+        campusLightingDimPct:
+          type: number
+          minimum: 0
+          maximum: 100
+        clearZoneOverrides:
+          type: boolean
+        zoneOverrides:
+          type: object
+          additionalProperties:
+            $ref: "#/components/schemas/ZoneOverridePatch"
+    CampusBuildingStateDto:
+      type: object
+      required:
+        - assetId
+        - name
+        - category
+        - ratedLoadKw
+        - nonLightingRatedKw
+        - nonLightingDemandKw
+        - interiorLightingKw
+        - exteriorLightingKw
+        - totalDemandKw
+        - doubleCountErrorKw
+        - interiorZoneId
+        - exteriorZoneId
+        - feederLinkIds
+        - provenance
+      properties:
+        assetId: { type: string }
+        name: { type: string }
+        category: { $ref: "#/components/schemas/AssetCategory" }
+        ratedLoadKw: { type: number, minimum: 0 }
+        nonLightingRatedKw: { type: number, minimum: 0 }
+        nonLightingDemandKw: { type: number, minimum: 0 }
+        interiorLightingKw: { type: number, minimum: 0 }
+        exteriorLightingKw: { type: number, minimum: 0 }
+        totalDemandKw: { type: number, minimum: 0 }
+        doubleCountErrorKw: { type: number, minimum: 0 }
+        interiorZoneId: { type: string }
+        exteriorZoneId: { type: string }
+        feederLinkIds:
+          type: array
+          items: { type: string }
+        provenance: { $ref: "#/components/schemas/Provenance" }
+    CampusEnergyAssetStateDto:
+      type: object
+      required:
+        - assetId
+        - name
+        - category
+        - ratedCapacityLabel
+        - currentPowerKw
+        - detailNote
+        - feederLinkIds
+        - provenance
+      properties:
+        assetId: { type: string }
+        name: { type: string }
+        category: { $ref: "#/components/schemas/AssetCategory" }
+        ratedCapacityLabel: { type: string }
+        currentPowerKw: { type: number }
+        detailNote: { type: string }
+        feederLinkIds:
+          type: array
+          items: { type: string }
+        provenance: { $ref: "#/components/schemas/Provenance" }
+    CampusZoneStateDto:
+      type: object
+      required:
+        - zoneId
+        - name
+        - zoneType
+        - feederLinkId
+        - fixtureCount
+        - fixtureRatedW
+        - ratedPowerKw
+        - overrideMode
+        - isManualOverride
+        - effectiveMode
+        - activeDimPct
+        - activePowerKw
+        - triggerReason
+        - provenance
+      properties:
+        zoneId: { type: string }
+        assetId: { type: [string, "null"] }
+        name: { type: string }
+        zoneType: { $ref: "#/components/schemas/LightingZoneType" }
+        feederLinkId: { type: string }
+        fixtureCount: { type: integer, minimum: 1 }
+        fixtureRatedW: { type: number, exclusiveMinimum: 0 }
+        ratedPowerKw: { type: number, exclusiveMinimum: 0 }
+        overrideMode: { $ref: "#/components/schemas/LightingEffectiveMode" }
+        dimOverridePct: { type: [number, "null"], minimum: 0, maximum: 100 }
+        isManualOverride: { type: boolean }
+        effectiveMode: { $ref: "#/components/schemas/LightingEffectiveMode" }
+        activeDimPct: { type: number, minimum: 0, maximum: 100 }
+        activePowerKw: { type: number, minimum: 0 }
+        triggerReason: { $ref: "#/components/schemas/LightingTriggerReason" }
+        provenance: { $ref: "#/components/schemas/Provenance" }
+    SyncEnvironmentRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        timezone: { type: [string, "null"] }
+        cityId: { type: [string, "null"] }
+        latitudeDeg: { type: [number, "null"], minimum: -90, maximum: 90 }
+        longitudeDeg: { type: [number, "null"], minimum: -180, maximum: 180 }
+        locationLabel: { type: [string, "null"] }
+        useLiveWeather: { type: [boolean, "null"] }
+        referenceInstantIso: { type: [string, "null"] }
+    CityPresetDto:
+      type: object
+      required: [id, label, timezone, latitudeDeg, longitudeDeg]
+      properties:
+        id: { type: string }
+        label: { type: string }
+        timezone: { type: string }
+        latitudeDeg: { type: number }
+        longitudeDeg: { type: number }
+    CampusSimulationResponse:
+      type: object
+      required:
+        - schemaVersion
+        - runId
+        - sequence
+        - provenance
+        - unitSystem
+        - isFictionalCampus
+        - latitudeDeg
+        - timezone
+        - season
+        - weatherCondition
+        - dayOfYear
+        - timeOfDayMinutes
+        - timeLabel
+        - sunriseMinutes
+        - sunsetMinutes
+        - daylightDurationHours
+        - solarElevationDeg
+        - solarAzimuthDeg
+        - ambientLuxProxy
+        - isDaylight
+        - daylightBand
+        - outdoorTempC
+        - occupancyFactor
+        - hvacLoadFactor
+        - weatherSolarAttenuation
+        - activeTariffUsdPerKwh
+        - estimatedHourlyCostUsd
+        - campusLightingMode
+        - campusLightingDimPct
+        - campusRatedNonCoincidentKw
+        - campusNonLightingKw
+        - campusBuildingLightingKw
+        - campusOutdoorLightingKw
+        - campusTotalLightingKw
+        - evChargingKw
+        - campusTotalDemandKw
+        - solarGenerationKw
+        - netGridImportKw
+        - netGridExportKw
+        - gridImportCapacityKw
+        - gridCapacityMarginKw
+        - campusDoubleCountErrorKw
+        - buildings
+        - energyAssets
+        - zones
+        - assumptions
+      properties:
+        schemaVersion: { type: string }
+        runId: { type: string }
+        sequence: { type: integer, minimum: 0 }
+        provenance: { $ref: "#/components/schemas/Provenance" }
+        unitSystem: { type: string }
+        isFictionalCampus: { type: boolean }
+        latitudeDeg: { type: number }
+        longitudeDeg: { type: number }
+        timezone: { type: string }
+        timezoneAbbr: { type: string }
+        localDateLabel: { type: [string, "null"] }
+        dstActive: { type: boolean }
+        hemisphere: { type: string, enum: [NORTH, SOUTH] }
+        locationLabel: { type: string }
+        simulationMode: { type: string, enum: [LIVE, EXPLORE] }
+        weatherSource: { type: string, enum: [EXTERNAL_OPEN_METEO, SIMULATED_FALLBACK, MANUAL_SCENARIO] }
+        weatherObservedAt: { type: [string, "null"] }
+        weatherMessage: { type: string }
+        hasExternalWeather: { type: boolean }
+        weatherStale: { type: boolean }
+        cloudCoverPct: { type: [number, "null"], minimum: 0, maximum: 100 }
+        precipitationMm: { type: [number, "null"], minimum: 0 }
+        wmoCode: { type: [integer, "null"] }
+        season: { $ref: "#/components/schemas/Season" }
+        weatherCondition: { $ref: "#/components/schemas/WeatherCondition" }
+        dayOfYear: { type: integer, minimum: 1, maximum: 366 }
+        timeOfDayMinutes: { type: integer, minimum: 0, maximum: 1439 }
+        timeLabel: { type: string }
+        sunriseMinutes: { type: integer, minimum: 0, maximum: 1439 }
+        sunsetMinutes: { type: integer, minimum: 0, maximum: 1439 }
+        daylightDurationHours: { type: number, minimum: 0 }
+        solarElevationDeg: { type: number }
+        solarAzimuthDeg: { type: number }
+        ambientLuxProxy: { type: number, minimum: 0, maximum: 1 }
+        isDaylight: { type: boolean }
+        daylightBand: { $ref: "#/components/schemas/DaylightBand" }
+        outdoorTempC: { type: number }
+        occupancyFactor: { type: number, minimum: 0 }
+        hvacLoadFactor: { type: number, minimum: 0 }
+        weatherSolarAttenuation: { type: number, minimum: 0, maximum: 1 }
+        activeTariffUsdPerKwh: { type: number, minimum: 0 }
+        estimatedHourlyCostUsd: { type: number, minimum: 0 }
+        campusLightingMode: { $ref: "#/components/schemas/LightingEffectiveMode" }
+        campusLightingDimPct: { type: number, minimum: 0, maximum: 100 }
+        campusRatedNonCoincidentKw: { type: number, minimum: 0 }
+        campusNonLightingKw: { type: number, minimum: 0 }
+        campusBuildingLightingKw: { type: number, minimum: 0 }
+        campusOutdoorLightingKw: { type: number, minimum: 0 }
+        campusTotalLightingKw: { type: number, minimum: 0 }
+        evChargingKw: { type: number, minimum: 0 }
+        campusTotalDemandKw: { type: number, minimum: 0 }
+        solarGenerationKw: { type: number, minimum: 0 }
+        netGridImportKw: { type: number, minimum: 0 }
+        netGridExportKw: { type: number, minimum: 0 }
+        gridImportCapacityKw: { type: number, exclusiveMinimum: 0 }
+        gridCapacityMarginKw: { type: number }
+        campusDoubleCountErrorKw: { type: number, minimum: 0 }
+        buildings:
+          type: array
+          items: { $ref: "#/components/schemas/CampusBuildingStateDto" }
+        energyAssets:
+          type: array
+          items: { $ref: "#/components/schemas/CampusEnergyAssetStateDto" }
+        zones:
+          type: array
+          items: { $ref: "#/components/schemas/CampusZoneStateDto" }
+        assumptions:
+          type: array
+          items: { type: string }
+    LightingZoneDto:
+      type: object
+      required:
+        - id
+        - campusId
+        - feederLinkId
+        - name
+        - zoneType
+        - fixtureCount
+        - fixtureRatedW
+        - ratedPowerKw
+        - defaultMode
+        - defaultDimPct
+        - egressMinPct
+        - scheduleProfile
+        - occupancyCoupled
+        - daylightResponsive
+        - duskElevationDeg
+        - weatherLuxThreshold
+        - provenance
+      properties:
+        id:
+          type: string
+        campusId:
+          type: string
+        assetId:
+          type: [string, "null"]
+        feederLinkId:
+          type: string
+        name:
+          type: string
+        zoneType:
+          $ref: "#/components/schemas/LightingZoneType"
+        fixtureCount:
+          type: integer
+          minimum: 1
+        fixtureRatedW:
+          type: number
+          exclusiveMinimum: 0
+        ratedPowerKw:
+          type: number
+          exclusiveMinimum: 0
+        defaultMode:
+          $ref: "#/components/schemas/LightingEffectiveMode"
+        defaultDimPct:
+          type: number
+          minimum: 0
+          maximum: 100
+        egressMinPct:
+          type: number
+          minimum: 0
+          maximum: 100
+        scheduleProfile:
+          type: string
+        occupancyCoupled:
+          type: boolean
+        daylightResponsive:
+          type: boolean
+        duskElevationDeg:
+          type: number
+        weatherLuxThreshold:
+          type: number
+        provenance:
+          $ref: "#/components/schemas/Provenance"
+    LightingZoneListResponse:
+      type: object
+      required: [schemaVersion, provenance, unitSystem, zones, totalRatedPowerKw]
+      properties:
+        schemaVersion:
+          type: string
+        provenance:
+          $ref: "#/components/schemas/Provenance"
+        unitSystem:
+          type: string
+        zones:
+          type: array
+          items:
+            $ref: "#/components/schemas/LightingZoneDto"
+        totalRatedPowerKw:
+          type: number
+          minimum: 0
+    LightingZoneStateDto:
+      type: object
+      required:
+        - zoneId
+        - name
+        - zoneType
+        - feederLinkId
+        - fixtureCount
+        - fixtureRatedW
+        - ratedPowerKw
+        - overrideMode
+        - isManualOverride
+        - effectiveMode
+        - activeDimPct
+        - activePowerKw
+        - triggerReason
+        - provenance
+      properties:
+        zoneId:
+          type: string
+        assetId:
+          type: [string, "null"]
+        name:
+          type: string
+        zoneType:
+          $ref: "#/components/schemas/LightingZoneType"
+        feederLinkId:
+          type: string
+        fixtureCount:
+          type: integer
+          minimum: 1
+        fixtureRatedW:
+          type: number
+          exclusiveMinimum: 0
+        ratedPowerKw:
+          type: number
+          exclusiveMinimum: 0
+        overrideMode:
+          $ref: "#/components/schemas/LightingControlMode"
+        isManualOverride:
+          type: boolean
+        effectiveMode:
+          $ref: "#/components/schemas/LightingEffectiveMode"
+        activeDimPct:
+          type: number
+          minimum: 0
+          maximum: 100
+        activePowerKw:
+          type: number
+          minimum: 0
+        triggerReason:
+          $ref: "#/components/schemas/LightingTriggerReason"
+        provenance:
+          $ref: "#/components/schemas/Provenance"
+    UpdateLightingControlRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        timeOfDayMinutes:
+          type: integer
+          minimum: 0
+          maximum: 1439
+        dayOfYear:
+          type: integer
+          minimum: 1
+          maximum: 366
+        campusLightingMode:
+          $ref: "#/components/schemas/LightingControlMode"
+        zoneOverrides:
+          type: object
+          additionalProperties:
+            $ref: "#/components/schemas/LightingControlMode"
+    VerticalSliceLightingResponse:
+      type: object
+      required:
+        - schemaVersion
+        - runId
+        - sequence
+        - provenance
+        - unitSystem
+        - isFictionalCampus
+        - latitudeDeg
+        - timezone
+        - dayOfYear
+        - season
+        - timeOfDayMinutes
+        - timeLabel
+        - solarElevationDeg
+        - solarAzimuthDeg
+        - sunriseMinutes
+        - sunsetMinutes
+        - isDaylight
+        - daylightBand
+        - campusLightingMode
+        - buildingId
+        - buildingRatedLoadKw
+        - buildingNonLightingRatedKw
+        - buildingSimulatedNonLightingKw
+        - buildingInteriorLightingKw
+        - buildingExteriorLightingKw
+        - buildingTotalDemandKw
+        - buildingLightingDoubleCountErrorKw
+        - outdoorSliceRatedKw
+        - outdoorSliceLightingKw
+        - sliceTotalDemandKw
+        - zones
+        - assumptions
+      properties:
+        schemaVersion:
+          type: string
+        runId:
+          type: string
+        sequence:
+          type: integer
+          minimum: 0
+        provenance:
+          $ref: "#/components/schemas/Provenance"
+        unitSystem:
+          type: string
+        isFictionalCampus:
+          type: boolean
+        latitudeDeg:
+          type: number
+        timezone:
+          type: string
+        dayOfYear:
+          type: integer
+          minimum: 1
+          maximum: 366
+        season:
+          $ref: "#/components/schemas/Season"
+        timeOfDayMinutes:
+          type: integer
+          minimum: 0
+          maximum: 1439
+        timeLabel:
+          type: string
+        solarElevationDeg:
+          type: number
+        solarAzimuthDeg:
+          type: number
+        sunriseMinutes:
+          type: integer
+          minimum: 0
+          maximum: 1439
+        sunsetMinutes:
+          type: integer
+          minimum: 0
+          maximum: 1439
+        isDaylight:
+          type: boolean
+        daylightBand:
+          $ref: "#/components/schemas/DaylightBand"
+        campusLightingMode:
+          $ref: "#/components/schemas/LightingControlMode"
+        buildingId:
+          type: string
+        buildingRatedLoadKw:
+          type: number
+          minimum: 0
+        buildingNonLightingRatedKw:
+          type: number
+          minimum: 0
+        buildingSimulatedNonLightingKw:
+          type: number
+          minimum: 0
+        buildingInteriorLightingKw:
+          type: number
+          minimum: 0
+        buildingExteriorLightingKw:
+          type: number
+          minimum: 0
+        buildingTotalDemandKw:
+          type: number
+          minimum: 0
+        buildingLightingDoubleCountErrorKw:
+          type: number
+          minimum: 0
+        outdoorSliceRatedKw:
+          type: number
+          minimum: 0
+        outdoorSliceLightingKw:
+          type: number
+          minimum: 0
+        sliceTotalDemandKw:
+          type: number
+          minimum: 0
+        zones:
+          type: array
+          items:
+            $ref: "#/components/schemas/LightingZoneStateDto"
+        assumptions:
+          type: array
+          items:
+            type: string

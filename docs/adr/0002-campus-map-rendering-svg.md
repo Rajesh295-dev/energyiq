@@ -1,6 +1,6 @@
 # ADR-0002: Interactive SVG for Fictional Gautam University Campus Twin
 
-- **Status**: Proposed (Phase 1 — implemented in Phase 2)
+- **Status**: Superseded by [ADR-0004](0004-procedural-3d-campus-rendering.md) (2026-12-22) — preserved for architectural history; 2D SVG remains the non-WebGL accessible fallback.
 - **Date**: 2026-12-22
 - **Applies To**: Phase 1 virtual coordinates (`x`, `y`) & Phase 2 campus map rendering
 

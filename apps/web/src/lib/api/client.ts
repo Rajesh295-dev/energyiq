@@ -4,8 +4,15 @@ import type {
   AssetDetailResponse,
   AssetListResponse,
   CampusResponse,
+  CampusSimulationResponse,
+  CityPresetDto,
+  LightingZoneListResponse,
   ScenarioListResponse,
+  SyncEnvironmentRequest,
   SystemStatusResponse,
+  UpdateCampusSimulationRequest,
+  UpdateLightingControlRequest,
+  VerticalSliceLightingResponse,
 } from '../../types/api';
 
 export class ApiRequestError extends Error {
@@ -45,18 +52,64 @@ function createCorrelationId(): string {
   return `eiq-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
 }
 
-async function fetchJson<T>(path: string, signal?: AbortSignal): Promise<T> {
+const SESSION_KEY = 'energyiq.session.id';
+
+/**
+ * Per-tab isolated visitor session ID (stored in sessionStorage only — never cross-tab shared).
+ * Keeps concurrent visitors' locations, clocks, seasons, weather, and lighting independent.
+ */
+export function getOrCreateVisitorSessionId(): string {
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      const existing = window.sessionStorage.getItem(SESSION_KEY);
+      if (existing && /^[a-zA-Z0-9_-]{8,64}$/.test(existing)) {
+        return existing;
+      }
+      const fresh = `s-${createCorrelationId()}`.slice(0, 36);
+      window.sessionStorage.setItem(SESSION_KEY, fresh);
+      return fresh;
+    }
+  } catch {
+    // Fall back to ephemeral in-memory ID if sessionStorage is unavailable/blocked
+  }
+  return `s-${createCorrelationId()}`.slice(0, 36);
+}
+
+const EPHEMERAL_SESSION_ID = getOrCreateVisitorSessionId();
+
+function getSessionHeader(): Record<string, string> {
+  return { 'X-Session-Id': EPHEMERAL_SESSION_ID };
+}
+
+async function requestJson<T>(
+  path: string,
+  options: {
+    method?: 'GET' | 'PUT' | 'POST';
+    body?: unknown;
+    signal?: AbortSignal;
+    useSession?: boolean;
+  } = {},
+): Promise<T> {
   const baseUrl = resolveApiBaseUrl();
   const correlationId = createCorrelationId();
+  const method = options.method ?? 'GET';
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    'X-Correlation-Id': correlationId,
+    ...(options.useSession ? getSessionHeader() : {}),
+  };
+  let body: string | undefined;
+  if (options.body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    body = JSON.stringify(options.body);
+  }
   let response: Response;
   try {
     response = await fetch(`${baseUrl}${path}`, {
-      method: 'GET',
-      headers: {
-        Accept: 'application/json',
-        'X-Correlation-Id': correlationId,
-      },
-      signal,
+      method,
+      headers,
+      body,
+      signal: options.signal,
     });
   } catch {
     throw new ApiRequestError(
@@ -86,14 +139,60 @@ async function fetchJson<T>(path: string, signal?: AbortSignal): Promise<T> {
 }
 
 export const apiClient = {
-  getCampus: (signal?: AbortSignal) => fetchJson<CampusResponse>('/api/v1/campus', signal),
+  getCampus: (signal?: AbortSignal) => requestJson<CampusResponse>('/api/v1/campus', { signal }),
   getAssets: (category?: AssetCategory | 'ALL', signal?: AbortSignal) => {
     const query = category && category !== 'ALL' ? `?category=${encodeURIComponent(category)}` : '';
-    return fetchJson<AssetListResponse>(`/api/v1/assets${query}`, signal);
+    return requestJson<AssetListResponse>(`/api/v1/assets${query}`, { signal });
   },
   getAssetDetail: (assetId: string, signal?: AbortSignal) =>
-    fetchJson<AssetDetailResponse>(`/api/v1/assets/${encodeURIComponent(assetId)}`, signal),
-  getScenarios: (signal?: AbortSignal) => fetchJson<ScenarioListResponse>('/api/v1/scenarios', signal),
+    requestJson<AssetDetailResponse>(`/api/v1/assets/${encodeURIComponent(assetId)}`, { signal }),
+  getScenarios: (signal?: AbortSignal) =>
+    requestJson<ScenarioListResponse>('/api/v1/scenarios', { signal }),
   getSystemStatus: (signal?: AbortSignal) =>
-    fetchJson<SystemStatusResponse>('/api/v1/system/status', signal),
+    requestJson<SystemStatusResponse>('/api/v1/system/status', { signal }),
+  getLightingZones: (params?: { assetId?: string; scope?: 'vertical-slice' | 'all' }, signal?: AbortSignal) => {
+    const qs = new URLSearchParams();
+    if (params?.assetId) qs.set('assetId', params.assetId);
+    if (params?.scope) qs.set('scope', params.scope);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return requestJson<LightingZoneListResponse>(`/api/v1/lighting/zones${suffix}`, { signal });
+  },
+  getSimulationLighting: (signal?: AbortSignal) =>
+    requestJson<VerticalSliceLightingResponse>('/api/v1/simulation/lighting', { signal }),
+  updateSimulationLighting: (payload: UpdateLightingControlRequest, signal?: AbortSignal) =>
+    requestJson<VerticalSliceLightingResponse>('/api/v1/simulation/lighting', {
+      method: 'PUT',
+      body: payload,
+      signal,
+    }),
+  resetSimulationLighting: (signal?: AbortSignal) =>
+    requestJson<VerticalSliceLightingResponse>('/api/v1/simulation/lighting/reset', {
+      method: 'POST',
+      signal,
+    }),
+  getCampusSimulation: (signal?: AbortSignal) =>
+    requestJson<CampusSimulationResponse>('/api/v1/simulation/campus', { signal, useSession: true }),
+  syncCampusEnvironment: (payload: SyncEnvironmentRequest, signal?: AbortSignal) =>
+    requestJson<CampusSimulationResponse>('/api/v1/simulation/campus/sync', {
+      method: 'POST',
+      body: payload,
+      signal,
+      useSession: true,
+    }),
+  listLocationCities: (signal?: AbortSignal) =>
+    requestJson<CityPresetDto[]>('/api/v1/simulation/campus/cities', { signal }),
+  updateCampusSimulation: (payload: UpdateCampusSimulationRequest, signal?: AbortSignal) =>
+    requestJson<CampusSimulationResponse>('/api/v1/simulation/campus', {
+      method: 'PUT',
+      body: payload,
+      signal,
+      useSession: true,
+    }),
+  resetCampusSimulation: (payload?: SyncEnvironmentRequest, signal?: AbortSignal) =>
+    requestJson<CampusSimulationResponse>('/api/v1/simulation/campus/reset', {
+      method: 'POST',
+      body: payload ?? {},
+      signal,
+      useSession: true,
+    }),
 };

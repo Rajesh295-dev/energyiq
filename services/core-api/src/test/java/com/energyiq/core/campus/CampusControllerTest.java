@@ -28,8 +28,8 @@ class CampusControllerTest {
                 .andExpect(jsonPath("$.id").value("gautam-university"))
                 .andExpect(jsonPath("$.isFictional").value(true))
                 .andExpect(jsonPath("$.provenance").value("SIMULATED"))
-                .andExpect(jsonPath("$.assetCount").value(13))
-                .andExpect(jsonPath("$.linkCount").value(13))
+                .andExpect(jsonPath("$.assetCount").value(14))
+                .andExpect(jsonPath("$.linkCount").value(14))
                 .andExpect(jsonPath("$.scenarioCount").value(7));
     }
 
@@ -69,7 +69,7 @@ class CampusControllerTest {
     void listLinksAndScenariosReturnCanonicalCounts() throws Exception {
         mockMvc.perform(get("/api/v1/links"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.links", hasSize(13)))
+                .andExpect(jsonPath("$.links", hasSize(14)))
                 .andExpect(jsonPath("$.provenance").value("SIMULATED"));
 
         mockMvc.perform(get("/api/v1/scenarios"))

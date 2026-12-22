@@ -1,0 +1,895 @@
+package com.energyiq.core.simulation;
+
+import com.energyiq.core.campus.AssetCategory;
+import com.energyiq.core.campus.DistributionLinkEntity;
+import com.energyiq.core.campus.DistributionLinkRepository;
+import com.energyiq.core.campus.EnergyAssetEntity;
+import com.energyiq.core.campus.EnergyAssetRepository;
+import com.energyiq.core.common.Provenance;
+import com.energyiq.core.common.UnitSystem;
+import com.energyiq.core.lighting.LightingZoneEntity;
+import com.energyiq.core.lighting.LightingZoneRepository;
+import com.energyiq.core.simulation.CampusSimulationDtos.CampusBuildingStateDto;
+import com.energyiq.core.simulation.CampusSimulationDtos.CampusEnergyAssetStateDto;
+import com.energyiq.core.simulation.CampusSimulationDtos.CampusSimulationResponse;
+import com.energyiq.core.simulation.CampusSimulationDtos.CampusZoneStateDto;
+import com.energyiq.core.simulation.CampusSimulationDtos.SyncEnvironmentRequest;
+import com.energyiq.core.simulation.CampusSimulationDtos.UpdateCampusSimulationRequest;
+import com.energyiq.core.simulation.CampusSimulationDtos.ZoneOverridePatch;
+import com.energyiq.core.simulation.LightingDemandCalculator.EffectiveMode;
+import com.energyiq.core.simulation.LightingDemandCalculator.FullZoneEvaluationInput;
+import com.energyiq.core.simulation.LightingDemandCalculator.FullZoneEvaluationResult;
+import com.energyiq.core.simulation.LocationCatalog.CityPreset;
+import com.energyiq.core.simulation.SeasonalProfileCalculator.EnvironmentalMetrics;
+import com.energyiq.core.simulation.SeasonalProfileCalculator.Season;
+import com.energyiq.core.simulation.SeasonalProfileCalculator.WeatherCondition;
+import com.energyiq.core.simulation.SolarGeometryCalculator.SolarPosition;
+import com.energyiq.core.simulation.WeatherProxyService.WeatherObservation;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.TextStyle;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class CampusSimulationService {
+    public static final String SCHEMA_VERSION = "1.4.0";
+    public static final String FULL_CAMPUS_RUN_ID = "phase2bc-full-campus";
+    public static final Season DEFAULT_SEASON = Season.SPRING;
+    public static final WeatherCondition DEFAULT_WEATHER = WeatherCondition.CLEAR;
+    public static final int DEFAULT_TIME_MINUTES = 720;
+
+    private static final Pattern SESSION_ID_PATTERN = Pattern.compile("^[a-zA-Z0-9_-]{8,64}$");
+    private static final int MAX_SESSIONS = 1024;
+    private static final Duration SESSION_TTL = Duration.ofHours(2);
+    private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ISO_LOCAL_DATE;
+
+    private static final Set<AssetCategory> BUILDING_CATEGORIES = Set.of(
+            AssetCategory.ACADEMIC,
+            AssetCategory.RESEARCH,
+            AssetCategory.LIBRARY,
+            AssetCategory.ADMINISTRATIVE,
+            AssetCategory.RESIDENCE,
+            AssetCategory.RECREATION
+    );
+
+    private static final List<String> ASSUMPTIONS = List.of(
+            "Gautam University is fictional; campus energy loads, lighting kW, PV output, and tariffs are SIMULATED.",
+            "Location-aware sync adapts solar geometry, hemisphere season, and local clock to the visitor's IANA timezone (DST-aware) or selected city.",
+            "External weather (when enabled and reachable) comes from Open-Meteo (CC BY 4.0) using ~11 km rounded coordinates; precise coordinates are never stored or logged.",
+            "Non-coincident rated peak across 8 buildings (4,350.0 kW), 2 EV hubs (570.0 kW), and 4 outdoor zones (55.44 kW) is 4,975.44 kW <= 5,000.00 kW utility limit (0.0 kW double-counting).",
+            "Battery dispatch (BESS) lands in Phase 3; current battery reports seeded initial SoC honestly."
+    );
+
+    private static final class ZoneOverride {
+        EffectiveMode mode = EffectiveMode.AUTO;
+        BigDecimal dimPct = null;
+
+        ZoneOverride(EffectiveMode mode, BigDecimal dimPct) {
+            this.mode = mode;
+            this.dimPct = dimPct;
+        }
+    }
+
+    private static final class SessionState {
+        final String sessionId;
+        String timezone = "America/New_York";
+        double latitudeDeg = SolarGeometryCalculator.SYNTHETIC_LATITUDE_DEG;
+        double longitudeDeg = -74.0;
+        String locationLabel = "New York, USA";
+        String simulationMode = "LIVE";
+        Season season = DEFAULT_SEASON;
+        int dayOfYear = DEFAULT_SEASON.representativeDayOfYear;
+        LocalDate localDate = LocalDate.now(ZoneId.of("America/New_York"));
+        WeatherCondition weather = DEFAULT_WEATHER;
+        int timeOfDayMinutes = DEFAULT_TIME_MINUTES;
+        EffectiveMode campusLightingMode = EffectiveMode.AUTO;
+        BigDecimal campusLightingDimPct = BigDecimal.valueOf(100).setScale(2, RoundingMode.HALF_UP);
+        Double observedTempC = null;
+        Double observedCloudCoverPct = null;
+        Double observedPrecipitationMm = null;
+        Integer observedWmoCode = null;
+        boolean weatherStale = false;
+        boolean externalObservedWeather = false;
+        String weatherSource = WeatherProxyService.SOURCE_FALLBACK;
+        Instant weatherObservedAt = null;
+        String weatherMessage = "Using deterministic seasonal simulation.";
+        Instant referenceInstant = Instant.now();
+        long sequence = 0L;
+        Instant lastTouched = Instant.now();
+        final Map<String, ZoneOverride> overrides = new HashMap<>();
+
+        SessionState(String sessionId) {
+            this.sessionId = sessionId;
+        }
+    }
+
+    private final SimulationRunRepository runRepository;
+    private final LightingZoneRepository zoneRepository;
+    private final LightingZoneStateRepository stateRepository;
+    private final EnergyAssetRepository assetRepository;
+    private final DistributionLinkRepository linkRepository;
+    private final WeatherProxyService weatherProxyService;
+    private final ConcurrentHashMap<String, SessionState> sessions = new ConcurrentHashMap<>();
+
+    public CampusSimulationService(
+            SimulationRunRepository runRepository,
+            LightingZoneRepository zoneRepository,
+            LightingZoneStateRepository stateRepository,
+            EnergyAssetRepository assetRepository,
+            DistributionLinkRepository linkRepository,
+            WeatherProxyService weatherProxyService
+    ) {
+        this.runRepository = runRepository;
+        this.zoneRepository = zoneRepository;
+        this.stateRepository = stateRepository;
+        this.assetRepository = assetRepository;
+        this.linkRepository = linkRepository;
+        this.weatherProxyService = weatherProxyService;
+    }
+
+    public static String normalizeSessionId(String rawSessionId) {
+        if (rawSessionId == null || rawSessionId.isBlank()) {
+            return null;
+        }
+        String trimmed = rawSessionId.trim();
+        if (!SESSION_ID_PATTERN.matcher(trimmed).matches()) {
+            throw new IllegalArgumentException("Invalid X-Session-Id header format.");
+        }
+        return trimmed;
+    }
+
+    // --- Legacy DB-backed singleton API (preserves V1-V4 PG IT & acceptance scripts 100%) ---
+
+    @Transactional
+    public CampusSimulationResponse getCurrentState() {
+        return getCurrentState(null);
+    }
+
+    @Transactional
+    public CampusSimulationResponse getCurrentState(String rawSessionId) {
+        String sessionId = normalizeSessionId(rawSessionId);
+        if (sessionId == null) {
+            SimulationRunEntity run = getOrCreateRun();
+            return evaluateAndPersistDbSingleton(run, null, false, false, false);
+        }
+        SessionState state = getOrCreateSession(sessionId);
+        synchronized (state) {
+            state.lastTouched = Instant.now();
+            return evaluateSession(state);
+        }
+    }
+
+    @Transactional
+    public CampusSimulationResponse updateControls(UpdateCampusSimulationRequest request) {
+        return updateControls(null, request);
+    }
+
+    @Transactional
+    public CampusSimulationResponse updateControls(String rawSessionId, UpdateCampusSimulationRequest request) {
+        if (request == null) {
+            throw new IllegalArgumentException("Request body is required.");
+        }
+        String sessionId = normalizeSessionId(rawSessionId);
+        if (sessionId == null) {
+            return updateDbSingleton(request);
+        }
+        SessionState state = getOrCreateSession(sessionId);
+        synchronized (state) {
+            Season nextSeason = request.season() != null ? request.season() : state.season;
+            int nextDay = request.dayOfYear() != null
+                    ? request.dayOfYear()
+                    : (request.season() != null ? nextSeason.representativeDayOfYear : state.dayOfYear);
+            WeatherCondition nextWeather = request.weatherCondition() != null
+                    ? request.weatherCondition()
+                    : state.weather;
+
+            if (nextWeather == WeatherCondition.SNOW && nextSeason != Season.WINTER) {
+                if (request.weatherCondition() == WeatherCondition.SNOW) {
+                    throw new IllegalArgumentException("Weather condition SNOW is restricted to WINTER.");
+                }
+                nextWeather = WeatherCondition.OVERCAST;
+            }
+            SeasonalProfileCalculator.validateSeasonWeather(nextSeason, nextWeather);
+
+            List<LightingZoneEntity> allZones = zoneRepository.findAllByOrderByIdAsc();
+            validateZoneOverrides(allZones, request.zoneOverrides());
+
+            if (request.weatherCondition() != null || request.season() != null) {
+                // Manual season/weather selection exits external observation into deterministic Explore mode
+                state.observedTempC = null;
+                state.observedCloudCoverPct = null;
+                state.observedPrecipitationMm = null;
+                state.observedWmoCode = null;
+                state.weatherStale = false;
+                state.externalObservedWeather = false;
+                state.weatherSource = WeatherProxyService.SOURCE_MANUAL;
+                state.weatherMessage = "Manual explore scenario active (deterministic simulated weather).";
+            }
+            state.season = nextSeason;
+            state.dayOfYear = nextDay;
+            state.weather = nextWeather;
+            if (request.timeOfDayMinutes() != null) {
+                state.timeOfDayMinutes = request.timeOfDayMinutes();
+            }
+            if (request.campusLightingMode() != null) {
+                state.campusLightingMode = request.campusLightingMode();
+            }
+            if (request.campusLightingDimPct() != null) {
+                state.campusLightingDimPct = request.campusLightingDimPct().setScale(2, RoundingMode.HALF_UP);
+            }
+            if (Boolean.TRUE.equals(request.clearZoneOverrides())) {
+                state.overrides.clear();
+            }
+            if (request.zoneOverrides() != null) {
+                for (Map.Entry<String, ZoneOverridePatch> e : request.zoneOverrides().entrySet()) {
+                    EffectiveMode m = e.getValue().mode();
+                    BigDecimal d = m == EffectiveMode.DIM
+                            ? (e.getValue().dimPct() != null ? e.getValue().dimPct() : BigDecimal.valueOf(50))
+                            : null;
+                    state.overrides.put(e.getKey(), new ZoneOverride(m, d));
+                }
+            }
+            state.simulationMode = "EXPLORE";
+            state.sequence += 1L;
+            state.lastTouched = Instant.now();
+            return evaluateSession(state);
+        }
+    }
+
+    @Transactional
+    public CampusSimulationResponse resetState() {
+        return resetState(null, null);
+    }
+
+    @Transactional
+    public CampusSimulationResponse resetState(String rawSessionId, SyncEnvironmentRequest syncRequest) {
+        String sessionId = normalizeSessionId(rawSessionId);
+        if (sessionId == null) {
+            SimulationRunEntity run = getOrCreateRun();
+            run.updateCampusState(
+                    DEFAULT_SEASON.name(),
+                    DEFAULT_SEASON.representativeDayOfYear,
+                    DEFAULT_WEATHER.name(),
+                    DEFAULT_TIME_MINUTES,
+                    EffectiveMode.AUTO.name(),
+                    BigDecimal.valueOf(100).setScale(2, RoundingMode.HALF_UP),
+                    run.getSequence() + 1L,
+                    "RESET",
+                    Instant.now()
+            );
+            runRepository.save(run);
+            return evaluateAndPersistDbSingleton(run, null, true, true, true);
+        }
+        return syncEnvironment(sessionId, syncRequest != null ? syncRequest : new SyncEnvironmentRequest(null, null, null, null, null, true, null));
+    }
+
+    @Transactional(readOnly = true)
+    public CampusSimulationResponse syncEnvironment(String rawSessionId, SyncEnvironmentRequest request) {
+        String sessionId = normalizeSessionId(rawSessionId);
+        if (sessionId == null) {
+            throw new IllegalArgumentException("X-Session-Id header is required for visitor environment sync.");
+        }
+        SyncEnvironmentRequest req = request != null
+                ? request
+                : new SyncEnvironmentRequest(null, null, null, null, null, true, null);
+
+        ZoneId zoneId;
+        double lat;
+        double lon;
+        String label;
+
+        if (req.cityId() != null && !req.cityId().isBlank()) {
+            CityPreset city = LocationCatalog.findCity(req.cityId())
+                    .orElseThrow(() -> new IllegalArgumentException("Unknown city preset: '" + req.cityId() + "'."));
+            zoneId = ZoneId.of(city.timezone());
+            lat = city.latitudeDeg();
+            lon = city.longitudeDeg();
+            label = city.label();
+        } else if (req.latitudeDeg() != null && req.longitudeDeg() != null) {
+            zoneId = LocationCatalog.parseSafeZoneId(req.timezone());
+            lat = LocationCatalog.roundApprox(req.latitudeDeg());
+            lon = LocationCatalog.roundApprox(req.longitudeDeg());
+            label = (req.locationLabel() != null && !req.locationLabel().isBlank())
+                    ? req.locationLabel().trim()
+                    : String.format(Locale.ROOT, "Approx. %.1f°, %.1f°", lat, lon);
+        } else {
+            zoneId = LocationCatalog.parseSafeZoneId(req.timezone());
+            CityPreset tzFallback = LocationCatalog.fallbackForZone(zoneId);
+            lat = tzFallback.latitudeDeg();
+            lon = tzFallback.longitudeDeg();
+            label = tzFallback.label();
+        }
+
+        Instant refInstant;
+        if (req.referenceInstantIso() != null && !req.referenceInstantIso().isBlank()) {
+            try {
+                refInstant = Instant.parse(req.referenceInstantIso().trim());
+            } catch (RuntimeException ex) {
+                throw new IllegalArgumentException("Invalid referenceInstantIso timestamp.");
+            }
+        } else {
+            refInstant = Instant.now();
+        }
+
+        ZonedDateTime localNow = ZonedDateTime.ofInstant(refInstant, zoneId);
+        int localMinutes = localNow.getHour() * 60 + localNow.getMinute();
+        int dayOfYear = localNow.getDayOfYear();
+        Season season = SeasonalProfileCalculator.resolveSeasonForLocation(localNow.toLocalDate(), lat);
+
+        boolean wantWeather = req.useLiveWeather() == null || req.useLiveWeather();
+        WeatherObservation obs = wantWeather
+                ? weatherProxyService.fetchCurrentWeather(lat, lon)
+                : new WeatherObservation(false, false, WeatherProxyService.SOURCE_FALLBACK, null, null, null, null, null, refInstant,
+                        "Using deterministic seasonal weather (live weather disabled for request).");
+
+        WeatherCondition nextWeather = obs.available() && obs.condition() != null
+                ? obs.condition()
+                : DEFAULT_WEATHER;
+        // Avoid physically impossible SNOW in warm temperatures if not winter
+        if (nextWeather == WeatherCondition.SNOW && season != Season.WINTER
+                && (obs.temperatureC() == null || obs.temperatureC() > 2.5)) {
+            nextWeather = WeatherCondition.RAIN;
+        }
+
+        SessionState state = getOrCreateSession(sessionId);
+        synchronized (state) {
+            state.timezone = zoneId.getId();
+            state.latitudeDeg = lat;
+            state.longitudeDeg = lon;
+            state.locationLabel = label;
+            state.localDate = localNow.toLocalDate();
+            state.dayOfYear = dayOfYear;
+            state.timeOfDayMinutes = localMinutes;
+            state.season = season;
+            state.weather = nextWeather;
+            state.observedTempC = obs.available() ? obs.temperatureC() : null;
+            state.observedCloudCoverPct = obs.available() ? obs.cloudCoverPct() : null;
+            state.observedPrecipitationMm = obs.available() ? obs.precipitationMm() : null;
+            state.observedWmoCode = obs.available() ? obs.wmoCode() : null;
+            state.weatherStale = obs.stale();
+            state.externalObservedWeather = obs.available();
+            state.weatherSource = obs.source();
+            state.weatherObservedAt = obs.observedAt();
+            state.weatherMessage = obs.message();
+            state.referenceInstant = refInstant;
+            state.campusLightingMode = EffectiveMode.AUTO;
+            state.campusLightingDimPct = BigDecimal.valueOf(100).setScale(2, RoundingMode.HALF_UP);
+            state.overrides.clear();
+            state.simulationMode = "LIVE";
+            state.sequence += 1L;
+            state.lastTouched = Instant.now();
+            return evaluateSession(state);
+        }
+    }
+
+    private CampusSimulationResponse updateDbSingleton(UpdateCampusSimulationRequest request) {
+        SimulationRunEntity run = getOrCreateRun();
+        Season nextSeason = request.season() != null ? request.season() : Season.valueOf(run.getSeason());
+        int nextDay = request.dayOfYear() != null
+                ? request.dayOfYear()
+                : (request.season() != null ? nextSeason.representativeDayOfYear : run.getDayOfYear());
+        WeatherCondition nextWeather = request.weatherCondition() != null
+                ? request.weatherCondition()
+                : WeatherCondition.valueOf(run.getWeatherCondition());
+
+        if (nextWeather == WeatherCondition.SNOW && nextSeason != Season.WINTER) {
+            if (request.weatherCondition() == WeatherCondition.SNOW) {
+                throw new IllegalArgumentException("Weather condition SNOW is restricted to WINTER.");
+            }
+            nextWeather = WeatherCondition.OVERCAST;
+        }
+        SeasonalProfileCalculator.validateSeasonWeather(nextSeason, nextWeather);
+
+        int nextMinutes = request.timeOfDayMinutes() != null ? request.timeOfDayMinutes() : run.getTimeOfDayMinutes();
+        EffectiveMode nextCampusMode = request.campusLightingMode() != null
+                ? request.campusLightingMode()
+                : EffectiveMode.valueOf(run.getCampusLightingMode());
+        BigDecimal nextCampusDim = request.campusLightingDimPct() != null
+                ? request.campusLightingDimPct().setScale(2, RoundingMode.HALF_UP)
+                : run.getCampusLightingDimPct();
+
+        List<LightingZoneEntity> allZones = zoneRepository.findAllByOrderByIdAsc();
+        validateZoneOverrides(allZones, request.zoneOverrides());
+
+        boolean clearOverrides = Boolean.TRUE.equals(request.clearZoneOverrides());
+        run.updateCampusState(
+                nextSeason.name(),
+                nextDay,
+                nextWeather.name(),
+                nextMinutes,
+                nextCampusMode.name(),
+                nextCampusDim,
+                run.getSequence() + 1L,
+                "PAUSED",
+                Instant.now()
+        );
+        runRepository.save(run);
+        return evaluateAndPersistDbSingleton(run, request.zoneOverrides(), clearOverrides, true, true);
+    }
+
+    private void validateZoneOverrides(List<LightingZoneEntity> allZones, Map<String, ZoneOverridePatch> overrides) {
+        if (overrides == null) return;
+        Set<String> validIds = allZones.stream().map(LightingZoneEntity::getId).collect(Collectors.toSet());
+        for (Map.Entry<String, ZoneOverridePatch> entry : overrides.entrySet()) {
+            if (!validIds.contains(entry.getKey())) {
+                throw new IllegalArgumentException("Unknown lighting zone id: '" + entry.getKey() + "'.");
+            }
+            if (entry.getValue() == null || entry.getValue().mode() == null) {
+                throw new IllegalArgumentException("Override mode must not be null for zone '" + entry.getKey() + "'.");
+            }
+        }
+    }
+
+    private SessionState getOrCreateSession(String sessionId) {
+        evictExpiredSessions();
+        return sessions.computeIfAbsent(sessionId, id -> {
+            SessionState fresh = new SessionState(id);
+            ZoneId defaultZone = ZoneId.of("America/New_York");
+            ZonedDateTime now = ZonedDateTime.now(defaultZone);
+            fresh.timezone = defaultZone.getId();
+            fresh.localDate = now.toLocalDate();
+            fresh.dayOfYear = now.getDayOfYear();
+            fresh.timeOfDayMinutes = now.getHour() * 60 + now.getMinute();
+            fresh.season = SeasonalProfileCalculator.resolveSeasonForLocation(now.toLocalDate(), fresh.latitudeDeg);
+            fresh.referenceInstant = now.toInstant();
+            return fresh;
+        });
+    }
+
+    private void evictExpiredSessions() {
+        if (sessions.size() < MAX_SESSIONS / 2) return;
+        Instant cutoff = Instant.now().minus(SESSION_TTL);
+        Iterator<Map.Entry<String, SessionState>> it = sessions.entrySet().iterator();
+        while (it.hasNext()) {
+            if (it.next().getValue().lastTouched.isBefore(cutoff)) {
+                it.remove();
+            }
+        }
+        if (sessions.size() >= MAX_SESSIONS) {
+            sessions.clear();
+        }
+    }
+
+    private SimulationRunEntity getOrCreateRun() {
+        return runRepository.findById(FULL_CAMPUS_RUN_ID).orElseGet(() -> {
+            SimulationRunEntity entity = new SimulationRunEntity(
+                    FULL_CAMPUS_RUN_ID,
+                    "gautam-university",
+                    "normal-weekday",
+                    1001L,
+                    DEFAULT_SEASON.name(),
+                    DEFAULT_SEASON.representativeDayOfYear,
+                    DEFAULT_WEATHER.name(),
+                    DEFAULT_TIME_MINUTES,
+                    EffectiveMode.AUTO.name(),
+                    0L,
+                    "PAUSED",
+                    Instant.now(),
+                    Provenance.SIMULATED
+            );
+            return runRepository.save(entity);
+        });
+    }
+
+    private CampusSimulationResponse evaluateSession(SessionState s) {
+        ZoneId zoneId = ZoneId.of(s.timezone);
+        ZonedDateTime zdt = ZonedDateTime.ofInstant(s.referenceInstant, zoneId);
+        boolean dstActive = zoneId.getRules().isDaylightSavings(s.referenceInstant);
+        String tzAbbr = zoneId.getDisplayName(TextStyle.SHORT, Locale.ENGLISH);
+
+        SolarPosition solar = SolarGeometryCalculator.computeAtLocation(
+                s.dayOfYear, s.timeOfDayMinutes, s.latitudeDeg, s.longitudeDeg, zoneId, s.referenceInstant
+        );
+        EnvironmentalMetrics env = SeasonalProfileCalculator.computeEnvironmentWithObservations(
+                s.season, s.weather, s.timeOfDayMinutes, solar.elevationDeg(),
+                s.observedTempC, s.observedCloudCoverPct, s.observedPrecipitationMm, s.externalObservedWeather
+        );
+
+        Map<String, ZoneOverride> ovMap = s.overrides;
+        return buildSnapshot(
+                "session:" + s.sessionId,
+                s.sequence,
+                s.latitudeDeg,
+                s.longitudeDeg,
+                s.timezone,
+                tzAbbr,
+                DATE_FMT.format(zdt.toLocalDate()),
+                dstActive,
+                s.latitudeDeg >= 0.0 ? "NORTH" : "SOUTH",
+                s.locationLabel,
+                s.simulationMode,
+                s.weatherSource,
+                s.weatherObservedAt != null ? s.weatherObservedAt.toString() : null,
+                s.weatherMessage,
+                s.externalObservedWeather,
+                s.weatherStale,
+                s.observedCloudCoverPct,
+                s.observedPrecipitationMm,
+                s.observedWmoCode,
+                s.season,
+                s.weather,
+                s.dayOfYear,
+                s.timeOfDayMinutes,
+                s.campusLightingMode,
+                s.campusLightingDimPct,
+                solar,
+                env,
+                ovMap,
+                null,
+                false,
+                false,
+                s.referenceInstant
+        );
+    }
+
+    private CampusSimulationResponse evaluateAndPersistDbSingleton(
+            SimulationRunEntity run,
+            Map<String, ZoneOverridePatch> patchOverrides,
+            boolean clearExistingOverrides,
+            boolean forcePersist,
+            boolean bumpTimestamp
+    ) {
+        Season season = Season.valueOf(run.getSeason());
+        WeatherCondition weather = WeatherCondition.valueOf(run.getWeatherCondition());
+        SolarPosition solar = SolarGeometryCalculator.compute(run.getDayOfYear(), run.getTimeOfDayMinutes());
+        EnvironmentalMetrics env = SeasonalProfileCalculator.computeEnvironment(
+                season, weather, run.getTimeOfDayMinutes(), solar.elevationDeg()
+        );
+        Instant now = bumpTimestamp ? Instant.now() : run.getUpdatedAt();
+
+        Map<String, LightingZoneStateEntity> existingByZone = new HashMap<>();
+        for (LightingZoneStateEntity st : stateRepository.findByRunIdOrderByZoneIdAsc(run.getId())) {
+            existingByZone.put(st.getZoneId(), st);
+        }
+        Map<String, ZoneOverride> effectiveOverrides = new HashMap<>();
+        List<LightingZoneEntity> allZones = zoneRepository.findAllByOrderByIdAsc();
+        for (LightingZoneEntity z : allZones) {
+            LightingZoneStateEntity existing = existingByZone.get(z.getId());
+            EffectiveMode ovMode = clearExistingOverrides
+                    ? EffectiveMode.AUTO
+                    : (existing != null ? EffectiveMode.valueOf(existing.getOverrideMode()) : EffectiveMode.AUTO);
+            BigDecimal ovDim = clearExistingOverrides ? null : (existing != null ? existing.getDimOverridePct() : null);
+            if (patchOverrides != null && patchOverrides.containsKey(z.getId())) {
+                ZoneOverridePatch patch = patchOverrides.get(z.getId());
+                ovMode = patch.mode();
+                ovDim = ovMode == EffectiveMode.DIM
+                        ? (patch.dimPct() != null ? patch.dimPct() : BigDecimal.valueOf(50))
+                        : null;
+            }
+            effectiveOverrides.put(z.getId(), new ZoneOverride(ovMode, ovDim));
+        }
+
+        return buildSnapshot(
+                run.getId(),
+                run.getSequence(),
+                solar.latitudeDeg(),
+                -74.0,
+                "America/New_York",
+                "EST",
+                null,
+                false,
+                "NORTH",
+                "Gautam University (Default)",
+                "EXPLORE",
+                WeatherProxyService.SOURCE_MANUAL,
+                null,
+                "Persistent database singleton simulation (V5 compatibility mode).",
+                false,
+                false,
+                null,
+                null,
+                null,
+                season,
+                weather,
+                run.getDayOfYear(),
+                run.getTimeOfDayMinutes(),
+                EffectiveMode.valueOf(run.getCampusLightingMode()),
+                run.getCampusLightingDimPct(),
+                solar,
+                env,
+                effectiveOverrides,
+                existingByZone,
+                forcePersist,
+                true,
+                now
+        );
+    }
+
+    @SuppressWarnings("ParameterNumber")
+    private CampusSimulationResponse buildSnapshot(
+            String runId,
+            long sequence,
+            double latDeg,
+            double lonDeg,
+            String timezone,
+            String tzAbbr,
+            String localDateLabel,
+            boolean dstActive,
+            String hemisphere,
+            String locationLabel,
+            String simulationMode,
+            String weatherSource,
+            String weatherObservedAt,
+            String weatherMessage,
+            boolean hasExternalWeather,
+            boolean weatherStale,
+            Double cloudCoverPct,
+            Double precipitationMm,
+            Integer wmoCode,
+            Season season,
+            WeatherCondition weather,
+            int dayOfYear,
+            int timeOfDayMinutes,
+            EffectiveMode campusMode,
+            BigDecimal campusDim,
+            SolarPosition solar,
+            EnvironmentalMetrics env,
+            Map<String, ZoneOverride> overrides,
+            Map<String, LightingZoneStateEntity> dbStatesToPersist,
+            boolean forcePersist,
+            boolean persistToDb,
+            Instant timestamp
+    ) {
+        String timeLabel = SolarGeometryCalculator.formatClock(timeOfDayMinutes);
+        List<LightingZoneEntity> allZones = zoneRepository.findAllByOrderByIdAsc();
+        List<EnergyAssetEntity> allAssets = assetRepository.findByCampusIdOrderByCategoryAscIdAsc("gautam-university");
+        List<DistributionLinkEntity> allLinks = linkRepository.findByCampusIdOrderByIdAsc("gautam-university");
+
+        Map<String, List<String>> linksByAsset = new HashMap<>();
+        for (DistributionLinkEntity lnk : allLinks) {
+            linksByAsset.computeIfAbsent(lnk.getSourceAssetId(), k -> new ArrayList<>()).add(lnk.getId());
+            linksByAsset.computeIfAbsent(lnk.getTargetAssetId(), k -> new ArrayList<>()).add(lnk.getId());
+        }
+
+        BigDecimal buildingLightingTotal = BigDecimal.ZERO;
+        BigDecimal outdoorLightingTotal = BigDecimal.ZERO;
+        BigDecimal outdoorRatedTotal = BigDecimal.ZERO;
+        Map<String, CampusZoneStateDto> zoneDtoById = new HashMap<>();
+        List<CampusZoneStateDto> zoneDtos = new ArrayList<>(allZones.size());
+
+        for (LightingZoneEntity z : allZones) {
+            ZoneOverride ov = overrides.get(z.getId());
+            EffectiveMode ovMode = ov != null ? ov.mode : EffectiveMode.AUTO;
+            BigDecimal ovDim = ov != null ? ov.dimPct : null;
+
+            FullZoneEvaluationResult eval = LightingDemandCalculator.evaluateFullZone(new FullZoneEvaluationInput(
+                    z.getId(), z.getZoneType(), z.getScheduleProfile(), z.getRatedPowerKw(), z.getEgressMinPct(),
+                    z.getDuskElevationDeg().doubleValue(), z.getWeatherLuxThreshold().doubleValue(),
+                    campusMode, campusDim, ovMode, ovDim,
+                    timeOfDayMinutes, solar.elevationDeg(), env.ambientLuxProxy()
+            ));
+
+            if (persistToDb && dbStatesToPersist != null) {
+                LightingZoneStateEntity existing = dbStatesToPersist.get(z.getId());
+                if (existing == null) {
+                    existing = new LightingZoneStateEntity(
+                            runId, z.getId(), eval.overrideMode().name(), eval.isManualOverride(),
+                            eval.effectiveMode().name(), eval.activeDimPct(), eval.activePowerKw(),
+                            eval.triggerReason().name(), sequence, timeLabel, timestamp, Provenance.SIMULATED
+                    );
+                    existing.applyFullEvaluation(
+                            eval.overrideMode().name(), eval.dimOverridePct(), eval.isManualOverride(),
+                            eval.effectiveMode().name(), eval.activeDimPct(), eval.activePowerKw(),
+                            eval.triggerReason().name(), sequence, timeLabel, timestamp
+                    );
+                    stateRepository.save(existing);
+                } else if (forcePersist) {
+                    existing.applyFullEvaluation(
+                            eval.overrideMode().name(), eval.dimOverridePct(), eval.isManualOverride(),
+                            eval.effectiveMode().name(), eval.activeDimPct(), eval.activePowerKw(),
+                            eval.triggerReason().name(), sequence, timeLabel, timestamp
+                    );
+                    stateRepository.save(existing);
+                }
+            }
+
+            if (z.getAssetId() != null) {
+                buildingLightingTotal = buildingLightingTotal.add(eval.activePowerKw());
+            } else {
+                outdoorLightingTotal = outdoorLightingTotal.add(eval.activePowerKw());
+                outdoorRatedTotal = outdoorRatedTotal.add(z.getRatedPowerKw());
+            }
+
+            CampusZoneStateDto dto = new CampusZoneStateDto(
+                    z.getId(), z.getAssetId(), z.getName(), z.getZoneType(), z.getFeederLinkId(),
+                    z.getFixtureCount(), z.getFixtureRatedW(), z.getRatedPowerKw(),
+                    eval.overrideMode(), eval.dimOverridePct(), eval.isManualOverride(),
+                    eval.effectiveMode(), eval.activeDimPct(), eval.activePowerKw(),
+                    eval.triggerReason(), Provenance.SIMULATED
+            );
+            zoneDtos.add(dto);
+            zoneDtoById.put(z.getId(), dto);
+        }
+
+        Map<String, List<LightingZoneEntity>> zonesByAsset = allZones.stream()
+                .filter(z -> z.getAssetId() != null)
+                .collect(Collectors.groupingBy(LightingZoneEntity::getAssetId));
+
+        BigDecimal buildingsRatedTotal = BigDecimal.ZERO;
+        BigDecimal buildingsNonLightingTotal = BigDecimal.ZERO;
+        BigDecimal campusDoubleCountErr = BigDecimal.ZERO;
+        BigDecimal evRatedTotal = BigDecimal.ZERO;
+        BigDecimal evActiveTotal = BigDecimal.ZERO;
+        BigDecimal solarActiveTotal = BigDecimal.ZERO;
+        BigDecimal gridImportCap = new BigDecimal("5000.000");
+
+        List<CampusBuildingStateDto> buildingDtos = new ArrayList<>();
+        List<CampusEnergyAssetStateDto> energyDtos = new ArrayList<>();
+
+        for (EnergyAssetEntity asset : allAssets) {
+            List<String> feeders = linksByAsset.getOrDefault(asset.getId(), List.of()).stream().sorted().toList();
+            if (BUILDING_CATEGORIES.contains(asset.getCategory())) {
+                List<LightingZoneEntity> bZones = zonesByAsset.getOrDefault(asset.getId(), List.of());
+                LightingZoneEntity intZone = bZones.stream().filter(z -> "INTERIOR".equals(z.getZoneType())).findFirst().orElse(null);
+                LightingZoneEntity extZone = bZones.stream().filter(z -> "EXTERIOR".equals(z.getZoneType())).findFirst().orElse(null);
+                BigDecimal intRated = intZone != null ? intZone.getRatedPowerKw() : BigDecimal.ZERO;
+                BigDecimal extRated = extZone != null ? extZone.getRatedPowerKw() : BigDecimal.ZERO;
+                BigDecimal intActive = intZone != null ? zoneDtoById.get(intZone.getId()).activePowerKw() : BigDecimal.ZERO;
+                BigDecimal extActive = extZone != null ? zoneDtoById.get(extZone.getId()).activePowerKw() : BigDecimal.ZERO;
+
+                BigDecimal rated = asset.getRatedLoadKw().setScale(3, RoundingMode.HALF_UP);
+                BigDecimal nonLightRated = rated.subtract(intRated).subtract(extRated).setScale(3, RoundingMode.HALF_UP);
+                BigDecimal nonLightActive = SeasonalProfileCalculator.computeBuildingNonLightingKw(
+                        asset.getId(), nonLightRated, timeOfDayMinutes, env
+                );
+                BigDecimal bldTotal = nonLightActive.add(intActive).add(extActive).setScale(3, RoundingMode.HALF_UP);
+                BigDecimal bldErr = nonLightRated.add(intRated).add(extRated).subtract(rated).abs().setScale(3, RoundingMode.HALF_UP);
+
+                buildingsRatedTotal = buildingsRatedTotal.add(rated);
+                buildingsNonLightingTotal = buildingsNonLightingTotal.add(nonLightActive);
+                campusDoubleCountErr = campusDoubleCountErr.add(bldErr);
+
+                buildingDtos.add(new CampusBuildingStateDto(
+                        asset.getId(), asset.getName(), asset.getCategory(),
+                        rated, nonLightRated, nonLightActive,
+                        intActive, extActive, bldTotal, bldErr,
+                        intZone != null ? intZone.getId() : "",
+                        extZone != null ? extZone.getId() : "",
+                        feeders, Provenance.SIMULATED
+                ));
+            } else if (asset.getCategory() == AssetCategory.SOLAR_PV) {
+                BigDecimal pvKw = SeasonalProfileCalculator.computeSolarGenerationKw(
+                        asset.getRatedGenerationKw(), solar.elevationDeg(), weather, env.outdoorTempC(), env.weatherSolarAttenuation()
+                );
+                solarActiveTotal = solarActiveTotal.add(pvKw);
+                energyDtos.add(new CampusEnergyAssetStateDto(
+                        asset.getId(), asset.getName(), asset.getCategory(),
+                        asset.getRatedGenerationKw().setScale(0, RoundingMode.HALF_UP) + " kW PV",
+                        pvKw,
+                        "Attenuation " + Math.round(env.weatherSolarAttenuation() * 100) + "% (" + weather.name() + ")",
+                        feeders, Provenance.SIMULATED
+                ));
+            } else if (asset.getCategory() == AssetCategory.EV_CHARGING) {
+                BigDecimal evKw = SeasonalProfileCalculator.computeEvDemandKw(
+                        asset.getId(), asset.getRatedLoadKw(), timeOfDayMinutes, season
+                );
+                evRatedTotal = evRatedTotal.add(asset.getRatedLoadKw());
+                evActiveTotal = evActiveTotal.add(evKw);
+                energyDtos.add(new CampusEnergyAssetStateDto(
+                        asset.getId(), asset.getName(), asset.getCategory(),
+                        asset.getRatedLoadKw().setScale(0, RoundingMode.HALF_UP) + " kW / " + asset.getChargerCount() + " ports",
+                        evKw,
+                        "Flexible share " + Math.round(asset.getFlexibleLoadRatio().doubleValue() * 100) + "%",
+                        feeders, Provenance.SIMULATED
+                ));
+            } else if (asset.getCategory() == AssetCategory.BATTERY_STORAGE) {
+                energyDtos.add(new CampusEnergyAssetStateDto(
+                        asset.getId(), asset.getName(), asset.getCategory(),
+                        asset.getEnergyCapacityKwh().setScale(0, RoundingMode.HALF_UP) + " kWh / "
+                                + asset.getMaxDischargeKw().setScale(0, RoundingMode.HALF_UP) + " kW",
+                        BigDecimal.ZERO.setScale(3, RoundingMode.HALF_UP),
+                        "Initial SoC " + asset.getInitialSocPct().setScale(0, RoundingMode.HALF_UP)
+                                + "% (dispatch in Phase 3)",
+                        feeders, Provenance.SIMULATED
+                ));
+            } else if (asset.getCategory() == AssetCategory.UTILITY_GRID) {
+                gridImportCap = asset.getMaxImportKw().setScale(3, RoundingMode.HALF_UP);
+            }
+        }
+
+        BigDecimal campusNonLightingKw = buildingsNonLightingTotal.add(evActiveTotal).setScale(3, RoundingMode.HALF_UP);
+        BigDecimal campusTotalLightingKw = buildingLightingTotal.add(outdoorLightingTotal).setScale(3, RoundingMode.HALF_UP);
+        BigDecimal campusTotalDemandKw = campusNonLightingKw.add(campusTotalLightingKw).setScale(3, RoundingMode.HALF_UP);
+        BigDecimal solarKw = solarActiveTotal.setScale(3, RoundingMode.HALF_UP);
+        BigDecimal netImportKw = campusTotalDemandKw.subtract(solarKw).max(BigDecimal.ZERO).setScale(3, RoundingMode.HALF_UP);
+        BigDecimal netExportKw = solarKw.subtract(campusTotalDemandKw).max(BigDecimal.ZERO).setScale(3, RoundingMode.HALF_UP);
+        BigDecimal marginKw = gridImportCap.subtract(netImportKw).setScale(3, RoundingMode.HALF_UP);
+        BigDecimal hourlyCostUsd = netImportKw
+                .multiply(BigDecimal.valueOf(env.activeTariffUsdPerKwh()))
+                .setScale(2, RoundingMode.HALF_UP);
+        BigDecimal ratedNonCoincidentKw = buildingsRatedTotal
+                .add(evRatedTotal)
+                .add(outdoorRatedTotal)
+                .setScale(3, RoundingMode.HALF_UP);
+
+        energyDtos.add(new CampusEnergyAssetStateDto(
+                "grid-main-substation", "Main Utility Substation", AssetCategory.UTILITY_GRID,
+                gridImportCap.setScale(0, RoundingMode.HALF_UP) + " kW import limit",
+                netImportKw,
+                "Headroom " + marginKw.setScale(1, RoundingMode.HALF_UP) + " kW at current load",
+                linksByAsset.getOrDefault("grid-main-substation", List.of()).stream().sorted().toList(),
+                Provenance.SIMULATED
+        ));
+
+        return new CampusSimulationResponse(
+                SCHEMA_VERSION,
+                runId,
+                sequence,
+                Provenance.SIMULATED,
+                UnitSystem.SI,
+                true,
+                latDeg,
+                lonDeg,
+                timezone,
+                tzAbbr,
+                localDateLabel,
+                dstActive,
+                hemisphere,
+                locationLabel,
+                simulationMode,
+                weatherSource,
+                weatherObservedAt,
+                weatherMessage,
+                hasExternalWeather,
+                weatherStale,
+                cloudCoverPct,
+                precipitationMm,
+                wmoCode,
+                season,
+                weather,
+                dayOfYear,
+                timeOfDayMinutes,
+                timeLabel,
+                solar.sunriseMinutes(),
+                solar.sunsetMinutes(),
+                BigDecimal.valueOf(solar.daylightDurationHours()).setScale(2, RoundingMode.HALF_UP).doubleValue(),
+                solar.elevationDeg(),
+                solar.azimuthDeg(),
+                env.ambientLuxProxy(),
+                solar.isDaylight(),
+                solar.daylightBand(),
+                env.outdoorTempC(),
+                env.occupancyFactor(),
+                env.hvacLoadFactor(),
+                env.weatherSolarAttenuation(),
+                env.activeTariffUsdPerKwh(),
+                hourlyCostUsd,
+                campusMode,
+                campusDim,
+                ratedNonCoincidentKw,
+                campusNonLightingKw,
+                buildingLightingTotal.setScale(3, RoundingMode.HALF_UP),
+                outdoorLightingTotal.setScale(3, RoundingMode.HALF_UP),
+                campusTotalLightingKw,
+                evActiveTotal.setScale(3, RoundingMode.HALF_UP),
+                campusTotalDemandKw,
+                solarKw,
+                netImportKw,
+                netExportKw,
+                gridImportCap,
+                marginKw,
+                campusDoubleCountErr.setScale(3, RoundingMode.HALF_UP),
+                buildingDtos,
+                energyDtos,
+                zoneDtos,
+                ASSUMPTIONS
+        );
+    }
+}

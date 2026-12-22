@@ -4,7 +4,8 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from '../../../app/App';
 
-function renderApp() {
+function renderApp(initialPath = '/assets') {
+  window.history.pushState(null, '', initialPath);
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -124,6 +125,18 @@ describe('EnergyIQ Phase 1 Foundation UI', () => {
           { status: 200, headers: { 'Content-Type': 'application/json' } },
         );
       }
+      if (url.includes('/api/v1/lighting/zones')) {
+        return new Response(
+          JSON.stringify({ schemaVersion: '1.1.0', provenance: 'SIMULATED', unitSystem: 'SI', zones: [], totalRatedPowerKw: 0 }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.includes('/api/v1/simulation/campus')) {
+        return new Response(
+          JSON.stringify({ schemaVersion: '1.2.0', buildings: [], zones: [], energyAssets: [] }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
       if (url.endsWith('/api/v1/scenarios')) {
         return new Response(
           JSON.stringify({
@@ -166,7 +179,7 @@ describe('EnergyIQ Phase 1 Foundation UI', () => {
       );
     });
 
-    renderApp();
+    renderApp('/assets');
 
     await waitFor(() => {
       expect(screen.getByText(/Central Campus Battery Bank/)).toBeInTheDocument();
@@ -174,7 +187,6 @@ describe('EnergyIQ Phase 1 Foundation UI', () => {
 
     expect(screen.getAllByTestId('provenance-badge').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText(/Fictional • SIM • Simulated/)).toBeInTheDocument();
-    expect(screen.getAllByText('DEGRADED').length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText(/2,000 kWh \/ 500 kW/)).toBeInTheDocument();
     expect(screen.getByText(/Normal University Weekday/)).toBeInTheDocument();
 
@@ -185,12 +197,18 @@ describe('EnergyIQ Phase 1 Foundation UI', () => {
     await waitFor(() => {
       expect(screen.getByText(/10% – 95%/)).toBeInTheDocument();
     });
+
+    // Verify Operations page retains degraded-mode status panel
+    await userEvent.click(screen.getByRole('link', { name: 'Operations' }));
+    await waitFor(() => {
+      expect(screen.getAllByText('DEGRADED').length).toBeGreaterThanOrEqual(2);
+    });
     expect(fetchMock).toHaveBeenCalled();
   });
 
   it('shows accessible error state with retry when backend is unreachable', async () => {
     vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'));
-    renderApp();
+    renderApp('/operations');
 
     await waitFor(() => {
       expect(screen.getByText('Core backend unreachable')).toBeInTheDocument();

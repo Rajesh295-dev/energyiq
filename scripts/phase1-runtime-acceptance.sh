@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# EnergyIQ Phase 1 Runtime Acceptance (owner host-executed against running Compose stack).
+# EnergyIQ Phase 1 + Phase 2 (V5 / OpenAPI 1.4.0) Runtime Acceptance (owner host-executed against running Compose stack).
 # Preserves ordinary Surefire H2 tests by scoping PostgreSQL IT properties solely to Failsafe
-# (-Dit.*), runs PostgresMigrationIT on a unique disposable DB, avoids container rebuilds,
-# restores ai-engine on failure via EXIT trap, and verifies Open WebUI remains untouched.
+# (-Dit.*), runs PostgresMigrationIT (Flyway V1-V5, 14 assets, 14 links, 20 lighting zones) on a unique
+# disposable DB, restores ai-engine on failure via EXIT trap, and verifies Open WebUI remains untouched.
 
 set -euo pipefail
 
@@ -209,15 +209,16 @@ assert ev.get("testClass") == "com.energyiq.core.campus.PostgresMigrationIT", f"
 assert "postgresql" in str(ev.get("databaseProduct", "")).lower(), f"non-PostgreSQL product: {ev}"
 assert ev.get("databaseName") == it_db, f"databaseName mismatch: {ev.get('databaseName')} != {it_db}"
 assert ev.get("jdbcUrl", "").startswith(it_url), f"jdbcUrl mismatch: {ev.get('jdbcUrl')} vs {it_url}"
-assert ev.get("flywaySchemaVersion") == "2", f"unexpected flywaySchemaVersion: {ev}"
-assert ev.get("campusCount") == 1 and ev.get("assetCount") == 13 and ev.get("linkCount") == 13 and ev.get("scenarioCount") == 7, f"unexpected counts: {ev}"
+assert ev.get("flywaySchemaVersion") == "5", f"unexpected flywaySchemaVersion: {ev}"
+assert ev.get("campusCount") == 1 and ev.get("assetCount") == 14 and ev.get("linkCount") == 14 and ev.get("scenarioCount") == 7, f"unexpected counts: {ev}"
+assert ev.get("lightingZoneCount") == 20, f"unexpected lightingZoneCount: {ev}"
 
 # 2. Failsafe XML report confirming PostgresMigrationIT executed cleanly
 fs_root = ET.parse(fs_xml_path).getroot()
 assert int(fs_root.attrib["tests"]) == 1, f"expected 1 IT test, got {fs_root.attrib}"
 assert int(fs_root.attrib["failures"]) == 0 and int(fs_root.attrib["errors"]) == 0 and int(fs_root.attrib["skipped"]) == 0, f"IT failures: {fs_root.attrib}"
 
-# 3. Surefire XML reports confirming all 9 ordinary tests passed
+# 3. Surefire XML reports confirming all 24 ordinary tests passed (9 Phase 1 + 9 Phase 2A + 3 Phase 2B+2C + 3 Env Sync)
 sf_tests = sf_failures = sf_errors = sf_skipped = 0
 for xml_file in pathlib.Path(sf_dir).glob("TEST-*.xml"):
     r = ET.parse(xml_file).getroot()
@@ -225,7 +226,7 @@ for xml_file in pathlib.Path(sf_dir).glob("TEST-*.xml"):
     sf_failures += int(r.attrib["failures"])
     sf_errors += int(r.attrib["errors"])
     sf_skipped += int(r.attrib["skipped"])
-assert sf_tests == 9 and sf_failures == 0 and sf_errors == 0 and sf_skipped == 0, (
+assert sf_tests == 24 and sf_failures == 0 and sf_errors == 0 and sf_skipped == 0, (
     f"unexpected surefire totals: tests={sf_tests} failures={sf_failures} errors={sf_errors} skipped={sf_skipped}"
 )
 
@@ -252,15 +253,16 @@ assert seen_pg, f"Did not observe parsed Flyway PostgreSQL log entry for {it_url
 print(
     f"PG_IT_EVIDENCE_PASS: product={ev['databaseProduct']} {ev['databaseVersion']} "
     f"db={ev['databaseName']} flyway_v={ev['flywaySchemaVersion']} "
-    f"counts=({ev['campusCount']},{ev['assetCount']},{ev['linkCount']},{ev['scenarioCount']}) "
+    f"counts=({ev['campusCount']},{ev['assetCount']},{ev['linkCount']},{ev['scenarioCount']},lzn={ev['lightingZoneCount']}) "
     f"failsafe=1/0/0 surefire={sf_tests}/0/0"
 )
 PY
 
-# Confirm seed row count inside isolated DB and drop only this execution's DB
+# Confirm seed row counts inside isolated DB and drop only this execution's DB
 IT_ASSET_COUNT="$("${COMPOSE[@]}" exec -T postgres psql -U "$POSTGRES_USER" -d "$IT_DB" -tAc "SELECT COUNT(*) FROM energy_asset;")"
-if [ "$IT_ASSET_COUNT" != "13" ]; then
-  echo "ERROR: Expected 13 energy_asset rows in isolated DB ${IT_DB}, got '${IT_ASSET_COUNT}'" >&2
+IT_ZONE_COUNT="$("${COMPOSE[@]}" exec -T postgres psql -U "$POSTGRES_USER" -d "$IT_DB" -tAc "SELECT COUNT(*) FROM lighting_zone;")"
+if [ "$IT_ASSET_COUNT" != "14" ] || [ "$IT_ZONE_COUNT" != "20" ]; then
+  echo "ERROR: Expected 14 energy_asset and 20 lighting_zone rows in isolated DB ${IT_DB}, got assets='${IT_ASSET_COUNT}' zones='${IT_ZONE_COUNT}'" >&2
   exit 1
 fi
 "${COMPOSE[@]}" exec -T postgres psql -U "$POSTGRES_USER" -d postgres \
@@ -268,12 +270,102 @@ fi
 CREATED_IT_DB=0
 echo "ISOLATED_PG_IT_DB_CLEANED=${IT_DB}"
 
-# 6. Validate active Phase 1 OpenAPI responses & assert campus/asset/link/scenario counts
+# 6. Validate active Phase 1 + Phase 2 (V5 / OpenAPI 1.4.0) OpenAPI responses, counts & zero double-counting
 "$PY_VENV" scripts/validate_live_contracts.py
 
-# 7. Restart core-api ONLY (no rebuild) + bounded readiness + idempotency/contract re-check
+# 6b. Verify live PUT lighting persistence across core-api restart + POST reset
+python3 - <<'PY'
+import json, urllib.error, urllib.request
+req = urllib.request.Request(
+    "http://127.0.0.1:8081/api/v1/simulation/lighting",
+    data=json.dumps({"timeOfDayMinutes": 1320, "campusLightingMode": "ON"}).encode("utf-8"),
+    headers={"Content-Type": "application/json", "Accept": "application/json"},
+    method="PUT",
+)
+with urllib.request.urlopen(req, timeout=5) as resp:
+    assert resp.status == 200
+    body = json.loads(resp.read().decode("utf-8"))
+assert body["timeLabel"] == "22:00" and body["campusLightingMode"] == "ON"
+assert body["buildingInteriorLightingKw"] == 136.0 and body["buildingExteriorLightingKw"] == 17.0
+assert body["outdoorSliceLightingKw"] == 33.6 and body["buildingLightingDoubleCountErrorKw"] == 0.0
+print("LIVE_LIGHTING_PUT_PASS: 22:00 ON (136.0+17.0+33.6 kW, drift=0.0)")
+
+# 6c. Verify full-campus V5 seasonal/weather validation & independent zone override
+creq = urllib.request.Request(
+    "http://127.0.0.1:8081/api/v1/simulation/campus",
+    data=json.dumps({
+        "season": "WINTER",
+        "weatherCondition": "SNOW",
+        "timeOfDayMinutes": 720,
+        "campusLightingMode": "AUTO",
+        "clearZoneOverrides": True,
+        "zoneOverrides": {"lzn-lib-interior": {"mode": "OFF"}},
+    }).encode("utf-8"),
+    headers={"Content-Type": "application/json", "Accept": "application/json"},
+    method="PUT",
+)
+with urllib.request.urlopen(creq, timeout=5) as resp:
+    assert resp.status == 200
+    cbody = json.loads(resp.read().decode("utf-8"))
+assert cbody["season"] == "WINTER" and cbody["weatherCondition"] == "SNOW"
+assert cbody["daylightDurationHours"] < 10.0
+assert cbody["campusDoubleCountErrorKw"] == 0.0
+lib_zone = next(z for z in cbody["zones"] if z["zoneId"] == "lzn-lib-interior")
+assert lib_zone["overrideMode"] == "OFF" and lib_zone["activePowerKw"] == 0.0
+print("LIVE_CAMPUS_PUT_PASS: WINTER SNOW 12:00 + lzn-lib-interior OFF (drift=0.0)")
+
+# Confirm SNOW rejected in SUMMER with HTTP 400
+bad_req = urllib.request.Request(
+    "http://127.0.0.1:8081/api/v1/simulation/campus",
+    data=json.dumps({"season": "SUMMER", "weatherCondition": "SNOW"}).encode("utf-8"),
+    headers={"Content-Type": "application/json", "Accept": "application/json"},
+    method="PUT",
+)
+try:
+    urllib.request.urlopen(bad_req, timeout=5)
+    raise AssertionError("Expected HTTP 400 for SUMMER + SNOW")
+except urllib.error.HTTPError as exc:
+    assert exc.code == 400, f"Expected HTTP 400 for SUMMER + SNOW, got {exc.code}"
+print("LIVE_SNOW_GUARD_PASS: SUMMER + SNOW rejected with HTTP 400")
+PY
+
+# 7. Restart core-api ONLY (no rebuild) + bounded readiness + persistence/contract re-check
 "${COMPOSE[@]}" restart core-api
 wait_for_json_status "http://127.0.0.1:8081/api/v1/system/status" "overallStatus" "UP" 60 "core-api post-restart"
+python3 - <<'PY'
+import json, urllib.request
+with urllib.request.urlopen("http://127.0.0.1:8081/api/v1/simulation/lighting", timeout=5) as resp:
+    body = json.loads(resp.read().decode("utf-8"))
+assert body["timeLabel"] == "22:00" and body["campusLightingMode"] == "ON", f"state did not persist: {body}"
+print("LIVE_LIGHTING_PERSISTENCE_PASS: 22:00 ON survived core-api restart")
+
+with urllib.request.urlopen("http://127.0.0.1:8081/api/v1/simulation/campus", timeout=5) as resp:
+    cbody = json.loads(resp.read().decode("utf-8"))
+lib_zone = next(z for z in cbody["zones"] if z["zoneId"] == "lzn-lib-interior")
+assert cbody["season"] == "WINTER" and cbody["weatherCondition"] == "SNOW" and cbody["timeLabel"] == "12:00"
+assert lib_zone["overrideMode"] == "OFF" and lib_zone["activePowerKw"] == 0.0
+print("LIVE_CAMPUS_PERSISTENCE_PASS: WINTER SNOW 12:00 + lzn-lib-interior OFF survived core-api restart")
+
+reset_req = urllib.request.Request(
+    "http://127.0.0.1:8081/api/v1/simulation/lighting/reset",
+    headers={"Accept": "application/json"},
+    method="POST",
+)
+with urllib.request.urlopen(reset_req, timeout=5) as resp:
+    rbody = json.loads(resp.read().decode("utf-8"))
+assert rbody["timeLabel"] == "10:00" and rbody["campusLightingMode"] == "AUTO"
+print("LIVE_LIGHTING_RESET_PASS: restored 10:00 AUTO")
+
+creset_req = urllib.request.Request(
+    "http://127.0.0.1:8081/api/v1/simulation/campus/reset",
+    headers={"Accept": "application/json"},
+    method="POST",
+)
+with urllib.request.urlopen(creset_req, timeout=5) as resp:
+    crbody = json.loads(resp.read().decode("utf-8"))
+assert crbody["season"] == "SPRING" and crbody["weatherCondition"] == "CLEAR" and crbody["timeLabel"] == "12:00"
+print("LIVE_CAMPUS_RESET_PASS: restored SPRING CLEAR 12:00 AUTO")
+PY
 "$PY_VENV" scripts/validate_live_contracts.py
 
 # 8. Degraded-mode full HTTP response time (incl. body read, <= 3000 ms) & catalog resilience check
@@ -297,8 +389,8 @@ with urllib.request.urlopen("http://127.0.0.1:8081/api/v1/assets", timeout=5) as
     raw_assets = resp.read()
     assert resp.status == 200, f"catalog failed during degraded mode: {resp.status}"
 assets = json.loads(raw_assets.decode("utf-8"))["assets"]
-assert len(assets) == 13, f"expected 13 assets during degraded mode, got {len(assets)}"
-print("CATALOG_DEGRADED_RESILIENCE_PASS: assets=13")
+assert len(assets) == 14, f"expected 14 assets during degraded mode, got {len(assets)}"
+print("CATALOG_DEGRADED_RESILIENCE_PASS: assets=14")
 PY
 
 # 9. Recover ai-engine + bounded readiness + confirm web UI serves EnergyIQ
@@ -316,4 +408,4 @@ if [ "$OPENWEBUI_BEFORE" != "$OPENWEBUI_AFTER" ]; then
   exit 1
 fi
 echo "OPENWEBUI_UNCHANGED=PASS"
-echo "ALL_PHASE1_LOCAL_RUNTIME_CHECKS=PASS"
+echo "ALL_PHASE1_AND_PHASE2_V5_LOCAL_RUNTIME_CHECKS=PASS"

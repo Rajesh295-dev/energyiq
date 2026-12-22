@@ -1,29 +1,43 @@
 @import "tailwindcss";
 
-/* Preliminary EnergyIQ tokens aligned with DESIGN.md (refined further in Phase 2) */
+/* EnergyIQ Design System — Authoritative Warm Ivory & Forest-Green Baseline (DESIGN.md) */
 :root {
-  --eiq-bg: #f3f6f4;
-  --eiq-surface: #ffffff;
-  --eiq-surface-muted: #e9efec;
-  --eiq-border: #ccd7d2;
-  --eiq-border-strong: #9fb0a9;
-  --eiq-ink: #12211e;
-  --eiq-ink-muted: #435751;
-  --eiq-accent: #0b6654;
-  --eiq-accent-soft: #e2f1ec;
+  --eiq-bg: #f5f3ea;
+  --eiq-surface: #fcfbf6;
+  --eiq-surface-card: #f1f4ec;
+  --eiq-surface-muted: #ebe8dc;
+  --eiq-border: #d9d6c8;
+  --eiq-border-strong: #c2beb0;
+  --eiq-ink: #1b241c;
+  --eiq-ink-muted: #525d52;
+  --eiq-accent: #145a32;
+  --eiq-accent-hover: #0e4626;
+  --eiq-accent-bright: #1b7f37;
+  --eiq-accent-soft: #e2f1dc;
 
-  --eiq-up: #0f6b47;
-  --eiq-up-bg: #e5f4ec;
-  --eiq-degraded: #8c5206;
-  --eiq-degraded-bg: #fcf2df;
+  --eiq-up: #19612d;
+  --eiq-up-bg: #dcf1d6;
+  --eiq-up-border: #b8dfb0;
+  --eiq-battery: #4c2db3;
+  --eiq-battery-bg: #ebe2fc;
+  --eiq-battery-border: #ccbbf5;
+  --eiq-degraded: #9c5609;
+  --eiq-degraded-bg: #fbf0da;
+  --eiq-degraded-border: #ecd09c;
   --eiq-down: #a12020;
   --eiq-down-bg: #fce9e9;
 
-  --eiq-sim: #1e4d6b;
-  --eiq-sim-bg: #e6f0f6;
+  --eiq-sim: #1a6632;
+  --eiq-sim-bg: #e1f2de;
 
-  --eiq-font-sans: "SF Pro Text", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --eiq-solar: #16a34a;
+  --eiq-grid-import: #b95314;
+
+  --eiq-font-sans: "Inter", "SF Pro Display", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --eiq-font-mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  --eiq-shadow-sm: 0 1px 3px rgba(24, 34, 24, 0.06);
+  --eiq-shadow-md: 0 4px 16px rgba(24, 34, 24, 0.08);
 }
 
 @layer base {
@@ -37,6 +51,7 @@
   body {
     margin: 0;
     min-height: 100vh;
+    background-color: var(--eiq-bg);
   }
 
   :focus-visible {
@@ -50,8 +65,83 @@
 }
 
 .eiq-mono {
+  font-family: var(--eiq-font-sans);
+  font-variant-numeric: tabular-nums;
+}
+
+.eiq-code {
   font-family: var(--eiq-font-mono);
   font-variant-numeric: tabular-nums;
+}
+
+/* Custom forest-green 24-hour timeline range input matching authoritative reference */
+.eiq-timeline-range {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  height: 28px;
+  cursor: pointer;
+}
+
+.eiq-timeline-range::-webkit-slider-runnable-track {
+  height: 5px;
+  border-radius: 9999px;
+  background: transparent;
+}
+
+.eiq-timeline-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 22px;
+  height: 22px;
+  margin-top: -8.5px;
+  border-radius: 9999px;
+  background: #fcfbf6;
+  border: 3.5px solid #1b7f37;
+  box-shadow: 0 1px 5px rgba(20, 40, 24, 0.28);
+  transition: transform 120ms ease;
+}
+
+.eiq-timeline-range::-webkit-slider-thumb:hover {
+  transform: scale(1.08);
+}
+
+.eiq-timeline-range::-moz-range-track {
+  height: 5px;
+  border-radius: 9999px;
+  background: transparent;
+}
+
+.eiq-timeline-range::-moz-range-thumb {
+  width: 22px;
+  height: 22px;
+  border-radius: 9999px;
+  background: #fcfbf6;
+  border: 3.5px solid #1b7f37;
+  box-shadow: 0 1px 5px rgba(20, 40, 24, 0.28);
+}
+
+/* Crisp rounded toggle switch matching reference card */
+.eiq-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 44px;
+  height: 24px;
+  border-radius: 9999px;
+  padding: 2px;
+  transition: background-color 150ms ease;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.eiq-switch-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+  transition: transform 150ms ease;
 }
 
 @media (prefers-reduced-motion: reduce) {

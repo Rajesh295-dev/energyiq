@@ -35,7 +35,7 @@ energyiq/
 ├── .specify/                # Spec Kit 1.5.1 config, templates, scripts, constitution v2.0.1
 ├── .agents/skills/          # Spec Kit Antigravity (agy) skills
 ├── .tools/                  # Git-ignored local Node.js v24.22.3 runtime
-├── apps/web/                # React + TypeScript + Vite frontend (Apache ECharts, SVG twin)
+├── apps/web/                # React + TypeScript + Vite frontend (3D campus twin, ECharts later)
 ├── services/core-api/       # Java 21 + Spring Boot control plane, JPA, Flyway, WS, OpenAPI
 ├── services/ai-engine/      # Python 3.12 + FastAPI (uv), NumPy, pandas, scikit-learn, OR-Tools
 ├── contracts/               # Single source of truth for versioned OpenAPI & JSON schemas
@@ -50,7 +50,7 @@ energyiq/
 
 | Component | Owns | Does NOT Own |
 |---|---|---|
-| `apps/web` | Map-first SVG digital twin, ECharts analytics, snapshot interpolation, provenance labels, UX state handling | Simulation physics, database access, direct calls to `ai-engine`, secret keys |
+| `apps/web` | Lazy-loaded 3D campus digital twin (ADR-0004) + accessible 2D SVG fallback, `Assets`/`Operations` views, future ECharts analytics, snapshot interpolation, provenance labels, UX state handling | Simulation physics, database access, direct calls to `ai-engine`, secret keys |
 | `services/core-api` | Campus topology, scenarios, authoritative deterministic simulation (Phases 2–3), PostgreSQL schema & Flyway migrations, REST/OpenAPI, WebSocket broadcast, input validation & rate limits, graceful proxy to `ai-engine` | ML model training/inference, OR-Tools solver internals, LLM orchestration |
 | `services/ai-engine` | Dataset processing, forecasting & anomaly detection (Phase 4), OR-Tools optimization (Phase 5), bounded MCP tool execution, optional provider-independent LLM adapter | Authoritative simulation loop, PostgreSQL DDL/direct DB writes, public browser CORS exposure |
 | `contracts/` | Versioned OpenAPI specs, WebSocket event schemas, AI/optimizer payload schemas, MCP tool JSON schemas | Runtime business logic |
@@ -59,9 +59,11 @@ energyiq/
 
 | ADR | Title | Status |
 |---|---|---|
-| [ADR-0001](adr/0001-monorepo-and-service-boundaries.md) | Modular Monorepo, Service Boundaries, and Single-Owner Database | Proposed (Phase 1) |
-| [ADR-0002](adr/0002-campus-map-rendering-svg.md) | Interactive SVG for Fictional Gautam University Campus Twin | Proposed (Phase 1) |
-| [ADR-0003](adr/0003-websocket-protocol-and-contract-strategy.md) | Plain Typed WebSocket JSON Frames and Root `contracts/` Source of Truth | Proposed (Phase 1) |
+| [ADR-0001](adr/0001-monorepo-and-service-boundaries.md) | Modular Monorepo, Service Boundaries, and Single-Owner Database | Accepted (Phase 1) |
+| [ADR-0002](adr/0002-campus-map-rendering-svg.md) | Interactive SVG for Fictional Gautam University Campus Twin | Superseded by ADR-0004 *(2D SVG fallback)* |
+| [ADR-0003](adr/0003-websocket-protocol-and-contract-strategy.md) | Plain Typed WebSocket JSON Frames and Root `contracts/` Source of Truth | Accepted (Phase 1; approved for Phase 3A) |
+| [ADR-0004](adr/0004-procedural-3d-campus-rendering.md) | Lightweight Procedural 3D Rendering for Gautam University Campus Twin | Accepted (Phase 2) |
+| [ADR-0005](adr/0005-location-aware-session-environment.md) | Location-Aware, Session-Isolated Environment & Open-Meteo Weather Proxy | Accepted (Phase 2) |
 
 ## 5. Deployment & Cost Context
 

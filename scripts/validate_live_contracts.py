@@ -1,4 +1,4 @@
-"""Validate live Phase 1 HTTP responses against active OpenAPI 3.1 contracts and domain assertions.
+"""Validate live Phase 1 + Phase 2 (V5 / OpenAPI 1.4.0) HTTP responses against active OpenAPI 3.1 contracts and domain assertions.
 
 Uses stdlib urllib + pyyaml/jsonschema already installed in services/ai-engine/.venv (zero installs).
 """
@@ -28,6 +28,7 @@ EXPECTED_CATEGORIES = {
     "LIBRARY",
     "RESEARCH",
     "ADMINISTRATIVE",
+    "RECREATION",
     "SOLAR_PV",
     "BATTERY_STORAGE",
     "EV_CHARGING",
@@ -86,6 +87,10 @@ def main() -> int:
         ("/api/v1/links", 200, "LinkListResponse"),
         ("/api/v1/scenarios", 200, "ScenarioListResponse"),
         ("/api/v1/system/status", 200, "SystemStatusResponse"),
+        ("/api/v1/lighting/zones", 200, "LightingZoneListResponse"),
+        ("/api/v1/lighting/zones?scope=vertical-slice", 200, "LightingZoneListResponse"),
+        ("/api/v1/simulation/lighting", 200, "VerticalSliceLightingResponse"),
+        ("/api/v1/simulation/campus", 200, "CampusSimulationResponse"),
     ]
     bodies: dict[str, Any] = {}
     for path, expected_status, schema_name in core_checks:
@@ -121,23 +126,43 @@ def main() -> int:
     scenarios = bodies["/api/v1/scenarios"]["scenarios"]
     sys_status = bodies["/api/v1/system/status"]
     caps = bodies["ai:/api/v1/capabilities"]
+    all_zones = bodies["/api/v1/lighting/zones"]["zones"]
+    slice_zones = bodies["/api/v1/lighting/zones?scope=vertical-slice"]["zones"]
+    sim_light = bodies["/api/v1/simulation/lighting"]
+    campus_sim = bodies["/api/v1/simulation/campus"]
+    asset_by_id = {a["id"]: a for a in assets}
+    bld_ids = {b["assetId"] for b in campus_sim["buildings"]}
 
     checks = [
         (campus["id"] == "gautam-university", "campus.id == gautam-university"),
         (campus["isFictional"] is True, "campus.isFictional is True"),
         (campus["provenance"] == "SIMULATED", "campus.provenance == SIMULATED"),
-        (campus["assetCount"] == 13, f"campus.assetCount == 13 (got {campus['assetCount']})"),
-        (campus["linkCount"] == 13, f"campus.linkCount == 13 (got {campus['linkCount']})"),
+        (campus["assetCount"] == 14, f"campus.assetCount == 14 (got {campus['assetCount']})"),
+        (campus["linkCount"] == 14, f"campus.linkCount == 14 (got {campus['linkCount']})"),
         (campus["scenarioCount"] == 7, f"campus.scenarioCount == 7 (got {campus['scenarioCount']})"),
-        (len(assets) == 13, f"len(assets) == 13 (got {len(assets)})"),
-        ({a["category"] for a in assets} == EXPECTED_CATEGORIES, "all 9 asset categories present"),
+        (len(assets) == 14, f"len(assets) == 14 (got {len(assets)})"),
+        ({a["category"] for a in assets} == EXPECTED_CATEGORIES, "all 10 asset categories present"),
         (all(a["provenance"] == "SIMULATED" and a["unitSystem"] == "SI" for a in assets), "assets SIMULATED + SI"),
+        (asset_by_id["bld-science"]["name"] == "Curie Science & Mathematics Complex", "bld-science ID preserved + renamed"),
+        ("bld-sports-center" in asset_by_id and asset_by_id["bld-sports-center"]["category"] == "RECREATION", "bld-sports-center RECREATION present"),
         (bess["asset"]["energyCapacityKwh"] == 2000, "bess capacity == 2000 kWh"),
         (len(bess["inboundLinks"]) == 1 and len(bess["outboundLinks"]) == 2, "bess links 1 in / 2 out"),
-        (len(links) == 13 and all(lnk["provenance"] == "SIMULATED" for lnk in links), "13 SIMULATED links"),
+        (len(links) == 14 and all(lnk["provenance"] == "SIMULATED" for lnk in links), "14 SIMULATED links"),
         (len(scenarios) == 7 and all(s["provenance"] == "SIMULATED" for s in scenarios), "7 SIMULATED scenarios"),
         (sys_status["overallStatus"] == "UP", f"overallStatus == UP (got {sys_status['overallStatus']})"),
         (caps["requiresPaidLlm"] is False, "ai-engine requiresPaidLlm is False"),
+        (len(all_zones) == 20, f"len(lighting_zones) == 20 (got {len(all_zones)})"),
+        (len(slice_zones) == 4, f"len(vertical_slice_zones) == 4 (got {len(slice_zones)})"),
+        (sim_light["buildingRatedLoadKw"] == 850.0, f"eng rated == 850.0 kW (got {sim_light['buildingRatedLoadKw']})"),
+        (sim_light["buildingNonLightingRatedKw"] == 697.0, f"eng base rated == 697.0 kW (got {sim_light['buildingNonLightingRatedKw']})"),
+        (sim_light["buildingLightingDoubleCountErrorKw"] == 0.0, f"eng double-count drift == 0.0 kW (got {sim_light['buildingLightingDoubleCountErrorKw']})"),
+        (campus_sim["schemaVersion"] == "1.4.0", f"campus_sim.schemaVersion == 1.4.0 (got {campus_sim['schemaVersion']})"),
+        (campus_sim["campusRatedNonCoincidentKw"] == 4975.44, f"campus rated non-coincident == 4975.44 kW (got {campus_sim['campusRatedNonCoincidentKw']})"),
+        (campus_sim["gridImportCapacityKw"] == 5000.0, f"grid capacity == 5000.0 kW (got {campus_sim['gridImportCapacityKw']})"),
+        (campus_sim["campusDoubleCountErrorKw"] == 0.0, f"campus double-count drift == 0.0 kW (got {campus_sim['campusDoubleCountErrorKw']})"),
+        (len(campus_sim["buildings"]) == 8 and "bld-sports-center" in bld_ids, f"8 buildings incl. bld-sports-center (got {len(campus_sim['buildings'])})"),
+        (len(campus_sim["energyAssets"]) == 6, f"6 energyAssets (got {len(campus_sim['energyAssets'])})"),
+        (len(campus_sim["zones"]) == 20, f"20 campus_sim zones (got {len(campus_sim['zones'])})"),
     ]
     for ok, msg in checks:
         print(f"  [{'PASS' if ok else 'FAIL'}] assert {msg}")
@@ -149,7 +174,7 @@ def main() -> int:
         for err in errors:
             print(f"  - {err}", file=sys.stderr)
         return 1
-    print("\nAll active Phase 1 live contract checks and domain assertions PASSED.")
+    print("\nAll active Phase 1 + Phase 2 (V5 / OpenAPI 1.4.0) live contract checks and domain assertions PASSED.")
     return 0
 
 

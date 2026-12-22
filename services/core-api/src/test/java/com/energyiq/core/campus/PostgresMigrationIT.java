@@ -67,15 +67,46 @@ class PostgresMigrationIT {
         // Re-running migrations must remain idempotent with zero duplicate records
         flyway.migrate();
         String schemaVersion = flyway.info().current().getVersion().getVersion();
-        assertThat(schemaVersion).isEqualTo("2");
+        assertThat(schemaVersion).isEqualTo("5");
         long campusCount = campusRepository.count();
         long assetCount = assetRepository.count();
         long linkCount = linkRepository.count();
         long scenarioCount = scenarioRepository.count();
+        long lightingZoneCount = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM lighting_zone", Long.class);
         assertThat(campusCount).isEqualTo(1L);
-        assertThat(assetCount).isEqualTo(13L);
-        assertThat(linkCount).isEqualTo(13L);
+        assertThat(assetCount).isEqualTo(14L);
+        assertThat(linkCount).isEqualTo(14L);
         assertThat(scenarioCount).isEqualTo(7L);
+        assertThat(lightingZoneCount).isEqualTo(20L);
+
+        // Verify bld-science ID preserved with updated display name and bld-sports-center headroom <= 5000 kW
+        String scienceName = jdbcTemplate.queryForObject(
+                "SELECT name FROM energy_asset WHERE id = 'bld-science'", String.class);
+        assertThat(scienceName).isEqualTo("Curie Science & Mathematics Complex");
+        Double totalLoadKw = jdbcTemplate.queryForObject(
+                "SELECT COALESCE(SUM(rated_load_kw), 0) FROM energy_asset WHERE rated_load_kw IS NOT NULL", Double.class);
+        Double outdoorLightingKw = jdbcTemplate.queryForObject(
+                "SELECT COALESCE(SUM(rated_power_kw), 0) FROM lighting_zone WHERE asset_id IS NULL", Double.class);
+        assertThat(totalLoadKw + outdoorLightingKw).isEqualTo(4975.44);
+        assertThat(totalLoadKw + outdoorLightingKw).isLessThanOrEqualTo(5000.0);
+
+        // Zero double-counting on Raman Engineering Hall: 697 base + 136 interior + 17 exterior == 850 kW
+        Double engLightingTotal = jdbcTemplate.queryForObject(
+                "SELECT COALESCE(SUM(rated_power_kw), 0) FROM lighting_zone WHERE asset_id = 'bld-engineering'",
+                Double.class);
+        assertThat(engLightingTotal).isEqualTo(153.0);
+
+        // Invalid lighting_zone asset coupling (STREETLIGHT must have asset_id NULL)
+        assertThatThrownBy(() -> jdbcTemplate.update(
+                "INSERT INTO lighting_zone (id, campus_id, asset_id, feeder_link_id, name, zone_type, fixture_count, fixture_rated_w, rated_power_kw, default_mode, default_dim_pct, egress_min_pct, schedule_profile, occupancy_coupled, daylight_responsive, provenance) "
+                        + "VALUES ('bad-lzn-asset', 'gautam-university', 'bld-engineering', 'lnk-admin-eng', 'Bad', 'STREETLIGHT', 10, 100.00, 1.000, 'AUTO', 100.00, 0.00, 'DUSK_TO_DAWN', FALSE, TRUE, 'SIMULATED')"))
+                .isInstanceOf(DataIntegrityViolationException.class);
+
+        // Invalid lighting_zone rated_power_kw formula mismatch
+        assertThatThrownBy(() -> jdbcTemplate.update(
+                "INSERT INTO lighting_zone (id, campus_id, asset_id, feeder_link_id, name, zone_type, fixture_count, fixture_rated_w, rated_power_kw, default_mode, default_dim_pct, egress_min_pct, schedule_profile, occupancy_coupled, daylight_responsive, provenance) "
+                        + "VALUES ('bad-lzn-math', 'gautam-university', NULL, 'lnk-grid-admin', 'Bad Math', 'STREETLIGHT', 10, 100.00, 5.000, 'AUTO', 100.00, 0.00, 'DUSK_TO_DAWN', FALSE, TRUE, 'SIMULATED')"))
+                .isInstanceOf(DataIntegrityViolationException.class);
 
         // Negative load check constraint
         assertThatThrownBy(() -> jdbcTemplate.update(
@@ -113,6 +144,7 @@ class PostgresMigrationIT {
             evidence.put("assetCount", assetCount);
             evidence.put("linkCount", linkCount);
             evidence.put("scenarioCount", scenarioCount);
+            evidence.put("lightingZoneCount", lightingZoneCount);
             evidence.put("status", "PASS");
             Path out = Path.of(evidenceFilePath);
             if (out.getParent() != null) {
