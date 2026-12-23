@@ -1,11 +1,11 @@
 openapi: 3.1.0
 info:
   title: EnergyIQ Core API
-  version: 1.4.0
+  version: 1.5.0
   description: |
     Public REST API for EnergyIQ — Gautam University Energy Digital Twin.
-    Phase 1 foundation, Phase 2A vertical-slice lighting, and Phase 2B+2C full-campus
-    14-asset / 20-zone independent lighting & 4-season weather simulation endpoints.
+    Phase 1 foundation, Phase 2 14-asset / 20-zone lighting & weather simulation (V5),
+    and Phase 3A backend-authoritative EV movement, 26-port charging & WebSocket simulation.
     Gautam University is a fictional university. All records carry `SIMULATED` provenance and SI units.
   license:
     name: Portfolio / Educational Use
@@ -335,7 +335,7 @@ paths:
     post:
       operationId: resetCampusSimulation
       tags: [Lighting]
-      summary: Reset full-campus simulation state to Spring Clear 12:00 AUTO defaults
+      summary: Reset full-campus simulation state to live environment or Spring Clear 12:00 AUTO defaults
       parameters:
         - $ref: "#/components/parameters/CorrelationIdHeader"
       responses:
@@ -348,6 +348,84 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CampusSimulationResponse"
+  /api/v1/simulation/ev:
+    get:
+      operationId: getEvSimulation
+      tags: [Lighting]
+      summary: Get authoritative EV movement, 26-port hub occupancy, queue, and event snapshot
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - name: X-Session-Id
+          in: header
+          required: false
+          schema:
+            type: string
+            pattern: "^[a-zA-Z0-9_-]{8,64}$"
+      responses:
+        "200":
+          description: Authoritative EV simulation snapshot
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EvSimulationSnapshotDto"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+  /api/v1/simulation/ev/fixture:
+    post:
+      operationId: initEvFixture
+      tags: [Lighting]
+      summary: Initialize a clearly labeled deterministic EV test fixture inside a visitor session
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - name: X-Session-Id
+          in: header
+          required: true
+          schema:
+            type: string
+            pattern: "^[a-zA-Z0-9_-]{8,64}$"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EvFixtureRequest"
+      responses:
+        "200":
+          description: Initialized deterministic EV test fixture snapshot
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CampusSimulationResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+  /api/v1/simulation/ev/fixture/step:
+    post:
+      operationId: stepEvFixture
+      tags: [Lighting]
+      summary: Advance an active deterministic EV test fixture by bounded dtSeconds
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - name: X-Session-Id
+          in: header
+          required: true
+          schema:
+            type: string
+            pattern: "^[a-zA-Z0-9_-]{8,64}$"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EvFixtureStepRequest"
+      responses:
+        "200":
+          description: Advanced deterministic EV test fixture snapshot
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CampusSimulationResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
 components:
   parameters:
     CorrelationIdHeader:
@@ -1039,9 +1117,209 @@ components:
         zones:
           type: array
           items: { $ref: "#/components/schemas/CampusZoneStateDto" }
+        evSimulation:
+          description: Authoritative EV movement, 26-port hub states, queue, and event snapshot (Phase 3A)
+          oneOf:
+            - $ref: "#/components/schemas/EvSimulationSnapshotDto"
+            - type: "null"
         assumptions:
           type: array
           items: { type: string }
+    EvLifecycleStatus:
+      type: string
+      enum: [ARRIVING, EN_ROUTE, WAITING, PARKING, CHARGING, CHARGE_COMPLETE, DEPARTING, EXITED]
+    EvVehicleCategory:
+      type: string
+      enum: [COMPACT_EV, SEDAN, HATCHBACK, SUV]
+    EvCurtailmentReason:
+      type: string
+      enum: [NONE, TAPER_HIGH_SOC, HUB_CAPACITY_LIMIT, GRID_CAPACITY_LIMIT, VEHICLE_LIMIT]
+    EvChargerTier:
+      type: string
+      enum: [L2_AC, DC_FAST]
+    EvPortStatus:
+      type: string
+      enum: [AVAILABLE, RESERVED, CHARGING, COMPLETE]
+    EvEventType:
+      type: string
+      enum:
+        - VEHICLE_ARRIVING
+        - VEHICLE_EN_ROUTE
+        - VEHICLE_QUEUED
+        - VEHICLE_REASSIGNED
+        - PORT_RESERVED
+        - CHARGING_STARTED
+        - CHARGING_CURTAILED
+        - CHARGE_COMPLETE
+        - PORT_RELEASED
+        - VEHICLE_DEPARTING
+        - VEHICLE_EXITED
+    EvChargingPortDto:
+      type: object
+      required: [portId, hubId, chargerTier, maxPowerKw, efficiency, bayX, bayZ, bayHeadingRad, status, deliveredPowerKw]
+      properties:
+        portId: { type: string }
+        hubId: { type: string }
+        chargerTier: { $ref: "#/components/schemas/EvChargerTier" }
+        maxPowerKw: { type: number, exclusiveMinimum: 0 }
+        efficiency: { type: number, exclusiveMinimum: 0, maximum: 1 }
+        bayX: { type: number }
+        bayZ: { type: number }
+        bayHeadingRad: { type: number }
+        status: { $ref: "#/components/schemas/EvPortStatus" }
+        occupyingVehicleId: { type: [string, "null"] }
+        deliveredPowerKw: { type: number, minimum: 0 }
+    EvHubStateDto:
+      type: object
+      required: [hubId, displayName, ratedPowerKw, totalPorts, occupiedPorts, chargingPorts, availablePorts, waitingCount, livePowerKw, flexibleLoadRatio, hubCurtailed, ports, queueVehicleIds]
+      properties:
+        hubId: { type: string }
+        displayName: { type: string }
+        ratedPowerKw: { type: number, exclusiveMinimum: 0 }
+        totalPorts: { type: integer, minimum: 1 }
+        occupiedPorts: { type: integer, minimum: 0 }
+        chargingPorts: { type: integer, minimum: 0 }
+        availablePorts: { type: integer, minimum: 0 }
+        waitingCount: { type: integer, minimum: 0 }
+        livePowerKw: { type: number, minimum: 0 }
+        flexibleLoadRatio: { type: number, minimum: 0, maximum: 1 }
+        hubCurtailed: { type: boolean }
+        ports:
+          type: array
+          items: { $ref: "#/components/schemas/EvChargingPortDto" }
+        queueVehicleIds:
+          type: array
+          items: { type: string }
+    EvVehicleStateDto:
+      type: object
+      required:
+        - vehicleId
+        - displayLabel
+        - category
+        - modelName
+        - colorHex
+        - status
+        - positionX
+        - positionZ
+        - headingRad
+        - speedMps
+        - routeId
+        - routeProgress
+        - destinationHubId
+        - batteryCapacityKwh
+        - currentSocPct
+        - targetSocPct
+        - maxChargeRateKw
+        - chargingPowerKw
+        - energyDeliveredKwh
+        - curtailmentReason
+        - arrivedAt
+        - headlightsOn
+        - provenance
+      properties:
+        vehicleId: { type: string }
+        displayLabel: { type: string }
+        category: { $ref: "#/components/schemas/EvVehicleCategory" }
+        modelName: { type: string }
+        colorHex: { type: string }
+        status: { $ref: "#/components/schemas/EvLifecycleStatus" }
+        positionX: { type: number }
+        positionZ: { type: number }
+        headingRad: { type: number }
+        speedMps: { type: number, minimum: 0 }
+        routeId: { type: string }
+        routeProgress: { type: number, minimum: 0, maximum: 1 }
+        destinationHubId: { type: string }
+        assignedPortId: { type: [string, "null"] }
+        queuePosition: { type: [integer, "null"], minimum: 1 }
+        batteryCapacityKwh: { type: number, exclusiveMinimum: 0 }
+        currentSocPct: { type: number, minimum: 0, maximum: 100 }
+        targetSocPct: { type: number, minimum: 0, maximum: 100 }
+        maxChargeRateKw: { type: number, exclusiveMinimum: 0 }
+        chargingPowerKw: { type: number, minimum: 0 }
+        energyDeliveredKwh: { type: number, minimum: 0 }
+        curtailmentReason: { $ref: "#/components/schemas/EvCurtailmentReason" }
+        arrivedAt: { type: string, format: date-time }
+        chargingStartedAt: { type: [string, "null"], format: date-time }
+        chargingEndedAt: { type: [string, "null"], format: date-time }
+        headlightsOn: { type: boolean }
+        provenance: { $ref: "#/components/schemas/Provenance" }
+    EvSimulationEventDto:
+      type: object
+      required: [eventId, sequence, eventType, vehicleId, summary, occurredAt, provenance]
+      properties:
+        eventId: { type: string }
+        sequence: { type: integer, minimum: 0 }
+        eventType: { $ref: "#/components/schemas/EvEventType" }
+        vehicleId: { type: string }
+        hubId: { type: [string, "null"] }
+        portId: { type: [string, "null"] }
+        summary: { type: string }
+        powerDeltaKw: { type: [number, "null"] }
+        occurredAt: { type: string, format: date-time }
+        provenance: { $ref: "#/components/schemas/Provenance" }
+    EvSimulationSnapshotDto:
+      type: object
+      required:
+        - schemaVersion
+        - seed
+        - sequence
+        - provenance
+        - unitSystem
+        - isTestFixture
+        - timeScale
+        - totalPorts
+        - occupiedPorts
+        - chargingPorts
+        - waitingCount
+        - totalChargingKw
+        - totalActiveVehicles
+        - evEnergyBalanceErrorKw
+        - hubs
+        - vehicles
+        - recentEvents
+      properties:
+        schemaVersion: { type: string }
+        seed: { type: integer }
+        sequence: { type: integer, minimum: 0 }
+        provenance: { $ref: "#/components/schemas/Provenance" }
+        unitSystem: { type: string }
+        isTestFixture: { type: boolean }
+        fixtureId: { type: [string, "null"] }
+        fixtureLabel: { type: [string, "null"] }
+        timeScale: { type: number, minimum: 1, maximum: 600 }
+        totalPorts: { type: integer, minimum: 1 }
+        occupiedPorts: { type: integer, minimum: 0 }
+        chargingPorts: { type: integer, minimum: 0 }
+        waitingCount: { type: integer, minimum: 0 }
+        totalChargingKw: { type: number, minimum: 0 }
+        totalActiveVehicles: { type: integer, minimum: 0 }
+        evEnergyBalanceErrorKw: { type: number, minimum: 0 }
+        hubs:
+          type: array
+          items: { $ref: "#/components/schemas/EvHubStateDto" }
+        vehicles:
+          type: array
+          items: { $ref: "#/components/schemas/EvVehicleStateDto" }
+        recentEvents:
+          type: array
+          items: { $ref: "#/components/schemas/EvSimulationEventDto" }
+    EvFixtureRequest:
+      type: object
+      required: [fixtureId]
+      additionalProperties: false
+      properties:
+        fixtureId:
+          type: string
+          enum: [full-lifecycle-single, full-hub-queue, grid-headroom-clamp]
+        seed: { type: [integer, "null"] }
+        timeScale: { type: [number, "null"], minimum: 1, maximum: 600 }
+    EvFixtureStepRequest:
+      type: object
+      required: [dtSeconds]
+      additionalProperties: false
+      properties:
+        dtSeconds: { type: number, minimum: 1, maximum: 600 }
     LightingZoneDto:
       type: object
       required:

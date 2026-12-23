@@ -31,12 +31,17 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: ${MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE:health,info}
   endpoint:
     health:
       probes:
         enabled: true
       show-details: never
+    prometheus:
+      enabled: ${PROMETHEUS_ENDPOINT_ENABLED:true}
+  metrics:
+    tags:
+      application: energyiq-core-api
   health:
     livenessstate:
       enabled: true

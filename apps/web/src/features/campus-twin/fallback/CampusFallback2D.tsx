@@ -1,3 +1,4 @@
+import type { EvVehicleStateDto } from '../../../types/api';
 import type { CampusSelectionId } from '../scene/CampusMasterplan';
 import type { SeasonVisualPalette } from '../environment/seasons';
 
@@ -7,9 +8,20 @@ interface CampusFallback2DProps {
   seasonLabel: string;
   seasonPalette: SeasonVisualPalette;
   zoneDims: Record<string, number>;
+  evVehicles?: EvVehicleStateDto[];
+  selectedVehicleId?: string | null;
+  onSelectVehicle?: (vehicleId: string) => void;
   selectedId: CampusSelectionId | null;
   onSelect: (id: CampusSelectionId) => void;
   reason?: string;
+}
+
+function worldToSvg(x: number, z: number): { sx: number; sy: number } {
+  // Maps 3D world bounds x in [-72, 62], z in [-58, 64] cleanly onto SVG 800x475
+  return {
+    sx: 400 + x * 5.2,
+    sy: 232 + (z - 2.9) * 3.85,
+  };
 }
 
 /**
@@ -49,6 +61,9 @@ export function CampusFallback2D({
   seasonLabel,
   seasonPalette,
   zoneDims,
+  evVehicles = [],
+  selectedVehicleId = null,
+  onSelectVehicle,
   selectedId,
   onSelect,
   reason,
@@ -144,6 +159,50 @@ export function CampusFallback2D({
               >
                 {n.label}
               </text>
+            </g>
+          );
+        })}
+
+        {/* Synchronized authoritative EV markers */}
+        {evVehicles.map((v) => {
+          const { sx, sy } = worldToSvg(v.positionX, v.positionZ);
+          const deg = (v.headingRad * 180) / Math.PI;
+          const isSel = selectedVehicleId === v.vehicleId;
+          const ring =
+            v.status === 'CHARGING'
+              ? '#10b981'
+              : v.status === 'WAITING'
+                ? '#d98a1c'
+                : v.status === 'CHARGE_COMPLETE'
+                  ? '#7c4dff'
+                  : '#f8f4ec';
+          return (
+            <g
+              key={v.vehicleId}
+              role="button"
+              tabIndex={0}
+              aria-label={`EV ${v.displayLabel}, ${v.status}, ${v.currentSocPct.toFixed(0)}% SoC`}
+              transform={`translate(${sx.toFixed(1)}, ${sy.toFixed(1)}) rotate(${deg.toFixed(1)})`}
+              onClick={() => onSelectVehicle?.(v.vehicleId)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onSelectVehicle?.(v.vehicleId);
+                }
+              }}
+              className="cursor-pointer outline-none"
+            >
+              <rect
+                x={-5}
+                y={-8}
+                width={10}
+                height={16}
+                rx={2}
+                fill={v.colorHex}
+                stroke={isSel ? '#0d8a70' : ring}
+                strokeWidth={isSel ? 2.5 : 1.5}
+              />
+              {v.headlightsOn && <circle cx={0} cy={8} r={2} fill="#fff4c4" />}
             </g>
           );
         })}

@@ -8,9 +8,12 @@ import type {
 } from '../types/api';
 import { ErrorPanel, LoadingState } from '../components/FeedbackStates';
 import { buildDefaultSyncPayload } from '../features/campus-twin/lib/visitorEnv';
+import type { AppRoute } from '../app/useAppRoute';
+import type { TelemetryStreamStatus } from '../features/campus-twin/lib/useCampusTelemetryStream';
 import { resolveAtmosphere } from '../features/campus-twin/environment/atmosphere';
 import { resolveSeasonVisuals } from '../features/campus-twin/environment/seasons';
 import type { CameraGoal } from '../features/campus-twin/scene/CameraRig';
+import { CameraPresetsBar } from '../features/campus-twin/scene/CameraPresetsBar';
 import type { FloatingAssetLabel } from '../features/campus-twin/scene/CampusCanvas';
 import type { CampusSelectionId } from '../features/campus-twin/scene/CampusMasterplan';
 import { CampusFallback2D } from '../features/campus-twin/fallback/CampusFallback2D';
@@ -27,6 +30,11 @@ import {
 } from '../features/campus-twin/lib/energyActivity';
 
 const LazyCampusCanvas = lazy(() => import('../features/campus-twin/scene/CampusCanvas'));
+
+interface CampusPageProps {
+  telemetryStatus?: TelemetryStreamStatus;
+  onNavigate?: (route: AppRoute) => void;
+}
 
 function detectWebGLSupport(): boolean {
   if (typeof window === 'undefined') return false;
@@ -55,15 +63,17 @@ function usePrefersReducedMotion(): boolean {
   return reduced;
 }
 
-export function CampusPage() {
+export function CampusPage({ telemetryStatus = 'LIVE', onNavigate }: CampusPageProps) {
   const queryClient = useQueryClient();
   const reducedMotion = usePrefersReducedMotion();
   const [webglAvailable, setWebglAvailable] = useState<boolean>(() => detectWebGLSupport());
   const [fallbackReason, setFallbackReason] = useState<string | undefined>(undefined);
-  const [selectedId, setSelectedId] = useState<CampusSelectionId | null>('bld-library');
+  const [selectedId, setSelectedId] = useState<CampusSelectionId | null>('overview');
+  const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(null);
   const [isCameraFocused, setIsCameraFocused] = useState(false);
   const [pendingMinutes, setPendingMinutes] = useState<number | null>(null);
   const [cameraGoal, setCameraGoal] = useState<CameraGoal | null>(null);
+  const [followEvActive, setFollowEvActive] = useState(false);
   const [recordedSamples, setRecordedSamples] = useState<RecordedSessionSample[]>([]);
   const nonceRef = useRef(1);
 
@@ -99,19 +109,31 @@ export function CampusPage() {
     onSuccess: (updated) => {
       queryClient.setQueryData(['campus-simulation'], updated);
       setPendingMinutes(null);
+      setSelectedVehicleId(null);
       nonceRef.current += 1;
       setCameraGoal({ id: 'overview', nonce: nonceRef.current });
       setIsCameraFocused(false);
-      setSelectedId('bld-library');
+      setSelectedId('overview');
     },
   });
 
   const sim = simQuery.data;
+  const evHubs = sim?.evSimulation?.hubs ?? [];
+  const evVehicles = sim?.evSimulation?.vehicles ?? [];
+  const isTelemetryStale = telemetryStatus === 'STALE';
 
   // Clear local slider preview whenever authoritative server clock updates (e.g., header Day/Night presets)
   useEffect(() => {
     setPendingMinutes(null);
   }, [sim?.timeOfDayMinutes]);
+
+  // Drop selected vehicle if it has aged out after exiting
+  useEffect(() => {
+    if (selectedVehicleId && sim?.evSimulation && !sim.evSimulation.vehicles.some((v) => v.vehicleId === selectedVehicleId)) {
+      setSelectedVehicleId(null);
+      setFollowEvActive(false);
+    }
+  }, [selectedVehicleId, sim?.evSimulation]);
 
   // Record bounded real session simulation samples (tagged SIMULATED; never fabricated history)
   useEffect(() => {
@@ -173,6 +195,9 @@ export function CampusPage() {
     const evB = parseEvHubStats(sim, 'ev-south-hub');
     const batterySoc = parseBatterySocPct(sim);
 
+    const evABadge = evA.waiting > 0 ? `${evA.active}/${evA.total} · ${evA.waiting}Q` : `${evA.active}/${evA.total}`;
+    const evBBadge = evB.waiting > 0 ? `${evB.active}/${evB.total} · ${evB.waiting}Q` : `${evB.active}/${evB.total}`;
+
     const out: FloatingAssetLabel[] = [];
     if (nres) out.push({ id: 'bld-north-residence', name: 'Residence Hall North', badge: formatKw(nres.totalDemandKw), tone: 'green', anchor: [-22, 16.5, -42] });
     if (lab) out.push({ id: 'bld-research-lab', name: 'Research Laboratory', badge: formatKw(lab.totalDemandKw), tone: 'green', anchor: [7, 19.5, -45.5] });
@@ -183,8 +208,8 @@ export function CampusPage() {
     if (eng) out.push({ id: 'bld-engineering', name: 'Engineering Hall', badge: formatKw(eng.totalDemandKw), tone: 'green', anchor: [-44, 16.2, 0] });
     if (adm) out.push({ id: 'bld-admin', name: 'Administration Hall', badge: formatKw(adm.totalDemandKw), tone: 'neutral', anchor: [0, 1.5, 30.2] });
     if (westCanopy) out.push({ id: 'solar-west-canopy', name: 'Solar Parking Canopy', badge: formatKw(westCanopy.currentPowerKw), tone: 'green', anchor: [-32.5, 7.6, 31.2] });
-    if (evA.total > 0) out.push({ id: 'ev-west-hub', name: 'EV Hub A', badge: `${evA.active}/${evA.total}`, tone: evA.active > 0 ? 'green' : 'neutral', anchor: [-24.5, 7.0, 16.5] });
-    if (evB.total > 0) out.push({ id: 'ev-south-hub', name: 'EV Hub B', badge: `${evB.active}/${evB.total}`, tone: evB.active > 0 ? 'green' : 'neutral', anchor: [29.0, 7.0, 14.5] });
+    if (evA.total > 0) out.push({ id: 'ev-west-hub', name: 'EV Hub A', badge: evABadge, tone: evA.waiting > 0 ? 'amber' : evA.active > 0 ? 'green' : 'neutral', anchor: [-26.2, 7.2, 14.6] });
+    if (evB.total > 0) out.push({ id: 'ev-south-hub', name: 'EV Hub B', badge: evBBadge, tone: evB.waiting > 0 ? 'amber' : evB.active > 0 ? 'green' : 'neutral', anchor: [29.0, 7.2, 14.5] });
     if (batterySoc !== null) out.push({ id: 'bess-central-01', name: 'Battery', sublabel: '(2.0 MWh)', badge: `${batterySoc}%`, tone: 'violet', anchor: [-56.0, 7.8, 20.5] });
     out.push({ id: 'grid-main-substation', name: 'Substation', badge: 'Grid', tone: 'amber', anchor: [-57.5, 7.8, 34.5] });
     return out;
@@ -198,12 +223,20 @@ export function CampusPage() {
   const handleSelect = useCallback(
     (id: CampusSelectionId | null) => {
       const target = id ?? 'overview';
+      setFollowEvActive(false);
       setSelectedId(target);
       setIsCameraFocused(target !== 'overview');
       triggerCamera(target);
     },
     [triggerCamera],
   );
+
+  const handleSelectVehicle = useCallback((vehicleId: string | null) => {
+    setSelectedVehicleId(vehicleId);
+    if (!vehicleId) {
+      setFollowEvActive(false);
+    }
+  }, []);
 
   const handleWebGLFailure = useCallback(() => {
     setFallbackReason('WebGL initialization or context lost');
@@ -237,7 +270,7 @@ export function CampusPage() {
         </div>
       )}
 
-      {/* Side-by-side Warm Ivory Workspace: Rounded 3D Campus Viewport + Clean Right Activity Panel */}
+      {/* Side-by-side Warm Ivory Workspace: Rounded 3D Campus Viewport + Compact Responsive Activity Panel */}
       <div className="flex flex-1 flex-col gap-3 p-3 lg:min-h-0 lg:flex-row lg:px-4 lg:py-3">
         <div className="relative h-[440px] w-full shrink-0 overflow-hidden rounded-2xl border border-[var(--eiq-border)] bg-[#c9dec8] shadow-[var(--eiq-shadow-md)] sm:h-[520px] lg:h-auto lg:flex-1 lg:min-h-0">
           <div className="absolute inset-0">
@@ -259,10 +292,17 @@ export function CampusPage() {
                   zoneDims={zoneDims}
                   solarFlowKw={sim?.solarGenerationKw ?? 0}
                   gridFlowKw={sim?.netGridImportKw ?? 0}
+                  evHubs={evHubs}
+                  evVehicles={evVehicles}
+                  selectedVehicleId={selectedVehicleId}
+                  onSelectVehicle={(vid) => handleSelectVehicle(vid)}
+                  isTelemetryStale={isTelemetryStale}
                   floatingLabels={floatingLabels}
                   selectedId={selectedId}
                   onSelect={handleSelect}
                   cameraGoal={cameraGoal}
+                  followEvActive={followEvActive}
+                  onCameraUserInterrupt={() => setFollowEvActive(false)}
                   reducedMotion={reducedMotion}
                   onWebGLFailure={handleWebGLFailure}
                 />
@@ -274,6 +314,9 @@ export function CampusPage() {
                 seasonLabel={seasonPalette.label}
                 seasonPalette={seasonPalette}
                 zoneDims={zoneDims}
+                evVehicles={evVehicles}
+                selectedVehicleId={selectedVehicleId}
+                onSelectVehicle={(vid) => handleSelectVehicle(vid)}
                 selectedId={selectedId}
                 onSelect={(id) => handleSelect(id)}
                 reason={fallbackReason}
@@ -281,15 +324,21 @@ export function CampusPage() {
             )}
           </div>
 
-          {/* Subtle Overview Reset button when zoomed into a specific asset */}
-          {isCameraFocused && (
-            <button
-              type="button"
-              onClick={() => handleSelect('overview')}
-              className="absolute left-3 top-3 z-20 cursor-pointer rounded-full border border-[#d6d3c5] bg-[#fcfbf6]/95 px-3 py-1 text-[11.5px] font-semibold text-[#1d281e] shadow-[var(--eiq-shadow-sm)] hover:bg-[#efede4]"
-            >
-              Campus Overview
-            </button>
+          {/* Compact interruptible camera navigation bar */}
+          {webglAvailable && (
+            <div className="absolute left-3 top-3 z-20 flex flex-wrap items-center gap-1.5">
+              <CameraPresetsBar
+                selectedId={isCameraFocused ? selectedId : 'overview'}
+                hasSelectedVehicle={Boolean(selectedVehicleId)}
+                followEvActive={followEvActive}
+                onSelectPreset={(id) => handleSelect(id)}
+                onToggleFollowEv={() => {
+                  if (!selectedVehicleId) return;
+                  setFollowEvActive((prev) => !prev);
+                  setIsCameraFocused(true);
+                }}
+              />
+            </div>
           )}
 
           {/* Compact Reference Feeder Legend (bottom-right inside campus viewport) */}
@@ -314,19 +363,22 @@ export function CampusPage() {
           </div>
         </div>
 
-        {/* Right-Side Clean Live Campus Activity Panel (matches reference proportions) */}
-        <div className="w-full shrink-0 lg:min-h-0 lg:w-[310px] xl:w-[338px]">
+        {/* Compact Responsive Right-Side Sidebar (contained scrolling on smaller heights) */}
+        <div className="flex w-full shrink-0 flex-col lg:min-h-0 lg:w-[306px] xl:w-[332px]">
           <AssetInspector
             sim={sim}
             displayMinutes={pendingMinutes ?? sim?.timeOfDayMinutes ?? 720}
             recordedSamples={recordedSamples}
             selectedId={selectedId}
+            selectedVehicleId={selectedVehicleId}
             onSelect={(id) => handleSelect(id)}
+            onSelectVehicle={handleSelectVehicle}
             onZoneOverride={handleZoneOverride}
             onClearOverrides={() =>
               updateMutation.mutate({ clearZoneOverrides: true, campusLightingMode: 'AUTO' })
             }
             onResetSimulation={() => resetMutation.mutate()}
+            onOpenMonitor={() => onNavigate?.('monitor')}
             isUpdating={updateMutation.isPending || resetMutation.isPending}
           />
         </div>

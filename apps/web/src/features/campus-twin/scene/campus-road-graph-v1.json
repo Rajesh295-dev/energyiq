@@ -1,0 +1,270 @@
+{
+  "schemaVersion": "1.0.0",
+  "provenance": "SIMULATED",
+  "unitSystem": "SI",
+  "description": "Canonical Gautam University road graph, curved Catmull-Rom segments (tension 0.45), EV routes, and all 26 EV charging bay coordinates (16 EV Hub A + 10 EV Hub B). Single source of truth mirrored byte-for-byte into core-api resources and web assets.",
+  "splineTension": 0.45,
+  "nodes": {
+    "gate_approach_south": { "id": "gate_approach_south", "x": 0, "z": 61, "label": "Public Road Approach" },
+    "gate_portal": { "id": "gate_portal", "x": 0, "z": 52, "label": "Gautam University Gate" },
+    "junction_south": { "id": "junction_south", "x": 0, "z": 36, "label": "Founders T-Junction" },
+    "sw_canopy_east": { "id": "sw_canopy_east", "x": -19, "z": 39.2, "label": "Solar Canopy East Turnoff" },
+    "sw_canopy_west": { "id": "sw_canopy_west", "x": -45.5, "z": 40.6, "label": "Solar Canopy West Merge" },
+    "substation_south": { "id": "substation_south", "x": -60, "z": 42.4, "label": "Substation South Bend" },
+    "west_service_turn": { "id": "west_service_turn", "x": -66.5, "z": 22.5, "label": "Utility Service Turnoff" },
+    "nw_bend": { "id": "nw_bend", "x": -57, "z": -36, "label": "North-West Loop Bend" },
+    "north_center": { "id": "north_center", "x": 2, "z": -53, "label": "North Research Drive" },
+    "ne_bend": { "id": "ne_bend", "x": 43, "z": -41, "label": "North-East Residence Bend" },
+    "east_sports": { "id": "east_sports", "x": 54.5, "z": -10, "label": "Sports Center East Curve" },
+    "se_evb_turn": { "id": "se_evb_turn", "x": 41.2, "z": 22.6, "label": "EV Hub B Turnoff" },
+    "eva_bay_entry": { "id": "eva_bay_entry", "x": -22.5, "z": 18.2, "label": "EV Hub A Charging Apron" },
+    "evb_bay_entry": { "id": "evb_bay_entry", "x": 31.8, "z": 16.5, "label": "EV Hub B Charging Apron" },
+    "utility_pad": { "id": "utility_pad", "x": -56.5, "z": 22.5, "label": "Battery & Substation Yard" }
+  },
+  "segments": [
+    {
+      "id": "approach_south",
+      "name": "University Entrance Boulevard",
+      "kind": "boulevard",
+      "fromNode": "gate_approach_south",
+      "toNode": "junction_south",
+      "width": 8.2,
+      "lanes": 2,
+      "hasCenterline": true,
+      "hasSidewalk": true,
+      "sidewalkWidth": 1.9,
+      "hasCurbs": true,
+      "speedLimitMps": 8.9,
+      "samples": 32,
+      "points": [[0, 61], [0, 56], [0, 52], [0, 43], [0, 36.2]]
+    },
+    {
+      "id": "south_west_boulevard",
+      "name": "South-West Boulevard",
+      "kind": "boulevard",
+      "fromNode": "junction_south",
+      "toNode": "substation_south",
+      "width": 6.6,
+      "lanes": 2,
+      "hasCenterline": true,
+      "hasSidewalk": true,
+      "sidewalkWidth": 1.5,
+      "hasCurbs": true,
+      "speedLimitMps": 8.0,
+      "samples": 72,
+      "points": [[0, 36], [-7.5, 36], [-13.5, 36.6], [-19, 39.2], [-24.5, 42.1], [-33, 42.8], [-41, 41.8], [-45.5, 40.6], [-52, 42.6], [-60, 42.4]]
+    },
+    {
+      "id": "outer_west_north_loop",
+      "name": "West & North Campus Loop",
+      "kind": "loop",
+      "fromNode": "substation_south",
+      "toNode": "ne_bend",
+      "width": 5.8,
+      "lanes": 2,
+      "hasCenterline": true,
+      "hasSidewalk": false,
+      "sidewalkWidth": 0,
+      "hasCurbs": true,
+      "speedLimitMps": 7.5,
+      "samples": 96,
+      "points": [[-60, 42.4], [-66.5, 39.5], [-68.5, 31], [-66.5, 22.5], [-64.5, 10], [-62, -6], [-60, -21], [-57, -36], [-47, -47], [-30, -52], [-12, -53], [2, -53], [19, -52], [34, -48.5], [43, -41]]
+    },
+    {
+      "id": "east_boulevard",
+      "name": "East Campus Loop Boulevard",
+      "kind": "boulevard",
+      "fromNode": "ne_bend",
+      "toNode": "junction_south",
+      "width": 6.6,
+      "lanes": 2,
+      "hasCenterline": true,
+      "hasSidewalk": true,
+      "sidewalkWidth": 1.5,
+      "hasCurbs": true,
+      "speedLimitMps": 8.0,
+      "samples": 84,
+      "points": [[43, -41], [49.5, -31.5], [53.5, -20.5], [54.5, -10], [52.5, 1.5], [48, 13], [41.2, 22.6], [31.5, 30.2], [20.5, 34.4], [10, 36], [0, 36]]
+    },
+    {
+      "id": "spur_solar_canopy",
+      "name": "Solar Parking Canopy Aisle",
+      "kind": "parking_aisle",
+      "fromNode": "sw_canopy_east",
+      "toNode": "sw_canopy_west",
+      "width": 4.4,
+      "lanes": 1,
+      "hasCenterline": false,
+      "hasSidewalk": false,
+      "sidewalkWidth": 0,
+      "hasCurbs": true,
+      "speedLimitMps": 4.5,
+      "samples": 44,
+      "points": [[-19, 39.2], [-21.2, 36.6], [-26, 36.1], [-32.5, 36.1], [-39, 36.1], [-43.2, 36.9], [-45.5, 40.6]]
+    },
+    {
+      "id": "spur_ev_hub_a",
+      "name": "EV Hub A Access Drive",
+      "kind": "driveway",
+      "fromNode": "sw_canopy_east",
+      "toNode": "eva_bay_entry",
+      "width": 4.2,
+      "lanes": 1,
+      "hasCenterline": false,
+      "hasSidewalk": true,
+      "sidewalkWidth": 1.0,
+      "hasCurbs": true,
+      "speedLimitMps": 4.5,
+      "samples": 36,
+      "points": [[-18.8, 38.0], [-17.6, 31.5], [-17.2, 24.5], [-18.8, 20.2], [-22.5, 18.2]]
+    },
+    {
+      "id": "spur_ev_hub_b",
+      "name": "EV Hub B Access Drive",
+      "kind": "driveway",
+      "fromNode": "se_evb_turn",
+      "toNode": "evb_bay_entry",
+      "width": 4.4,
+      "lanes": 1,
+      "hasCenterline": false,
+      "hasSidewalk": true,
+      "sidewalkWidth": 1.0,
+      "hasCurbs": true,
+      "speedLimitMps": 4.5,
+      "samples": 30,
+      "points": [[41.2, 22.6], [37.2, 20.0], [33.8, 17.8], [31.8, 16.5]]
+    },
+    {
+      "id": "spur_utility_service",
+      "name": "Utility & Battery Service Drive",
+      "kind": "driveway",
+      "fromNode": "west_service_turn",
+      "toNode": "utility_pad",
+      "width": 3.8,
+      "lanes": 1,
+      "hasCenterline": false,
+      "hasSidewalk": false,
+      "sidewalkWidth": 0,
+      "hasCurbs": true,
+      "speedLimitMps": 3.5,
+      "samples": 18,
+      "points": [[-66.5, 22.5], [-61.5, 22.5], [-56.5, 22.5]]
+    }
+  ],
+  "routes": {
+    "entrance_to_solar_canopy": {
+      "id": "entrance_to_solar_canopy",
+      "label": "Gate → Solar Parking Canopy",
+      "legs": [
+        { "segmentId": "approach_south", "reverse": false, "laneOffsetFactor": 0.24 },
+        { "segmentId": "south_west_boulevard", "reverse": false, "laneOffsetFactor": 0.22, "startT": 0.0, "endT": 0.3165 },
+        { "segmentId": "spur_solar_canopy", "reverse": false, "laneOffsetFactor": 0.0 }
+      ]
+    },
+    "entrance_to_ev_hub_a": {
+      "id": "entrance_to_ev_hub_a",
+      "label": "Gate → EV Hub A",
+      "legs": [
+        { "segmentId": "approach_south", "reverse": false, "laneOffsetFactor": 0.24 },
+        { "segmentId": "south_west_boulevard", "reverse": false, "laneOffsetFactor": 0.22, "startT": 0.0, "endT": 0.3165 },
+        { "segmentId": "spur_ev_hub_a", "reverse": false, "laneOffsetFactor": 0.0 }
+      ]
+    },
+    "entrance_to_ev_hub_b": {
+      "id": "entrance_to_ev_hub_b",
+      "label": "Gate → EV Hub B",
+      "legs": [
+        { "segmentId": "approach_south", "reverse": false, "laneOffsetFactor": 0.24 },
+        { "segmentId": "east_boulevard", "reverse": true, "laneOffsetFactor": 0.22, "startT": 0.0, "endT": 0.3915 },
+        { "segmentId": "spur_ev_hub_b", "reverse": false, "laneOffsetFactor": 0.0 }
+      ]
+    },
+    "ev_hub_a_to_exit": {
+      "id": "ev_hub_a_to_exit",
+      "label": "EV Hub A → Gate Exit",
+      "legs": [
+        { "segmentId": "spur_ev_hub_a", "reverse": true, "laneOffsetFactor": 0.0 },
+        { "segmentId": "south_west_boulevard", "reverse": true, "laneOffsetFactor": 0.22, "startT": 0.6835, "endT": 1.0 },
+        { "segmentId": "approach_south", "reverse": true, "laneOffsetFactor": 0.24 }
+      ]
+    },
+    "ev_hub_b_to_exit": {
+      "id": "ev_hub_b_to_exit",
+      "label": "EV Hub B → Gate Exit",
+      "legs": [
+        { "segmentId": "spur_ev_hub_b", "reverse": true, "laneOffsetFactor": 0.0 },
+        { "segmentId": "east_boulevard", "reverse": false, "laneOffsetFactor": 0.22, "startT": 0.6085, "endT": 1.0 },
+        { "segmentId": "approach_south", "reverse": true, "laneOffsetFactor": 0.24 }
+      ]
+    },
+    "campus_loop_cw": {
+      "id": "campus_loop_cw",
+      "label": "Full Campus Loop (Clockwise)",
+      "legs": [
+        { "segmentId": "south_west_boulevard", "reverse": false, "laneOffsetFactor": 0.22 },
+        { "segmentId": "outer_west_north_loop", "reverse": false, "laneOffsetFactor": 0.22 },
+        { "segmentId": "east_boulevard", "reverse": false, "laneOffsetFactor": 0.22 }
+      ]
+    }
+  },
+  "evHubs": [
+    {
+      "hubId": "ev-west-hub",
+      "displayName": "EV Hub A",
+      "ratedPowerKw": 350.0,
+      "flexibleLoadRatio": 0.7,
+      "centerX": -26.2,
+      "centerZ": 14.6,
+      "apronWidth": 16.8,
+      "apronDepth": 10.4,
+      "arrivalRouteId": "entrance_to_ev_hub_a",
+      "exitRouteId": "ev_hub_a_to_exit",
+      "queueRouteProgresses": [0.97, 0.87, 0.77, 0.67],
+      "maxQueueSize": 4,
+      "ports": [
+        { "portId": "eva-01", "chargerTier": "L2_AC", "maxPowerKw": 19.2, "efficiency": 0.92, "bayX": -32.85, "bayZ": 12.25, "bayHeadingRad": 0.0 },
+        { "portId": "eva-02", "chargerTier": "L2_AC", "maxPowerKw": 19.2, "efficiency": 0.92, "bayX": -30.95, "bayZ": 12.25, "bayHeadingRad": 0.0 },
+        { "portId": "eva-03", "chargerTier": "L2_AC", "maxPowerKw": 19.2, "efficiency": 0.92, "bayX": -29.05, "bayZ": 12.25, "bayHeadingRad": 0.0 },
+        { "portId": "eva-04", "chargerTier": "L2_AC", "maxPowerKw": 19.2, "efficiency": 0.92, "bayX": -27.15, "bayZ": 12.25, "bayHeadingRad": 0.0 },
+        { "portId": "eva-05", "chargerTier": "L2_AC", "maxPowerKw": 19.2, "efficiency": 0.92, "bayX": -25.25, "bayZ": 12.25, "bayHeadingRad": 0.0 },
+        { "portId": "eva-06", "chargerTier": "L2_AC", "maxPowerKw": 19.2, "efficiency": 0.92, "bayX": -23.35, "bayZ": 12.25, "bayHeadingRad": 0.0 },
+        { "portId": "eva-07", "chargerTier": "L2_AC", "maxPowerKw": 19.2, "efficiency": 0.92, "bayX": -21.45, "bayZ": 12.25, "bayHeadingRad": 0.0 },
+        { "portId": "eva-08", "chargerTier": "L2_AC", "maxPowerKw": 19.2, "efficiency": 0.92, "bayX": -19.55, "bayZ": 12.25, "bayHeadingRad": 0.0 },
+        { "portId": "eva-09", "chargerTier": "L2_AC", "maxPowerKw": 19.2, "efficiency": 0.92, "bayX": -32.85, "bayZ": 16.95, "bayHeadingRad": 3.141593 },
+        { "portId": "eva-10", "chargerTier": "L2_AC", "maxPowerKw": 19.2, "efficiency": 0.92, "bayX": -30.95, "bayZ": 16.95, "bayHeadingRad": 3.141593 },
+        { "portId": "eva-11", "chargerTier": "L2_AC", "maxPowerKw": 19.2, "efficiency": 0.92, "bayX": -29.05, "bayZ": 16.95, "bayHeadingRad": 3.141593 },
+        { "portId": "eva-12", "chargerTier": "L2_AC", "maxPowerKw": 19.2, "efficiency": 0.92, "bayX": -27.15, "bayZ": 16.95, "bayHeadingRad": 3.141593 },
+        { "portId": "eva-13", "chargerTier": "L2_AC", "maxPowerKw": 19.2, "efficiency": 0.92, "bayX": -25.25, "bayZ": 16.95, "bayHeadingRad": 3.141593 },
+        { "portId": "eva-14", "chargerTier": "L2_AC", "maxPowerKw": 19.2, "efficiency": 0.92, "bayX": -23.35, "bayZ": 16.95, "bayHeadingRad": 3.141593 },
+        { "portId": "eva-15", "chargerTier": "DC_FAST", "maxPowerKw": 50.0, "efficiency": 0.90, "bayX": -21.45, "bayZ": 16.95, "bayHeadingRad": 3.141593 },
+        { "portId": "eva-16", "chargerTier": "DC_FAST", "maxPowerKw": 50.0, "efficiency": 0.90, "bayX": -19.55, "bayZ": 16.95, "bayHeadingRad": 3.141593 }
+      ]
+    },
+    {
+      "hubId": "ev-south-hub",
+      "displayName": "EV Hub B",
+      "ratedPowerKw": 220.0,
+      "flexibleLoadRatio": 0.65,
+      "centerX": 29.0,
+      "centerZ": 14.5,
+      "apronWidth": 12.4,
+      "apronDepth": 9.8,
+      "arrivalRouteId": "entrance_to_ev_hub_b",
+      "exitRouteId": "ev_hub_b_to_exit",
+      "queueRouteProgresses": [0.97, 0.89, 0.81, 0.73],
+      "maxQueueSize": 4,
+      "ports": [
+        { "portId": "evb-01", "chargerTier": "L2_AC", "maxPowerKw": 19.2, "efficiency": 0.92, "bayX": 25.0, "bayZ": 12.15, "bayHeadingRad": 0.0 },
+        { "portId": "evb-02", "chargerTier": "L2_AC", "maxPowerKw": 19.2, "efficiency": 0.92, "bayX": 27.0, "bayZ": 12.15, "bayHeadingRad": 0.0 },
+        { "portId": "evb-03", "chargerTier": "L2_AC", "maxPowerKw": 19.2, "efficiency": 0.92, "bayX": 29.0, "bayZ": 12.15, "bayHeadingRad": 0.0 },
+        { "portId": "evb-04", "chargerTier": "L2_AC", "maxPowerKw": 19.2, "efficiency": 0.92, "bayX": 31.0, "bayZ": 12.15, "bayHeadingRad": 0.0 },
+        { "portId": "evb-05", "chargerTier": "L2_AC", "maxPowerKw": 19.2, "efficiency": 0.92, "bayX": 33.0, "bayZ": 12.15, "bayHeadingRad": 0.0 },
+        { "portId": "evb-06", "chargerTier": "L2_AC", "maxPowerKw": 19.2, "efficiency": 0.92, "bayX": 25.0, "bayZ": 16.85, "bayHeadingRad": 3.141593 },
+        { "portId": "evb-07", "chargerTier": "L2_AC", "maxPowerKw": 19.2, "efficiency": 0.92, "bayX": 27.0, "bayZ": 16.85, "bayHeadingRad": 3.141593 },
+        { "portId": "evb-08", "chargerTier": "L2_AC", "maxPowerKw": 19.2, "efficiency": 0.92, "bayX": 29.0, "bayZ": 16.85, "bayHeadingRad": 3.141593 },
+        { "portId": "evb-09", "chargerTier": "DC_FAST", "maxPowerKw": 50.0, "efficiency": 0.90, "bayX": 31.0, "bayZ": 16.85, "bayHeadingRad": 3.141593 },
+        { "portId": "evb-10", "chargerTier": "DC_FAST", "maxPowerKw": 50.0, "efficiency": 0.90, "bayX": 33.0, "bayZ": 16.85, "bayHeadingRad": 3.141593 }
+      ]
+    }
+  ]
+}

@@ -8,6 +8,7 @@ import com.energyiq.core.simulation.LightingDemandCalculator.TriggerReason;
 import com.energyiq.core.simulation.SeasonalProfileCalculator.Season;
 import com.energyiq.core.simulation.SeasonalProfileCalculator.WeatherCondition;
 import com.energyiq.core.simulation.SolarGeometryCalculator.DaylightBand;
+import com.energyiq.core.simulation.ev.EvModels.EvSimulationSnapshot;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
@@ -163,6 +164,7 @@ public final class CampusSimulationDtos {
             List<CampusBuildingStateDto> buildings,
             List<CampusEnergyAssetStateDto> energyAssets,
             List<CampusZoneStateDto> zones,
+            EvSimulationSnapshot evSimulation,
             List<String> assumptions
     ) {}
 }

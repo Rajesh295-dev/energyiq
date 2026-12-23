@@ -184,7 +184,7 @@ export function computeEnergyAssetUtilization(
       capacityText: asset.ratedCapacityLabel,
       pct: Math.max(0, Math.min(100, soc)),
       tone: 'violet',
-      note: 'Seeded initial SoC (Phase 3 adds dynamic dispatch)',
+      note: 'Seeded initial SoC (stationary in Phase 3A)',
     };
   }
   if (asset.category === 'EV_CHARGING') {
@@ -196,6 +196,7 @@ export function computeEnergyAssetUtilization(
       capacityText: asset.ratedCapacityLabel,
       pct: Math.max(0, Math.min(100, pct)),
       tone: stats.active > 0 ? 'green' : 'neutral',
+      note: stats.waiting > 0 ? `${stats.charging} charging · ${stats.waiting} waiting` : `${stats.charging} charging`,
     };
   }
   return null;
@@ -264,20 +265,22 @@ export function buildScenarioProfile24h(sim: CampusSimulationResponse): EnergyTr
           WEATHER_TEMP_OFFSET_C[sim.weatherCondition];
 
     const deltaC = Math.abs(tempC - 19.5);
-    const hvacFactor = Math.max(0.75, Math.min(1.42, seasonParams.baseHvac * (0.86 + deltaC * 0.018)));
+    const hvacFactor = Math.max(0.75, Math.min(1.55, seasonParams.baseHvac * (0.84 + deltaC * 0.013)));
 
     let nonLightingKw = 0;
     for (const b of sim.buildings) {
       const shape = buildingShape(b.assetId, hour);
       const isRes = b.assetId === 'bld-north-residence' || b.assetId === 'bld-south-residence';
       const occMult = isRes ? 0.94 + 0.06 * seasonParams.occupancy : 0.45 + 0.55 * seasonParams.occupancy;
-      const ratio = Math.max(0.1, Math.min(1.0, shape * hvacFactor * occMult));
+      const ratio = Math.max(0.1, Math.min(1.0, 0.62 * shape * occMult + 0.38 * (hvacFactor / 1.55)));
       nonLightingKw += b.nonLightingRatedKw * ratio;
     }
 
+    // Use authoritative rated EV hub limits (350 kW Hub A, 220 kW Hub B) for calculated 24h reference envelope;
+    // the active simulation minute is pinned strictly to live backend vehicle-charging demand below.
     const evKw =
-      evDemandAtHour('ev-west-hub', 307.2, hour, sim.season) +
-      evDemandAtHour('ev-south-hub', 192.0, hour, sim.season);
+      evDemandAtHour('ev-west-hub', 350.0, hour, sim.season) * 0.55 +
+      evDemandAtHour('ev-south-hub', 220.0, hour, sim.season) * 0.55;
 
     const isDay = minutes >= sunrise && minutes <= sunset;
     const elevDeg = isDay ? Math.sin(((minutes - sunrise) / dayLen) * Math.PI) * peakSolarElevDeg : -15;

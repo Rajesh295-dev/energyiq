@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useState } from 'react';
 
-export type AppRoute = 'campus' | 'assets' | 'operations';
+export type AppRoute = 'campus' | 'assets' | 'monitor' | 'operations';
 
 const PATH_TO_ROUTE: Record<string, AppRoute> = {
   '/': 'campus',
   '/campus': 'campus',
   '/assets': 'assets',
+  '/monitor': 'monitor',
   '/operations': 'operations',
 };
 
 const ROUTE_TO_PATH: Record<AppRoute, string> = {
   campus: '/',
   assets: '/assets',
+  monitor: '/monitor',
   operations: '/operations',
 };
 

@@ -1,10 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import type { Season, WeatherCondition } from '../../../types/api';
+import type { EvHubStateDto, EvVehicleStateDto, Season, WeatherCondition } from '../../../types/api';
 import type { AtmospherePalette } from '../environment/types';
 import type { SeasonVisualPalette } from '../environment/seasons';
+import { resolveAdaptiveRenderConfig } from '../lib/renderingConfig';
+import { recordRendererFrameSample } from '../lib/rendererMetrics';
 import { CameraRig, type CameraGoal } from './CameraRig';
+import { EnvironmentRig } from './EnvironmentRig';
+import { PostProcessingRig } from './PostProcessingRig';
 import { CampusGrounds } from './CampusGrounds';
 import { GautamEntrance } from './GautamEntrance';
 import { RamanEngineeringHall } from './RamanEngineeringHall';
@@ -18,8 +22,10 @@ import {
   SportsRecCenter,
 } from './buildings/CampusBuildings';
 import { EnergyInfrastructure } from './energy/EnergyInfrastructure';
+import { EvVehiclesLayer } from './vehicles/EvVehiclesLayer';
 import { FeederRoutes } from './FeederRoutes';
 import { WeatherEffects } from './WeatherEffects';
+import { useArchitecturalPbrSuite } from './lib/architecturalMaterials';
 import type { CampusSelectionId } from './CampusMasterplan';
 
 export interface FloatingAssetLabel {
@@ -41,10 +47,17 @@ export interface CampusCanvasProps {
   zoneDims: Record<string, number>;
   solarFlowKw: number;
   gridFlowKw: number;
+  evHubs: EvHubStateDto[];
+  evVehicles: EvVehicleStateDto[];
+  selectedVehicleId: string | null;
+  onSelectVehicle: (vehicleId: string) => void;
+  isTelemetryStale: boolean;
   floatingLabels: FloatingAssetLabel[];
   selectedId: CampusSelectionId | null;
   onSelect: (id: CampusSelectionId | null) => void;
   cameraGoal: CameraGoal | null;
+  followEvActive?: boolean;
+  onCameraUserInterrupt?: () => void;
   reducedMotion: boolean;
   onWebGLFailure: () => void;
 }
@@ -63,51 +76,6 @@ class CanvasErrorBoundary extends React.Component<
   render() {
     return this.state.hasError ? null : this.props.children;
   }
-}
-
-function SkyDome({ palette }: { palette: AtmospherePalette }) {
-  const uniforms = useMemo(
-    () => ({
-      topColor: { value: new THREE.Color(palette.skyTop) },
-      horizonColor: { value: new THREE.Color(palette.skyHorizon) },
-    }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [],
-  );
-
-  useEffect(() => {
-    uniforms.topColor.value.set(palette.skyTop);
-    uniforms.horizonColor.value.set(palette.skyHorizon);
-  }, [palette.skyTop, palette.skyHorizon, uniforms]);
-
-  return (
-    <mesh name="sky-dome" scale={[-1, 1, 1]}>
-      <sphereGeometry args={[280, 24, 16]} />
-      <shaderMaterial
-        side={THREE.FrontSide}
-        depthWrite={false}
-        uniforms={uniforms}
-        vertexShader={`
-          varying vec3 vWorldPos;
-          void main() {
-            vec4 worldPos = modelMatrix * vec4(position, 1.0);
-            vWorldPos = worldPos.xyz;
-            gl_Position = projectionMatrix * viewMatrix * worldPos;
-          }
-        `}
-        fragmentShader={`
-          uniform vec3 topColor;
-          uniform vec3 horizonColor;
-          varying vec3 vWorldPos;
-          void main() {
-            float h = clamp(normalize(vWorldPos).y * 1.65, 0.0, 1.0);
-            vec3 col = mix(horizonColor, topColor, pow(h, 0.72));
-            gl_FragColor = vec4(col, 1.0);
-          }
-        `}
-      />
-    </mesh>
-  );
 }
 
 function StaticStars({ visible }: { visible: boolean }) {
@@ -183,12 +151,189 @@ function SceneInvalidator({ deps }: { deps: unknown[] }) {
   return null;
 }
 
+function RendererTelemetryProbe({ renderMode }: { renderMode: string }) {
+  const { gl, scene } = useThree();
+  const lastSampleAtRef = useRef(0);
+  const lastPushAtRef = useRef(0);
+  const rendererLabelRef = useRef<string>('');
+  const sceneRenderStatsRef = useRef<{ calls: number; triangles: number }>({ calls: 0, triangles: 0 });
+
+  useEffect(() => {
+    try {
+      const ctx = gl.getContext();
+      const dbg = ctx.getExtension('WEBGL_debug_renderer_info');
+      rendererLabelRef.current = dbg
+        ? String(ctx.getParameter(dbg.UNMASKED_RENDERER_WEBGL) ?? 'WebGL2 Renderer')
+        : String(ctx.getParameter(ctx.RENDERER) ?? 'WebGL2 Renderer');
+    } catch {
+      rendererLabelRef.current = 'WebGL2 Renderer';
+    }
+
+    const prevOnAfterRender = scene.onAfterRender;
+    scene.onAfterRender = (...args) => {
+      if (typeof prevOnAfterRender === 'function') {
+        prevOnAfterRender.apply(scene, args);
+      }
+      const [renderer] = args;
+      sceneRenderStatsRef.current = {
+        calls: renderer.info.render.calls,
+        triangles: renderer.info.render.triangles,
+      };
+    };
+    return () => {
+      scene.onAfterRender = prevOnAfterRender;
+    };
+  }, [gl, scene]);
+
+  useFrame(() => {
+    const now = performance.now();
+    const elapsedSinceLastFrame = lastSampleAtRef.current > 0 ? now - lastSampleAtRef.current : 16.7;
+    lastSampleAtRef.current = now;
+    const isIdleDemandGap = elapsedSinceLastFrame > 120;
+    const stats = sceneRenderStatsRef.current;
+
+    if (!isIdleDemandGap) {
+      recordRendererFrameSample({
+        renderMode,
+        gpuRenderer: rendererLabelRef.current,
+        frameDeltaMs: elapsedSinceLastFrame,
+        isIdleDemandGap: false,
+        drawCalls: stats.calls || gl.info.render.calls,
+        triangles: stats.triangles || gl.info.render.triangles,
+        geometries: gl.info.memory.geometries,
+        textures: gl.info.memory.textures,
+        programs: gl.info.programs?.length ?? 0,
+      });
+    } else if (now - lastPushAtRef.current >= 400 || lastPushAtRef.current === 0) {
+      lastPushAtRef.current = now;
+      recordRendererFrameSample({
+        renderMode,
+        gpuRenderer: rendererLabelRef.current,
+        frameDeltaMs: elapsedSinceLastFrame,
+        isIdleDemandGap: true,
+        drawCalls: stats.calls || gl.info.render.calls,
+        triangles: stats.triangles || gl.info.render.triangles,
+        geometries: gl.info.memory.geometries,
+        textures: gl.info.memory.textures,
+        programs: gl.info.programs?.length ?? 0,
+      });
+    }
+  });
+
+  return null;
+}
+
 const BADGE_CLASSES: Record<FloatingAssetLabel['tone'], string> = {
   green: 'bg-[#1f7d3a] text-white',
   violet: 'bg-[#7c4dff] text-white',
   amber: 'bg-[#c97a19] text-white',
   neutral: 'bg-[#e8e7df] text-[#1d271e] border border-[#c6c8bc]',
 };
+
+function CampusArchitectureLayer({
+  season,
+  timeOfDayMinutes,
+  nightFactor,
+  snowCap,
+  anisotropy,
+  d,
+  selectedId,
+  onSelect,
+}: {
+  season: Season;
+  timeOfDayMinutes: number;
+  nightFactor: number;
+  snowCap: boolean;
+  anisotropy: number;
+  d: (id: string) => number;
+  selectedId: CampusSelectionId | null;
+  onSelect: (id: CampusSelectionId | null) => void;
+}) {
+  const pbrSuite = useArchitecturalPbrSuite(anisotropy);
+  return (
+    <>
+      <GautamEntrance
+        streetDimPct={d('lzn-campus-streets')}
+        season={season}
+        snowCap={snowCap}
+        pbrSuite={pbrSuite}
+        selected={selectedId === 'entrance'}
+        onSelect={() => onSelect('entrance')}
+      />
+
+      <RamanEngineeringHall
+        interiorDimPct={d('lzn-eng-interior')}
+        exteriorDimPct={d('lzn-eng-exterior')}
+        nightFactor={nightFactor}
+        snowCap={snowCap}
+        pbrSuite={pbrSuite}
+        position={[-44, 0, 1]}
+        rotation={[0, 0.22, 0]}
+        scale={[0.72, 0.86, 0.82]}
+        selectedAssetId={selectedId}
+        onSelectBuilding={() => onSelect('bld-engineering')}
+        onSelectSolar={() => onSelect('solar-eng-roof')}
+      />
+      <FoundersAdminHall
+        lights={{ interiorDimPct: d('lzn-adm-interior'), exteriorDimPct: d('lzn-adm-exterior') }}
+        nightFactor={nightFactor}
+        snowCap={snowCap}
+        pbrSuite={pbrSuite}
+        selected={selectedId === 'bld-admin'}
+        timeOfDayMinutes={timeOfDayMinutes}
+        onSelect={() => onSelect('bld-admin')}
+      />
+      <CurieScienceComplex
+        lights={{ interiorDimPct: d('lzn-sci-interior'), exteriorDimPct: d('lzn-sci-exterior') }}
+        nightFactor={nightFactor}
+        snowCap={snowCap}
+        pbrSuite={pbrSuite}
+        selected={selectedId === 'bld-science'}
+        onSelect={() => onSelect('bld-science')}
+      />
+      <MaterialsResearchLab
+        lights={{ interiorDimPct: d('lzn-res-lab-interior'), exteriorDimPct: d('lzn-res-lab-exterior') }}
+        nightFactor={nightFactor}
+        snowCap={snowCap}
+        pbrSuite={pbrSuite}
+        selected={selectedId === 'bld-research-lab'}
+        onSelect={() => onSelect('bld-research-lab')}
+      />
+      <CentralLibrary
+        lights={{ interiorDimPct: d('lzn-lib-interior'), exteriorDimPct: d('lzn-lib-exterior') }}
+        nightFactor={nightFactor}
+        snowCap={snowCap}
+        pbrSuite={pbrSuite}
+        selected={selectedId === 'bld-library'}
+        onSelect={() => onSelect('bld-library')}
+      />
+      <NorthResidenceHall
+        lights={{ interiorDimPct: d('lzn-nres-interior'), exteriorDimPct: d('lzn-nres-exterior') }}
+        nightFactor={nightFactor}
+        snowCap={snowCap}
+        pbrSuite={pbrSuite}
+        selected={selectedId === 'bld-north-residence'}
+        onSelect={() => onSelect('bld-north-residence')}
+      />
+      <SouthResidenceHall
+        lights={{ interiorDimPct: d('lzn-sres-interior'), exteriorDimPct: d('lzn-sres-exterior') }}
+        nightFactor={nightFactor}
+        snowCap={snowCap}
+        pbrSuite={pbrSuite}
+        selected={selectedId === 'bld-south-residence'}
+        onSelect={() => onSelect('bld-south-residence')}
+      />
+      <SportsRecCenter
+        lights={{ interiorDimPct: d('lzn-sports-interior'), exteriorDimPct: d('lzn-sports-exterior') }}
+        nightFactor={nightFactor}
+        snowCap={snowCap}
+        pbrSuite={pbrSuite}
+        selected={selectedId === 'bld-sports-center'}
+        onSelect={() => onSelect('bld-sports-center')}
+      />
+    </>
+  );
+}
 
 export default function CampusCanvas({
   season,
@@ -200,16 +345,26 @@ export default function CampusCanvas({
   zoneDims,
   solarFlowKw,
   gridFlowKw,
+  evHubs,
+  evVehicles,
+  selectedVehicleId,
+  onSelectVehicle,
+  isTelemetryStale,
   floatingLabels,
   selectedId,
   onSelect,
   cameraGoal,
+  followEvActive = false,
+  onCameraUserInterrupt,
   reducedMotion,
   onWebGLFailure,
 }: CampusCanvasProps) {
-  const [shadowMapSize] = useState(() =>
-    typeof window !== 'undefined' && window.innerWidth < 768 ? 1024 : 2048,
+  const [renderConfig] = useState(() => resolveAdaptiveRenderConfig());
+  const followedVehicle = useMemo(
+    () => (selectedVehicleId ? evVehicles.find((v) => v.vehicleId === selectedVehicleId) ?? null : null),
+    [selectedVehicleId, evVehicles],
   );
+  const shadowMapSize = renderConfig.shadowMapSize;
   const labelRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
   const dimSig = Object.entries(zoneDims)
@@ -224,7 +379,7 @@ export default function CampusCanvas({
       <CanvasErrorBoundary onError={onWebGLFailure}>
         <Canvas
           frameloop="demand"
-          dpr={[1, 2]}
+          dpr={renderConfig.dpr}
           shadows
           style={{ width: '100%', height: '100%', display: 'block' }}
           camera={{ fov: 40, near: 0.5, far: 580, position: [0, 90, 120] }}
@@ -232,7 +387,7 @@ export default function CampusCanvas({
           onPointerMissed={() => onSelect('overview')}
           onCreated={({ gl }) => {
             gl.toneMapping = THREE.ACESFilmicToneMapping;
-            gl.toneMappingExposure = 1.08;
+            gl.toneMappingExposure = 1.0;
             gl.domElement.addEventListener(
               'webglcontextlost',
               (e) => {
@@ -249,14 +404,18 @@ export default function CampusCanvas({
           <color attach="background" args={[palette.skyHorizon]} />
           <fog attach="fog" args={[palette.fogColor, palette.fogNear, palette.fogFar]} />
 
-          <SkyDome palette={palette} />
+          <EnvironmentRig
+            palette={palette}
+            sunPosition={palette.sunPosition}
+            weather={weather}
+          />
           <StaticStars visible={palette.nightFactor > 0.35 && weather === 'CLEAR'} />
           <WeatherEffects weather={weather} nightFactor={palette.nightFactor} reducedMotion={reducedMotion} />
 
-          {weather === 'CLEAR' && (
+          {weather === 'CLEAR' && palette.nightFactor > 0.55 && (
             <mesh position={[palette.sunPosition[0] * 1.6, palette.sunPosition[1] * 1.6, palette.sunPosition[2] * 1.6]}>
-              <sphereGeometry args={[palette.isNight ? 4.2 : 5.4, 16, 16]} />
-              <meshBasicMaterial color={palette.isNight ? '#dce6f7' : '#fff6de'} />
+              <sphereGeometry args={[4.2, 16, 16]} />
+              <meshBasicMaterial color="#dce6f7" />
             </mesh>
           )}
 
@@ -287,6 +446,8 @@ export default function CampusCanvas({
             courtyardDimPct={d('lzn-campus-courtyard')}
             seasonPalette={seasonPalette}
             isRain={weather === 'RAIN'}
+            anisotropy={renderConfig.anisotropy}
+            detailTier={renderConfig.detailTier}
             reducedMotion={reducedMotion}
             onSelectZone={(id) => onSelect(id)}
           />
@@ -298,85 +459,47 @@ export default function CampusCanvas({
             reducedMotion={reducedMotion}
           />
 
-          <GautamEntrance
-            streetDimPct={d('lzn-campus-streets')}
+          <CampusArchitectureLayer
             season={season}
-            snowCap={seasonPalette.snowCap}
-            selected={selectedId === 'entrance'}
-            onSelect={() => onSelect('entrance')}
-          />
-
-          <RamanEngineeringHall
-            interiorDimPct={d('lzn-eng-interior')}
-            exteriorDimPct={d('lzn-eng-exterior')}
-            nightFactor={palette.nightFactor}
-            snowCap={seasonPalette.snowCap}
-            position={[-44, 0, 1]}
-            rotation={[0, 0.22, 0]}
-            scale={[0.72, 0.86, 0.82]}
-            selectedAssetId={selectedId}
-            onSelectBuilding={() => onSelect('bld-engineering')}
-            onSelectSolar={() => onSelect('solar-eng-roof')}
-          />
-          <FoundersAdminHall
-            lights={{ interiorDimPct: d('lzn-adm-interior'), exteriorDimPct: d('lzn-adm-exterior') }}
-            nightFactor={palette.nightFactor}
-            snowCap={seasonPalette.snowCap}
-            selected={selectedId === 'bld-admin'}
             timeOfDayMinutes={timeOfDayMinutes}
-            onSelect={() => onSelect('bld-admin')}
-          />
-          <CurieScienceComplex
-            lights={{ interiorDimPct: d('lzn-sci-interior'), exteriorDimPct: d('lzn-sci-exterior') }}
             nightFactor={palette.nightFactor}
             snowCap={seasonPalette.snowCap}
-            selected={selectedId === 'bld-science'}
-            onSelect={() => onSelect('bld-science')}
-          />
-          <MaterialsResearchLab
-            lights={{ interiorDimPct: d('lzn-res-lab-interior'), exteriorDimPct: d('lzn-res-lab-exterior') }}
-            nightFactor={palette.nightFactor}
-            snowCap={seasonPalette.snowCap}
-            selected={selectedId === 'bld-research-lab'}
-            onSelect={() => onSelect('bld-research-lab')}
-          />
-          <CentralLibrary
-            lights={{ interiorDimPct: d('lzn-lib-interior'), exteriorDimPct: d('lzn-lib-exterior') }}
-            nightFactor={palette.nightFactor}
-            snowCap={seasonPalette.snowCap}
-            selected={selectedId === 'bld-library'}
-            onSelect={() => onSelect('bld-library')}
-          />
-          <NorthResidenceHall
-            lights={{ interiorDimPct: d('lzn-nres-interior'), exteriorDimPct: d('lzn-nres-exterior') }}
-            nightFactor={palette.nightFactor}
-            snowCap={seasonPalette.snowCap}
-            selected={selectedId === 'bld-north-residence'}
-            onSelect={() => onSelect('bld-north-residence')}
-          />
-          <SouthResidenceHall
-            lights={{ interiorDimPct: d('lzn-sres-interior'), exteriorDimPct: d('lzn-sres-exterior') }}
-            nightFactor={palette.nightFactor}
-            snowCap={seasonPalette.snowCap}
-            selected={selectedId === 'bld-south-residence'}
-            onSelect={() => onSelect('bld-south-residence')}
-          />
-          <SportsRecCenter
-            lights={{ interiorDimPct: d('lzn-sports-interior'), exteriorDimPct: d('lzn-sports-exterior') }}
-            nightFactor={palette.nightFactor}
-            snowCap={seasonPalette.snowCap}
-            selected={selectedId === 'bld-sports-center'}
-            onSelect={() => onSelect('bld-sports-center')}
+            anisotropy={renderConfig.anisotropy}
+            d={d}
+            selectedId={selectedId}
+            onSelect={onSelect}
           />
 
           <EnergyInfrastructure
             parkingDimPct={d('lzn-campus-parking')}
             snowCap={seasonPalette.snowCap}
+            isRain={weather === 'RAIN'}
+            anisotropy={renderConfig.anisotropy}
+            evHubs={evHubs}
             selectedId={selectedId}
             onSelect={(id) => onSelect(id)}
           />
 
-          <CameraRig goal={cameraGoal} reducedMotion={reducedMotion} />
+          <EvVehiclesLayer
+            vehicles={evVehicles}
+            selectedVehicleId={selectedVehicleId}
+            onSelectVehicle={onSelectVehicle}
+            reducedMotion={reducedMotion}
+            isStale={isTelemetryStale}
+          />
+
+          <CameraRig
+            goal={cameraGoal}
+            followedVehicle={followedVehicle}
+            followEvActive={followEvActive}
+            onUserInterrupt={onCameraUserInterrupt}
+            reducedMotion={reducedMotion}
+          />
+          <PostProcessingRig
+            nightFactor={palette.nightFactor}
+            msaaSamples={renderConfig.msaaSamples}
+          />
+          <RendererTelemetryProbe renderMode={renderConfig.modeLabel} />
           <LabelProjector labels={floatingLabels} refsMap={labelRefs} />
           <SceneInvalidator
             deps={[
@@ -389,8 +512,10 @@ export default function CampusCanvas({
               weather,
               dimSig,
               selectedId,
+              selectedVehicleId,
               solarFlowKw,
               gridFlowKw,
+              evVehicles.length,
             ]}
           />
         </Canvas>

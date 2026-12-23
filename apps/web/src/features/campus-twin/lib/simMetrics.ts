@@ -7,23 +7,40 @@ export function parseBatterySocPct(sim: CampusSimulationResponse | undefined): n
   return match ? Number(match[1]) : null;
 }
 
+/**
+ * Returns authoritative EV charging hub occupancy strictly from backend `evSimulation`.
+ * Zero synthetic heuristics (legacy kw/19.2 estimate removed in Phase 3A).
+ */
 export function parseEvHubStats(
   sim: CampusSimulationResponse | undefined,
   assetId?: 'ev-west-hub' | 'ev-south-hub',
-): { active: number; total: number } {
+): { active: number; charging: number; waiting: number; total: number; livePowerKw: number } {
+  const evSim = sim?.evSimulation;
+  if (evSim && evSim.hubs.length > 0) {
+    const hubs = assetId ? evSim.hubs.filter((h) => h.hubId === assetId) : evSim.hubs;
+    return hubs.reduce(
+      (acc, h) => ({
+        active: acc.active + h.occupiedPorts,
+        charging: acc.charging + h.chargingPorts,
+        waiting: acc.waiting + h.waitingCount,
+        total: acc.total + h.totalPorts,
+        livePowerKw: acc.livePowerKw + h.livePowerKw,
+      }),
+      { active: 0, charging: 0, waiting: 0, total: 0, livePowerKw: 0 },
+    );
+  }
+  // Fallback when inspecting an older mock without evSimulation payload
   const hubs = (sim?.energyAssets ?? []).filter((e) =>
     assetId ? e.assetId === assetId : e.category === 'EV_CHARGING',
   );
   let total = 0;
-  let kw = 0;
+  let livePowerKw = 0;
   for (const h of hubs) {
     const m = h.ratedCapacityLabel.match(/(\d+)\s*ports?/i);
     total += m ? Number(m[1]) : 0;
-    kw += Math.max(0, h.currentPowerKw);
+    livePowerKw += Math.max(0, h.currentPowerKw);
   }
-  if (total === 0) return { active: 0, total: 0 };
-  const active = Math.min(total, Math.round(kw / 19.2));
-  return { active, total };
+  return { active: 0, charging: 0, waiting: 0, total, livePowerKw };
 }
 
 export function getOccupancyStatus(sim: CampusSimulationResponse | undefined): string {
@@ -45,6 +62,12 @@ export function getShortBuildingName(assetId: string, fallback: string): string 
     'bld-sports-center': 'Sports Center',
   };
   return map[assetId] ?? fallback;
+}
+
+export function getHubDisplayName(hubId: string): string {
+  if (hubId === 'ev-west-hub') return 'EV Hub A';
+  if (hubId === 'ev-south-hub') return 'EV Hub B';
+  return hubId;
 }
 
 export function formatKw(kw: number): string {

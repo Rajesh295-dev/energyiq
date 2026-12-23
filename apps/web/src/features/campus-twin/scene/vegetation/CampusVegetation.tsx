@@ -19,12 +19,19 @@ import {
   buildConiferTrunkGeometry,
   buildFlowerClusterGeometry,
   buildFloweringSkeletonGeometry,
+  buildGrassTuftGeometry,
   buildLeafClusterGeometry,
   buildLeafPatchGeometry,
   buildLeafQuadGeometry,
   buildMapleElmSkeletonGeometry,
   buildOakSkeletonGeometry,
+  buildShrubClusterGeometry,
 } from './branchGeometry';
+import {
+  createBarkPbrMaps,
+  createContactShadowTexture,
+  createFoliageSprigTextures,
+} from '../materials';
 
 interface CampusVegetationProps {
   season: Season;
@@ -32,6 +39,7 @@ interface CampusVegetationProps {
   seasonPalette: SeasonVisualPalette;
   roadSampler: RoadSampler;
   reducedMotion: boolean;
+  castFoliageShadow?: boolean;
 }
 
 interface ClusterAnchor {
@@ -168,6 +176,7 @@ export function CampusVegetation({
   seasonPalette,
   roadSampler,
   reducedMotion,
+  castFoliageShadow = true,
 }: CampusVegetationProps) {
   const { invalidate } = useThree();
 
@@ -204,8 +213,24 @@ export function CampusVegetation({
     return { heroOak, heroMaple, heroElm, heroFlowering, woodDeciduous, conifers };
   }, [trees]);
 
+  // Shared procedural PBR bark & botanical leaf-sprig textures + ground contact discs
+  const barkPbr = useMemo(() => createBarkPbrMaps(4), []);
+  const foliageSprig = useMemo(() => createFoliageSprigTextures(), []);
+  const rootShadowTex = useMemo(() => createContactShadowTexture(), []);
+  const windUniformRef = useRef({ value: 0 });
+
+  useEffect(() => {
+    return () => {
+      barkPbr.dispose();
+      foliageSprig.dispose();
+      rootShadowTex.dispose();
+    };
+  }, [barkPbr, foliageSprig, rootShadowTex]);
+
   // Shared reusable procedural geometries (disposed cleanly on unmount)
   const geos = useMemo(() => {
+    const rootDisc = new THREE.PlaneGeometry(1, 1);
+    rootDisc.rotateX(-Math.PI / 2);
     return {
       heroOak: buildOakSkeletonGeometry(true),
       heroMaple: buildMapleElmSkeletonGeometry('maple', true),
@@ -216,11 +241,45 @@ export function CampusVegetation({
       coniferTier: buildConiferTierGeometry(),
       coniferSnowCap: buildConiferSnowCapGeometry(),
       leafCluster: buildLeafClusterGeometry(),
-      shrub: buildLeafClusterGeometry(),
+      shrub: buildShrubClusterGeometry(),
       flower: buildFlowerClusterGeometry(),
       leafPatch: buildLeafPatchGeometry(),
       leafQuad: buildLeafQuadGeometry(),
+      grassTuft: buildGrassTuftGeometry(),
+      rootDisc,
     };
+  }, []);
+
+  const grassTuftPoints = useMemo(() => {
+    const pts: Array<{ x: number; z: number; rotY: number; scale: number }> = [];
+    // Selective border ornamental tufts strictly around the 8 quad garden beds & entrance piers
+    for (let i = 0; i < 8; i += 1) {
+      const bedAng = (i / 8) * Math.PI * 2 + Math.PI / 8;
+      const bx = Math.cos(bedAng) * 14.2;
+      const bz = 2.9 + Math.sin(bedAng) * 14.2;
+      for (let k = 0; k < 10; k += 1) {
+        const a = (k / 10) * Math.PI * 2 + i * 0.4;
+        const r = 1.48 + (k % 3) * 0.12;
+        pts.push({
+          x: bx + Math.cos(a) * r,
+          z: bz + Math.sin(a) * r,
+          rotY: a,
+          scale: 0.72 + (k % 4) * 0.08,
+        });
+      }
+    }
+    for (const px of [-9.8, 9.8]) {
+      for (let j = 0; j < 8; j += 1) {
+        const a = (j / 8) * Math.PI * 2;
+        pts.push({
+          x: px + Math.cos(a) * 1.45,
+          z: 53.5 + Math.sin(a) * 1.05,
+          rotY: a,
+          scale: 0.68 + (j % 3) * 0.1,
+        });
+      }
+    }
+    return pts;
   }, []);
 
   useEffect(() => {
@@ -256,8 +315,10 @@ export function CampusVegetation({
   const fallPatchRef = useRef<THREE.InstancedMesh>(null);
   const fallLeafRef = useRef<THREE.InstancedMesh>(null);
   const fallingLeafRef = useRef<THREE.InstancedMesh>(null);
+  const rootShadowRef = useRef<THREE.InstancedMesh>(null);
+  const grassTuftRef = useRef<THREE.InstancedMesh>(null);
 
-  // 1. Place permanent wood skeletons (updated only when bark palette shifts slightly)
+  // 1. Place permanent wood skeletons + tree ground contact shadows
   useLayoutEffect(() => {
     const dummy = new THREE.Object3D();
     const mat = new THREE.Matrix4();
@@ -282,7 +343,21 @@ export function CampusVegetation({
     applySkeleton(flowerTreeRef.current, buckets.heroFlowering);
     applySkeleton(woodDecRef.current, buckets.woodDeciduous);
     applySkeleton(coniferTrunkRef.current, buckets.conifers);
-  }, [buckets, seasonPalette.barkColor]);
+
+    const shadowMesh = rootShadowRef.current;
+    if (shadowMesh) {
+      shadowMesh.count = trees.length;
+      trees.forEach((tr, i) => {
+        const radius = (tr.category === 'evergreen' ? 4.2 : 5.2) * tr.widthScale;
+        dummy.position.set(tr.x, 0.016, tr.z);
+        dummy.rotation.set(0, tr.rotY, 0);
+        dummy.scale.set(radius, 1, radius);
+        dummy.updateMatrix();
+        shadowMesh.setMatrixAt(i, dummy.matrix);
+      });
+      shadowMesh.instanceMatrix.needsUpdate = true;
+    }
+  }, [buckets, trees, seasonPalette.barkColor]);
 
   // 2. Place evergreen conifer whorls & snow dusting (evergreens stay green all 4 seasons)
   useLayoutEffect(() => {
@@ -458,7 +533,28 @@ export function CampusVegetation({
         flMesh.count = 0;
       }
     }
-  }, [season, seasonPalette, shrubPoints, flowerPoints]);
+    const gtMesh = grassTuftRef.current;
+    if (gtMesh) {
+      if (seasonPalette.snowCap) {
+        gtMesh.count = 0;
+      } else {
+        const dummy = new THREE.Object3D();
+        const color = new THREE.Color();
+        gtMesh.count = grassTuftPoints.length;
+        grassTuftPoints.forEach((pt, i) => {
+          dummy.position.set(pt.x, 0.02, pt.z);
+          dummy.rotation.set(0, pt.rotY, 0);
+          dummy.scale.set(pt.scale, pt.scale, pt.scale);
+          dummy.updateMatrix();
+          gtMesh.setMatrixAt(i, dummy.matrix);
+          color.set(seasonPalette.lawnPatchA).offsetHSL((i % 5) * 0.008 - 0.015, 0, (i % 3) * 0.03 - 0.03);
+          gtMesh.setColorAt(i, color);
+        });
+        gtMesh.instanceMatrix.needsUpdate = true;
+        if (gtMesh.instanceColor) gtMesh.instanceColor.needsUpdate = true;
+      }
+    }
+  }, [season, seasonPalette, shrubPoints, flowerPoints, grassTuftPoints]);
 
   // 5. Fall ground leaf-drift patches & scattered individual fallen leaves
   useLayoutEffect(() => {
@@ -534,7 +630,10 @@ export function CampusVegetation({
     }
   }, [season, seasonPalette.fallenLeafColors, fallingLeavesInit]);
 
-  useFrame((_, delta) => {
+  useFrame((state, delta) => {
+    if (!reducedMotion) {
+      windUniformRef.current.value = state.clock.elapsedTime;
+    }
     if (season !== 'FALL' || reducedMotion || !fallingLeafRef.current) return;
     accumRef.current += delta;
     if (accumRef.current < 0.045) return;
@@ -564,43 +663,81 @@ export function CampusVegetation({
     invalidate();
   });
 
+  const leafMat = useMemo(() => {
+    const m = new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      map: foliageSprig.map,
+      normalMap: foliageSprig.normalMap,
+      alphaTest: 0.42,
+      side: THREE.DoubleSide,
+      roughness: 0.84,
+      metalness: 0.02,
+    });
+    m.onBeforeCompile = (shader) => {
+      shader.uniforms.uWindTime = windUniformRef.current;
+      shader.vertexShader =
+        'uniform float uWindTime;\n' +
+        shader.vertexShader.replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+           #ifdef USE_INSTANCING
+             float swayPhase = instanceMatrix[3][0] * 0.27 + instanceMatrix[3][2] * 0.21;
+             float tipWeight = max(0.0, (position.y + 0.65) * 0.35);
+             transformed.x += sin(uWindTime * 1.45 + swayPhase) * 0.065 * tipWeight;
+             transformed.z += cos(uWindTime * 1.15 + swayPhase * 1.3) * 0.045 * tipWeight;
+           #endif`,
+        );
+    };
+    return m;
+  }, [foliageSprig]);
+
+  useEffect(() => () => leafMat.dispose(), [leafMat]);
+
   return (
     <group name="campus-vegetation">
+      {/* Ground Root Contact Shadows Beneath Campus Trees */}
+      <instancedMesh ref={rootShadowRef} args={[geos.rootDisc, undefined, trees.length]}>
+        <meshBasicMaterial map={rootShadowTex} transparent opacity={0.44} depthWrite={false} />
+      </instancedMesh>
+
       {/* Permanent Multi-Level Tree Skeletons (Visible in ALL 4 Seasons; Bare in Winter!) */}
       <instancedMesh ref={oakRef} args={[geos.heroOak, undefined, buckets.heroOak.length]} castShadow receiveShadow>
-        <meshStandardMaterial color="#ffffff" roughness={0.92} />
+        <meshStandardMaterial color="#ffffff" normalMap={barkPbr.normalMap} roughnessMap={barkPbr.roughnessMap} roughness={0.92} />
       </instancedMesh>
       <instancedMesh ref={mapleRef} args={[geos.heroMaple, undefined, buckets.heroMaple.length]} castShadow receiveShadow>
-        <meshStandardMaterial color="#ffffff" roughness={0.92} />
+        <meshStandardMaterial color="#ffffff" normalMap={barkPbr.normalMap} roughnessMap={barkPbr.roughnessMap} roughness={0.92} />
       </instancedMesh>
       <instancedMesh ref={elmRef} args={[geos.heroElm, undefined, buckets.heroElm.length]} castShadow receiveShadow>
-        <meshStandardMaterial color="#ffffff" roughness={0.92} />
+        <meshStandardMaterial color="#ffffff" normalMap={barkPbr.normalMap} roughnessMap={barkPbr.roughnessMap} roughness={0.92} />
       </instancedMesh>
       <instancedMesh ref={flowerTreeRef} args={[geos.heroFlowering, undefined, buckets.heroFlowering.length]} castShadow receiveShadow>
-        <meshStandardMaterial color="#ffffff" roughness={0.9} />
+        <meshStandardMaterial color="#ffffff" normalMap={barkPbr.normalMap} roughnessMap={barkPbr.roughnessMap} roughness={0.9} />
       </instancedMesh>
       <instancedMesh ref={woodDecRef} args={[geos.woodDeciduous, undefined, buckets.woodDeciduous.length]} castShadow receiveShadow>
-        <meshStandardMaterial color="#ffffff" roughness={0.93} />
+        <meshStandardMaterial color="#ffffff" normalMap={barkPbr.normalMap} roughnessMap={barkPbr.roughnessMap} roughness={0.93} />
       </instancedMesh>
       <instancedMesh ref={coniferTrunkRef} args={[geos.coniferTrunk, undefined, buckets.conifers.length]} castShadow receiveShadow>
-        <meshStandardMaterial color="#ffffff" roughness={0.94} />
+        <meshStandardMaterial color="#ffffff" normalMap={barkPbr.normalMap} roughnessMap={barkPbr.roughnessMap} roughness={0.94} />
       </instancedMesh>
 
       {/* Tiered Feathery Evergreen Conifer Whorls (+ optional Snow Dusting strictly when SNOW) */}
-      <instancedMesh ref={coniferWhorlRef} args={[geos.coniferTier, undefined, maxConiferWhorls]} castShadow receiveShadow>
-        <meshStandardMaterial color="#ffffff" roughness={0.88} />
+      <instancedMesh ref={coniferWhorlRef} args={[geos.coniferTier, undefined, maxConiferWhorls]} castShadow={castFoliageShadow} receiveShadow>
+        <meshStandardMaterial color="#ffffff" normalMap={foliageSprig.normalMap} roughness={0.86} />
       </instancedMesh>
       <instancedMesh ref={coniferSnowRef} args={[geos.coniferSnowCap, undefined, maxConiferWhorls]}>
         <meshStandardMaterial color="#edf3f9" roughness={0.92} side={THREE.DoubleSide} />
       </instancedMesh>
 
-      {/* Seasonal Deciduous & Flowering Tufted Foliage (count === 0 in Winter!) */}
-      <instancedMesh ref={leafClusterRef} args={[geos.leafCluster, undefined, maxFoliageClusters]} castShadow receiveShadow>
-        <meshStandardMaterial color="#ffffff" roughness={0.85} />
+      {/* Seasonal Botanical Deciduous & Flowering Foliage Crowns (count === 0 in Winter!) */}
+      <instancedMesh ref={leafClusterRef} args={[geos.leafCluster, leafMat, maxFoliageClusters]} castShadow={castFoliageShadow} receiveShadow />
+
+      {/* Selective Close-Up Lawn Border Grass Tufts */}
+      <instancedMesh ref={grassTuftRef} args={[geos.grassTuft, undefined, grassTuftPoints.length]}>
+        <meshStandardMaterial color="#ffffff" roughness={0.88} />
       </instancedMesh>
 
       {/* Permanent Foundation & Walkway Shrubs */}
-      <instancedMesh ref={shrubRef} args={[geos.shrub, undefined, shrubPoints.length]} castShadow receiveShadow>
+      <instancedMesh ref={shrubRef} args={[geos.shrub, undefined, shrubPoints.length]} castShadow={castFoliageShadow} receiveShadow>
         <meshStandardMaterial color="#ffffff" roughness={0.88} />
       </instancedMesh>
 

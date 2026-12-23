@@ -218,7 +218,7 @@ fs_root = ET.parse(fs_xml_path).getroot()
 assert int(fs_root.attrib["tests"]) == 1, f"expected 1 IT test, got {fs_root.attrib}"
 assert int(fs_root.attrib["failures"]) == 0 and int(fs_root.attrib["errors"]) == 0 and int(fs_root.attrib["skipped"]) == 0, f"IT failures: {fs_root.attrib}"
 
-# 3. Surefire XML reports confirming all 24 ordinary tests passed (9 Phase 1 + 9 Phase 2A + 3 Phase 2B+2C + 3 Env Sync)
+# 3. Surefire XML reports confirming all >= 33 ordinary tests passed (Phase 1 + Phase 2 + Phase 3A EV & matrix tests)
 sf_tests = sf_failures = sf_errors = sf_skipped = 0
 for xml_file in pathlib.Path(sf_dir).glob("TEST-*.xml"):
     r = ET.parse(xml_file).getroot()
@@ -226,7 +226,7 @@ for xml_file in pathlib.Path(sf_dir).glob("TEST-*.xml"):
     sf_failures += int(r.attrib["failures"])
     sf_errors += int(r.attrib["errors"])
     sf_skipped += int(r.attrib["skipped"])
-assert sf_tests == 24 and sf_failures == 0 and sf_errors == 0 and sf_skipped == 0, (
+assert sf_tests >= 33 and sf_failures == 0 and sf_errors == 0 and sf_skipped == 0, (
     f"unexpected surefire totals: tests={sf_tests} failures={sf_failures} errors={sf_errors} skipped={sf_skipped}"
 )
 

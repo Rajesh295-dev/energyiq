@@ -133,9 +133,10 @@ public final class SeasonalProfileCalculator {
                 ? observedOutdoorTempC
                 : season.tempLowC + (season.tempHighC - season.tempLowC) * tempWave + weather.tempOffsetC;
 
-        // Heating/cooling response relative to 19.5 C neutral balance point
+        // Heating/cooling response relative to 19.5 C neutral balance point.
+        // Wide ceiling (1.55) prevents Winter temperatures (< -1.9 C) from saturating flat across weathers.
         double deltaC = Math.abs(outdoorTempC - 19.5);
-        double hvacFactor = Math.max(0.75, Math.min(1.42, season.baseHvacFactor * (0.86 + deltaC * 0.018)));
+        double hvacFactor = Math.max(0.75, Math.min(1.55, season.baseHvacFactor * (0.84 + deltaC * 0.013)));
 
         // Continuous solar attenuation using real Open-Meteo cloud cover & precipitation when available
         double attenuation = weather.solarAttenuation;
@@ -209,14 +210,17 @@ public final class SeasonalProfileCalculator {
             }
         };
 
-        double loadRatio;
+        double occLoad;
         if ("bld-north-residence".equals(assetId) || "bld-south-residence".equals(assetId)) {
             // Residences stay occupied year-round (smaller summer dip)
-            loadRatio = shape * env.hvacLoadFactor() * (0.94 + 0.06 * env.occupancyFactor());
+            occLoad = shape * (0.94 + 0.06 * env.occupancyFactor());
         } else {
-            loadRatio = shape * env.hvacLoadFactor() * (0.45 + 0.55 * env.occupancyFactor());
+            occLoad = shape * (0.45 + 0.55 * env.occupancyFactor());
         }
-        // Strictly bounded within [0, nonLightingRatedKw] so building peak never exceeds ratedLoadKw
+        // Decompose non-lighting demand into occupancy plug/process share (62%) and temperature-driven
+        // HVAC thermal share (38%) so cold-weather heating responds smoothly without clamping at 100%.
+        double loadRatio = 0.62 * occLoad + 0.38 * (env.hvacLoadFactor() / 1.55);
+        // Strictly bounded within [0.10, 1.00] so building peak never exceeds ratedLoadKw
         double bounded = Math.max(0.10, Math.min(1.0, loadRatio));
         return nonLightingRatedKw.multiply(BigDecimal.valueOf(bounded)).setScale(3, RoundingMode.HALF_UP);
     }

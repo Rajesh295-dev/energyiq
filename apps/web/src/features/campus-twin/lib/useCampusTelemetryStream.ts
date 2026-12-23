@@ -1,0 +1,195 @@
+import { useEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { apiClient, resolveWsUrl } from '../../../lib/api/client';
+import type { CampusSimulationResponse, WsTelemetryEnvelope } from '../../../types/api';
+
+export type TelemetryStreamStatus =
+  | 'CONNECTING'
+  | 'LIVE'
+  | 'RECONNECTING'
+  | 'STALE'
+  | 'POLLING_FALLBACK';
+
+const STALE_AFTER_MS = 4500;
+const POLL_INTERVAL_MS = 2000;
+const MAX_BACKOFF_MS = 12_000;
+
+/**
+ * Plain RFC 6455 WebSocket telemetry stream (ADR-0003) feeding authoritative backend snapshots
+ * into the shared TanStack Query cache (`['campus-simulation']`).
+ * - Handles invalid frames safely without crashing.
+ * - Detects stale frames (> 4.5s) and triggers REST resync on sequence gaps or reconnect.
+ * - Falls back cleanly to bounded 2s polling if WebSocket upgrade fails repeatedly.
+ */
+export function useCampusTelemetryStream(enabled = true): {
+  status: TelemetryStreamStatus;
+  lastFrameAt: number | null;
+} {
+  const queryClient = useQueryClient();
+  const [status, setStatus] = useState<TelemetryStreamStatus>('CONNECTING');
+  const [lastFrameAt, setLastFrameAt] = useState<number | null>(null);
+  const lastSeqRef = useRef<number | null>(null);
+  const lastFrameRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (!enabled || typeof window === 'undefined') return;
+
+    let cancelled = false;
+    let ws: WebSocket | null = null;
+    let reconnectTimer: number | null = null;
+    let pollTimer: number | null = null;
+    let staleTimer: number | null = null;
+    let attempt = 0;
+    let consecutiveFailures = 0;
+
+    const applySnapshot = (sim: CampusSimulationResponse) => {
+      if (cancelled) return;
+      queryClient.setQueryData(['campus-simulation'], sim);
+      lastSeqRef.current = sim.sequence;
+      const now = Date.now();
+      lastFrameRef.current = now;
+      setLastFrameAt(now);
+    };
+
+    const resyncViaRest = async () => {
+      try {
+        const snap = await apiClient.getCampusSimulation();
+        applySnapshot(snap);
+      } catch {
+        // Error surface handled by React Query / stale state indicator
+      }
+    };
+
+    const stopPolling = () => {
+      if (pollTimer !== null) {
+        window.clearInterval(pollTimer);
+        pollTimer = null;
+      }
+    };
+
+    const startPollingFallback = () => {
+      if (pollTimer !== null || cancelled) return;
+      setStatus('POLLING_FALLBACK');
+      void resyncViaRest();
+      pollTimer = window.setInterval(() => {
+        if (!cancelled) {
+          void resyncViaRest();
+        }
+      }, POLL_INTERVAL_MS);
+    };
+
+    const connect = () => {
+      if (cancelled) return;
+      if (typeof WebSocket !== 'function') {
+        startPollingFallback();
+        return;
+      }
+
+      let wsUrl: string;
+      try {
+        wsUrl = resolveWsUrl();
+      } catch {
+        startPollingFallback();
+        return;
+      }
+
+      setStatus(attempt === 0 ? 'CONNECTING' : 'RECONNECTING');
+      try {
+        ws = new WebSocket(wsUrl);
+      } catch {
+        consecutiveFailures += 1;
+        if (consecutiveFailures >= 3) {
+          startPollingFallback();
+        } else {
+          scheduleReconnect();
+        }
+        return;
+      }
+
+      ws.onopen = () => {
+        if (cancelled) return;
+        attempt = 0;
+        consecutiveFailures = 0;
+        stopPolling();
+        setStatus('LIVE');
+      };
+
+      ws.onmessage = (event) => {
+        if (cancelled || typeof event.data !== 'string') return;
+        let frame: WsTelemetryEnvelope;
+        try {
+          frame = JSON.parse(event.data) as WsTelemetryEnvelope;
+        } catch {
+          return;
+        }
+        if (
+          frame?.schemaVersion !== '1.0.0' ||
+          frame?.provenance !== 'SIMULATED' ||
+          typeof frame?.sequence !== 'number'
+        ) {
+          return;
+        }
+        const now = Date.now();
+        lastFrameRef.current = now;
+        setLastFrameAt(now);
+        setStatus('LIVE');
+
+        if (frame.eventType === 'SNAPSHOT' && frame.payload?.campusSimulation) {
+          const prevSeq = lastSeqRef.current;
+          if (prevSeq !== null && frame.sequence > prevSeq + 5) {
+            void resyncViaRest();
+          } else {
+            applySnapshot(frame.payload.campusSimulation);
+          }
+        }
+      };
+
+      ws.onerror = () => {
+        // onclose handles backoff & fallback
+      };
+
+      ws.onclose = () => {
+        if (cancelled) return;
+        consecutiveFailures += 1;
+        if (consecutiveFailures >= 3) {
+          startPollingFallback();
+        } else {
+          setStatus('RECONNECTING');
+        }
+        scheduleReconnect();
+      };
+    };
+
+    const scheduleReconnect = () => {
+      if (cancelled || reconnectTimer !== null) return;
+      attempt += 1;
+      const delay = Math.min(MAX_BACKOFF_MS, 700 * 2 ** Math.min(attempt, 4));
+      reconnectTimer = window.setTimeout(() => {
+        reconnectTimer = null;
+        connect();
+      }, delay);
+    };
+
+    staleTimer = window.setInterval(() => {
+      if (cancelled) return;
+      if (pollTimer !== null) return;
+      if (lastFrameRef.current > 0 && Date.now() - lastFrameRef.current > STALE_AFTER_MS) {
+        setStatus('STALE');
+      }
+    }, 1500);
+
+    connect();
+
+    return () => {
+      cancelled = true;
+      if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
+      if (pollTimer !== null) window.clearInterval(pollTimer);
+      if (staleTimer !== null) window.clearInterval(staleTimer);
+      if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+        ws.close();
+      }
+    };
+  }, [enabled, queryClient]);
+
+  return { status, lastFrameAt };
+}

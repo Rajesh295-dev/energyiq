@@ -17,7 +17,7 @@ function makeRng(seedStart: number) {
 }
 
 /**
- * Merge a list of BufferGeometries (position + normal) into one indexed geometry
+ * Merge a list of BufferGeometries (position + normal + optional uv) into one indexed geometry
  * without relying on three/examples BufferGeometryUtils.
  */
 function mergeGeometries(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
@@ -35,6 +35,7 @@ function mergeGeometries(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
 
   const positions = new Float32Array(totalVerts * 3);
   const normals = new Float32Array(totalVerts * 3);
+  const uvs = new Float32Array(totalVerts * 2);
   const indices = new Uint32Array(totalIndices);
 
   let offset = 0;
@@ -43,6 +44,17 @@ function mergeGeometries(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
     const norm = g.attributes.normal as THREE.BufferAttribute;
     positions.set(pos.array as Float32Array, offset * 3);
     normals.set(norm.array as Float32Array, offset * 3);
+    if (g.attributes.uv) {
+      uvs.set((g.attributes.uv as THREE.BufferAttribute).array as Float32Array, offset * 2);
+    } else {
+      for (let i = 0; i < pos.count; i += 1) {
+        const px = pos.getX(i);
+        const py = pos.getY(i);
+        const pz = pos.getZ(i);
+        uvs[(offset + i) * 2] = (px + pz) * 0.6;
+        uvs[(offset + i) * 2 + 1] = py * 0.5;
+      }
+    }
     for (let i = 0; i < pos.count; i += 1) {
       indices[offset + i] = offset + i;
     }
@@ -57,6 +69,7 @@ function mergeGeometries(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   const merged = new THREE.BufferGeometry();
   merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   merged.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  merged.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   merged.setIndex(new THREE.BufferAttribute(indices, 1));
   return merged;
 }
@@ -265,18 +278,59 @@ export function buildConiferTrunkGeometry(): THREE.BufferGeometry {
 }
 
 /**
- * Organic irregular tufted leaf cluster (replaces smooth placeholder spheres/icosahedrons).
- * Combines 3 overlapping displaced sub-lobes with slight vertical flattening for layered foliage.
+ * Botanical alpha-tested leaf-sprig cluster combining criss-crossed curved foliage cards
+ * with organic vertex curvature so tree canopies exhibit fine dappled silhouettes from all angles.
  */
 export function buildLeafClusterGeometry(): THREE.BufferGeometry {
   const rand = makeRng(8291);
-  const offsets: Array<[number, number, number, number, number]> = [
-    [0, 0.04, 0, 0.82, 0.62],
-    [0.44, -0.06, 0.24, 0.56, 0.46],
-    [-0.42, -0.08, -0.2, 0.54, 0.44],
-    [0.06, 0.28, -0.28, 0.46, 0.38],
+  const cards: THREE.BufferGeometry[] = [];
+
+  const cardSpecs: Array<{
+    rotX: number;
+    rotY: number;
+    rotZ: number;
+    offset: [number, number, number];
+    w: number;
+    h: number;
+  }> = [
+    { rotX: 0.14, rotY: 0.0, rotZ: 0.06, offset: [0.0, 0.04, 0.0], w: 2.05, h: 1.55 },
+    { rotX: -0.18, rotY: Math.PI / 3.0, rotZ: -0.08, offset: [0.22, 0.02, 0.14], w: 1.95, h: 1.48 },
+    { rotX: 0.16, rotY: (Math.PI * 2.0) / 3.0, rotZ: 0.1, offset: [-0.20, 0.06, -0.14], w: 1.95, h: 1.48 },
+    { rotX: 1.15, rotY: 0.25, rotZ: 0.0, offset: [0.06, 0.24, -0.08], w: 1.90, h: 1.80 },
+    { rotX: 0.62, rotY: 2.1, rotZ: 0.18, offset: [-0.28, -0.12, 0.22], w: 1.52, h: 1.24 },
   ];
 
+  for (const spec of cardSpecs) {
+    const g = new THREE.PlaneGeometry(spec.w, spec.h, 2, 2);
+    const pos = g.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i += 1) {
+      const vx = pos.getX(i);
+      const vy = pos.getY(i);
+      const dist = Math.hypot(vx / spec.w, vy / spec.h);
+      const archZ = (0.18 - dist * dist * 0.42) + (rand() - 0.5) * 0.05;
+      pos.setZ(i, archZ);
+    }
+    g.rotateX(spec.rotX);
+    g.rotateY(spec.rotY);
+    g.rotateZ(spec.rotZ);
+    g.translate(spec.offset[0], spec.offset[1], spec.offset[2]);
+    g.computeVertexNormals();
+    cards.push(g);
+  }
+
+  return mergeGeometries(cards);
+}
+
+/**
+ * Compact multi-lobe evergreen shrub geometry (kept solid without alpha cutout for dense ground hedges).
+ */
+export function buildShrubClusterGeometry(): THREE.BufferGeometry {
+  const rand = makeRng(8317);
+  const offsets: Array<[number, number, number, number, number]> = [
+    [0, 0.04, 0, 0.84, 0.64],
+    [0.42, -0.06, 0.22, 0.56, 0.46],
+    [-0.4, -0.08, -0.2, 0.54, 0.44],
+  ];
   const lobes: THREE.BufferGeometry[] = offsets.map(([ox, oy, oz, rxz, ry]) => {
     const g = new THREE.IcosahedronGeometry(1, 1);
     const pos = g.attributes.position as THREE.BufferAttribute;
@@ -284,13 +338,12 @@ export function buildLeafClusterGeometry(): THREE.BufferGeometry {
       const vx = pos.getX(i);
       const vy = pos.getY(i);
       const vz = pos.getZ(i);
-      const n = 0.82 + 0.3 * (0.5 + 0.5 * Math.sin(vx * 3.7 + vy * 2.9 - vz * 4.1 + rand() * 0.4));
+      const n = 0.84 + 0.26 * (0.5 + 0.5 * Math.sin(vx * 3.7 + vy * 2.9 - vz * 4.1 + rand() * 0.35));
       pos.setXYZ(i, vx * rxz * n + ox, vy * ry * n + oy, vz * rxz * n + oz);
     }
     g.computeVertexNormals();
     return g;
   });
-
   return mergeGeometries(lobes);
 }
 
@@ -298,8 +351,8 @@ export function buildLeafClusterGeometry(): THREE.BufferGeometry {
  * Feathery scalloped conifer branch whorl (evergreen pine/spruce tier with irregular drooping boughs).
  */
 export function buildConiferTierGeometry(): THREE.BufferGeometry {
-  const radialSegs = 18;
-  const g = new THREE.ConeGeometry(1.0, 1.38, radialSegs, 3, false);
+  const radialSegs = 24;
+  const g = new THREE.ConeGeometry(1.02, 1.44, radialSegs, 4, false);
   const pos = g.attributes.position as THREE.BufferAttribute;
 
   for (let i = 0; i < pos.count; i += 1) {
@@ -309,14 +362,29 @@ export function buildConiferTierGeometry(): THREE.BufferGeometry {
     const r = Math.hypot(x, z);
     if (r > 0.06) {
       const angle = Math.atan2(z, x);
-      const bough = 0.72 + 0.34 * Math.pow(Math.abs(Math.sin(angle * 3.5)), 0.85);
-      const secondary = 0.92 + 0.14 * Math.cos(angle * 7.0 + y * 2.2);
-      const droop = y < -0.1 ? -0.22 * bough : -0.04;
+      const bough = 0.68 + 0.38 * Math.pow(Math.abs(Math.sin(angle * 3.5)), 0.8);
+      const secondary = 0.90 + 0.16 * Math.cos(angle * 8.0 + y * 2.6);
+      const droop = y < -0.08 ? -0.26 * bough : -0.04;
       pos.setXYZ(i, x * bough * secondary, y + droop, z * bough * secondary);
     }
   }
   g.computeVertexNormals();
   return g;
+}
+
+/**
+ * Selective compact 3-blade crossed grass tuft geometry for close-up planter borders.
+ */
+export function buildGrassTuftGeometry(): THREE.BufferGeometry {
+  const blades: THREE.BufferGeometry[] = [];
+  for (let b = 0; b < 3; b += 1) {
+    const g = new THREE.ConeGeometry(0.06, 0.42, 3, 1);
+    g.translate(0, 0.21, 0);
+    g.rotateZ((b - 1) * 0.22);
+    g.rotateY((b / 3) * Math.PI * 2);
+    blades.push(g);
+  }
+  return mergeGeometries(blades);
 }
 
 /**

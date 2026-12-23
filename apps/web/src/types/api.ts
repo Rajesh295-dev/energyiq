@@ -314,7 +314,170 @@ export interface CampusSimulationResponse {
   buildings: CampusBuildingStateDto[];
   energyAssets: CampusEnergyAssetStateDto[];
   zones: CampusZoneStateDto[];
+  evSimulation?: EvSimulationSnapshotDto | null;
   assumptions: string[];
+}
+
+export type EvLifecycleStatus =
+  | 'ARRIVING'
+  | 'EN_ROUTE'
+  | 'WAITING'
+  | 'PARKING'
+  | 'CHARGING'
+  | 'CHARGE_COMPLETE'
+  | 'DEPARTING'
+  | 'EXITED';
+
+export type EvVehicleCategory = 'COMPACT_EV' | 'SEDAN' | 'HATCHBACK' | 'SUV';
+export type EvCurtailmentReason =
+  | 'NONE'
+  | 'TAPER_HIGH_SOC'
+  | 'HUB_CAPACITY_LIMIT'
+  | 'GRID_CAPACITY_LIMIT'
+  | 'VEHICLE_LIMIT';
+export type EvChargerTier = 'L2_AC' | 'DC_FAST';
+export type EvPortStatus = 'AVAILABLE' | 'RESERVED' | 'CHARGING' | 'COMPLETE';
+export type EvEventType =
+  | 'VEHICLE_ARRIVING'
+  | 'VEHICLE_EN_ROUTE'
+  | 'VEHICLE_QUEUED'
+  | 'VEHICLE_REASSIGNED'
+  | 'PORT_RESERVED'
+  | 'CHARGING_STARTED'
+  | 'CHARGING_CURTAILED'
+  | 'CHARGE_COMPLETE'
+  | 'PORT_RELEASED'
+  | 'VEHICLE_DEPARTING'
+  | 'VEHICLE_EXITED';
+export type EvFixtureId = 'full-lifecycle-single' | 'full-hub-queue' | 'grid-headroom-clamp';
+
+export interface EvChargingPortDto {
+  portId: string;
+  hubId: string;
+  chargerTier: EvChargerTier;
+  maxPowerKw: number;
+  efficiency: number;
+  bayX: number;
+  bayZ: number;
+  bayHeadingRad: number;
+  status: EvPortStatus;
+  occupyingVehicleId: string | null;
+  deliveredPowerKw: number;
+}
+
+export interface EvHubStateDto {
+  hubId: string;
+  displayName: string;
+  ratedPowerKw: number;
+  totalPorts: number;
+  occupiedPorts: number;
+  chargingPorts: number;
+  availablePorts: number;
+  waitingCount: number;
+  livePowerKw: number;
+  flexibleLoadRatio: number;
+  hubCurtailed: boolean;
+  ports: EvChargingPortDto[];
+  queueVehicleIds: string[];
+}
+
+export interface EvVehicleStateDto {
+  vehicleId: string;
+  displayLabel: string;
+  category: EvVehicleCategory;
+  modelName: string;
+  colorHex: string;
+  status: EvLifecycleStatus;
+  positionX: number;
+  positionZ: number;
+  headingRad: number;
+  speedMps: number;
+  routeId: string;
+  routeProgress: number;
+  destinationHubId: string;
+  assignedPortId: string | null;
+  queuePosition: number | null;
+  batteryCapacityKwh: number;
+  currentSocPct: number;
+  targetSocPct: number;
+  maxChargeRateKw: number;
+  chargingPowerKw: number;
+  energyDeliveredKwh: number;
+  curtailmentReason: EvCurtailmentReason;
+  arrivedAt: string;
+  chargingStartedAt: string | null;
+  chargingEndedAt: string | null;
+  headlightsOn: boolean;
+  provenance: Provenance;
+}
+
+export interface EvSimulationEventDto {
+  eventId: string;
+  sequence: number;
+  eventType: EvEventType;
+  vehicleId: string;
+  hubId: string | null;
+  portId: string | null;
+  summary: string;
+  powerDeltaKw: number | null;
+  occurredAt: string;
+  provenance: Provenance;
+}
+
+export interface EvSimulationSnapshotDto {
+  schemaVersion: string;
+  seed: number;
+  sequence: number;
+  provenance: Provenance;
+  unitSystem: string;
+  isTestFixture: boolean;
+  fixtureId: string | null;
+  fixtureLabel: string | null;
+  timeScale: number;
+  totalPorts: number;
+  occupiedPorts: number;
+  chargingPorts: number;
+  waitingCount: number;
+  totalChargingKw: number;
+  totalActiveVehicles: number;
+  evEnergyBalanceErrorKw: number;
+  hubs: EvHubStateDto[];
+  vehicles: EvVehicleStateDto[];
+  recentEvents: EvSimulationEventDto[];
+}
+
+export interface EvFixtureRequest {
+  fixtureId: EvFixtureId;
+  seed?: number | null;
+  timeScale?: number | null;
+}
+
+export interface EvFixtureStepRequest {
+  dtSeconds: number;
+}
+
+export interface WsTelemetryEnvelope {
+  schemaVersion: '1.0.0';
+  eventType: 'SNAPSHOT' | 'STATUS_CHANGED' | 'RUN_RESET' | 'HEARTBEAT' | 'ERROR';
+  runId: string;
+  sequence: number;
+  simulationTime: string;
+  emittedAt: string;
+  provenance: Provenance;
+  unitSystem: 'SI';
+  payload: {
+    totalLoadKw?: number;
+    totalSolarKw?: number;
+    evChargingKw?: number;
+    gridImportKw?: number;
+    gridExportKw?: number;
+    batterySocPct?: number;
+    energyBalanceErrorKw?: number;
+    campusSimulation?: CampusSimulationResponse | null;
+    evSimulation?: EvSimulationSnapshotDto | null;
+    message?: string | null;
+    code?: string | null;
+  };
 }
 
 export interface LightingZoneDto {

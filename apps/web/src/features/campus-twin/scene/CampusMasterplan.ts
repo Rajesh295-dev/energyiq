@@ -39,7 +39,7 @@ export const CAMPUS_CAMERA_PRESETS: Record<CampusSelectionId, CameraPreset> = {
   'bld-south-residence': { pos: [40, 16, -16], target: [30, 5.5, -37] },
   'bld-sports-center': { pos: [18, 20, 12], target: [35, 5.5, -11] },
   'solar-west-canopy': { pos: [-18, 16, 48], target: [-32.5, 3, 31.2] },
-  'ev-west-hub': { pos: [-12, 12, 28], target: [-24.5, 1.5, 16.5] },
+  'ev-west-hub': { pos: [-14, 14, 29], target: [-26.2, 1.5, 14.6] },
   'ev-south-hub': { pos: [18, 12, 28], target: [29.0, 1.5, 14.5] },
   'bess-central-01': { pos: [-40, 12, 34], target: [-56.0, 2, 20.5] },
   'grid-main-substation': { pos: [-42, 14, 49], target: [-57.5, 2.5, 34.5] },

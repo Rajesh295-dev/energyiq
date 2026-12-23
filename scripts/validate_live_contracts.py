@@ -1,4 +1,4 @@
-"""Validate live Phase 1 + Phase 2 (V5 / OpenAPI 1.4.0) HTTP responses against active OpenAPI 3.1 contracts and domain assertions.
+"""Validate live Phase 1 + Phase 2 + Phase 3A (V5 / OpenAPI 1.5.0) HTTP responses against active OpenAPI 3.1 contracts and domain assertions.
 
 Uses stdlib urllib + pyyaml/jsonschema already installed in services/ai-engine/.venv (zero installs).
 """
@@ -91,6 +91,7 @@ def main() -> int:
         ("/api/v1/lighting/zones?scope=vertical-slice", 200, "LightingZoneListResponse"),
         ("/api/v1/simulation/lighting", 200, "VerticalSliceLightingResponse"),
         ("/api/v1/simulation/campus", 200, "CampusSimulationResponse"),
+        ("/api/v1/simulation/ev", 200, "EvSimulationSnapshotDto"),
     ]
     bodies: dict[str, Any] = {}
     for path, expected_status, schema_name in core_checks:
@@ -156,13 +157,16 @@ def main() -> int:
         (sim_light["buildingRatedLoadKw"] == 850.0, f"eng rated == 850.0 kW (got {sim_light['buildingRatedLoadKw']})"),
         (sim_light["buildingNonLightingRatedKw"] == 697.0, f"eng base rated == 697.0 kW (got {sim_light['buildingNonLightingRatedKw']})"),
         (sim_light["buildingLightingDoubleCountErrorKw"] == 0.0, f"eng double-count drift == 0.0 kW (got {sim_light['buildingLightingDoubleCountErrorKw']})"),
-        (campus_sim["schemaVersion"] == "1.4.0", f"campus_sim.schemaVersion == 1.4.0 (got {campus_sim['schemaVersion']})"),
+        (campus_sim["schemaVersion"] == "1.5.0", f"campus_sim.schemaVersion == 1.5.0 (got {campus_sim['schemaVersion']})"),
         (campus_sim["campusRatedNonCoincidentKw"] == 4975.44, f"campus rated non-coincident == 4975.44 kW (got {campus_sim['campusRatedNonCoincidentKw']})"),
         (campus_sim["gridImportCapacityKw"] == 5000.0, f"grid capacity == 5000.0 kW (got {campus_sim['gridImportCapacityKw']})"),
         (campus_sim["campusDoubleCountErrorKw"] == 0.0, f"campus double-count drift == 0.0 kW (got {campus_sim['campusDoubleCountErrorKw']})"),
         (len(campus_sim["buildings"]) == 8 and "bld-sports-center" in bld_ids, f"8 buildings incl. bld-sports-center (got {len(campus_sim['buildings'])})"),
         (len(campus_sim["energyAssets"]) == 6, f"6 energyAssets (got {len(campus_sim['energyAssets'])})"),
         (len(campus_sim["zones"]) == 20, f"20 campus_sim zones (got {len(campus_sim['zones'])})"),
+        (isinstance(campus_sim.get("evSimulation"), dict), "campus_sim.evSimulation present"),
+        (bodies["/api/v1/simulation/ev"]["totalPorts"] == 26, f"ev totalPorts == 26 (got {bodies['/api/v1/simulation/ev']['totalPorts']})"),
+        (bodies["/api/v1/simulation/ev"]["evEnergyBalanceErrorKw"] == 0.0, f"ev balance drift == 0.0 kW (got {bodies['/api/v1/simulation/ev']['evEnergyBalanceErrorKw']})"),
     ]
     for ok, msg in checks:
         print(f"  [{'PASS' if ok else 'FAIL'}] assert {msg}")
@@ -174,7 +178,7 @@ def main() -> int:
         for err in errors:
             print(f"  - {err}", file=sys.stderr)
         return 1
-    print("\nAll active Phase 1 + Phase 2 (V5 / OpenAPI 1.4.0) live contract checks and domain assertions PASSED.")
+    print("\nAll active Phase 1 + Phase 2 + Phase 3A (V5 / OpenAPI 1.5.0) live contract checks and domain assertions PASSED.")
     return 0
 
 

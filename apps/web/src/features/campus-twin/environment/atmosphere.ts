@@ -65,32 +65,32 @@ export function resolveAtmosphere(env: EnvironmentState): AtmospherePalette {
   let hemiIntensity: number;
 
   if (elev <= -8) {
-    skyTop = '#0c1626';
-    skyHorizon = '#18283e';
+    skyTop = '#0b1525';
+    skyHorizon = '#16253b';
     sunColor = '#93b0d9';
-    sunIntensity = 0.52 * (env.weather === 'CLEAR' ? 1.0 : 0.65);
-    ambientColor = '#1e2f4a';
-    ambientIntensity = 0.36 * wMod.amb;
-    hemiSkyColor = '#2a4263';
-    hemiGroundColor = '#121820';
-    hemiIntensity = 0.46;
+    sunIntensity = 0.54 * (env.weather === 'CLEAR' ? 1.0 : 0.68);
+    ambientColor = '#1c2c46';
+    ambientIntensity = 0.33 * wMod.amb;
+    hemiSkyColor = '#283f5f';
+    hemiGroundColor = '#111820';
+    hemiIntensity = 0.44;
   } else if (elev < 14) {
     const t = clamp01((elev + 8) / 22);
     const warmTop = isMorning ? '#496a93' : '#3a476b';
     const warmHorizon = isMorning ? '#efb78c' : '#e68c61';
-    skyTop = lerpHex('#0c1626', warmTop, Math.min(1, t * 1.15));
-    skyHorizon = lerpHex('#18283e', warmHorizon, Math.sin(t * Math.PI) * 0.92 + t * 0.25);
+    skyTop = lerpHex('#0b1525', warmTop, Math.min(1, t * 1.15));
+    skyHorizon = lerpHex('#16253b', warmHorizon, Math.sin(t * Math.PI) * 0.92 + t * 0.25);
     skyTop = lerpHex(skyTop, '#5b95cf', clamp01((elev - 4) / 10));
     skyHorizon = lerpHex(skyHorizon, '#d8e9f5', clamp01((elev - 4) / 10));
 
     sunColor = lerpHex('#93b0d9', '#ffb97c', twilightBlend);
     sunColor = lerpHex(sunColor, '#fff4df', clamp01((elev - 4) / 10));
-    sunIntensity = lerp(0.52, 2.75, t) * wMod.sun;
-    ambientColor = lerpHex('#1e2f4a', '#e8d7c5', t);
-    ambientIntensity = lerp(0.36, 0.56, t) * wMod.amb;
-    hemiSkyColor = lerpHex('#2a4263', '#b8d4ea', t);
-    hemiGroundColor = lerpHex('#121820', '#5a6152', t);
-    hemiIntensity = lerp(0.46, 0.85, t) * wMod.hemi;
+    sunIntensity = lerp(0.54, 2.75, t) * wMod.sun;
+    ambientColor = lerpHex('#1c2c46', '#e8d7c5', t);
+    ambientIntensity = lerp(0.33, 0.54, t) * wMod.amb;
+    hemiSkyColor = lerpHex('#283f5f', '#b8d4ea', t);
+    hemiGroundColor = lerpHex('#111820', '#5a6152', t);
+    hemiIntensity = lerp(0.44, 0.84, t) * wMod.hemi;
   } else {
     skyTop = '#4b8fd4';
     skyHorizon = '#cfe5f7';
@@ -112,12 +112,15 @@ export function resolveAtmosphere(env: EnvironmentState): AtmospherePalette {
 
   const fogColor = env.weather === 'FOG' ? (elev <= -4 ? '#2c3947' : '#d2dce3') : skyHorizon;
 
+  const nightClearFogFloorNear = env.weather === 'CLEAR' ? 135 : 88;
+  const nightClearFogFloorFar = env.weather === 'CLEAR' ? 310 : 210;
+
   return {
     skyTop,
     skyHorizon,
     fogColor,
-    fogNear: elev <= -2 ? Math.min(wMod.fogNear, 82) : wMod.fogNear,
-    fogFar: elev <= -2 ? Math.min(wMod.fogFar, 200) : wMod.fogFar,
+    fogNear: elev <= -2 ? Math.min(wMod.fogNear, nightClearFogFloorNear) : wMod.fogNear,
+    fogFar: elev <= -2 ? Math.min(wMod.fogFar, nightClearFogFloorFar) : wMod.fogFar,
     sunColor,
     sunIntensity,
     ambientColor,

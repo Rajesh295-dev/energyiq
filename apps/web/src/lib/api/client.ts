@@ -6,6 +6,9 @@ import type {
   CampusResponse,
   CampusSimulationResponse,
   CityPresetDto,
+  EvFixtureRequest,
+  EvFixtureStepRequest,
+  EvSimulationSnapshotDto,
   LightingZoneListResponse,
   ScenarioListResponse,
   SyncEnvironmentRequest,
@@ -138,6 +141,13 @@ async function requestJson<T>(
   return (await response.json()) as T;
 }
 
+export function resolveWsUrl(): string {
+  const base = resolveApiBaseUrl();
+  const wsBase = base.replace(/^http:\/\//i, 'ws://').replace(/^https:\/\//i, 'wss://');
+  const sid = encodeURIComponent(EPHEMERAL_SESSION_ID);
+  return `${wsBase}/ws/v1/simulation/campus?sessionId=${sid}`;
+}
+
 export const apiClient = {
   getCampus: (signal?: AbortSignal) => requestJson<CampusResponse>('/api/v1/campus', { signal }),
   getAssets: (category?: AssetCategory | 'ALL', signal?: AbortSignal) => {
@@ -192,6 +202,22 @@ export const apiClient = {
     requestJson<CampusSimulationResponse>('/api/v1/simulation/campus/reset', {
       method: 'POST',
       body: payload ?? {},
+      signal,
+      useSession: true,
+    }),
+  getEvSimulation: (signal?: AbortSignal) =>
+    requestJson<EvSimulationSnapshotDto>('/api/v1/simulation/ev', { signal, useSession: true }),
+  initEvFixture: (payload: EvFixtureRequest, signal?: AbortSignal) =>
+    requestJson<CampusSimulationResponse>('/api/v1/simulation/ev/fixture', {
+      method: 'POST',
+      body: payload,
+      signal,
+      useSession: true,
+    }),
+  stepEvFixture: (payload: EvFixtureStepRequest, signal?: AbortSignal) =>
+    requestJson<CampusSimulationResponse>('/api/v1/simulation/ev/fixture/step', {
+      method: 'POST',
+      body: payload,
       signal,
       useSession: true,
     }),

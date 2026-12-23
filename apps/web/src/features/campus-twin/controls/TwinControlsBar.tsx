@@ -138,8 +138,15 @@ export function TwinControlsBar({
         </div>
 
         {/* Center: Full-width 24-hour timeline track + 3-hour markers */}
-        <div className="min-w-[220px] flex-1 pt-0.5">
-          <div className="relative flex h-6 items-center">
+        <div
+          className="min-w-[220px] flex-1 select-none pt-0.5"
+          onMouseDown={(e) => {
+            if ((e.target as HTMLElement).tagName !== 'INPUT') {
+              e.preventDefault();
+            }
+          }}
+        >
+          <div className="relative flex h-6 select-none items-center">
             <div className="pointer-events-none absolute inset-x-0 h-[5px] rounded-full bg-[#dad8cb]" />
             <div
               className="pointer-events-none absolute left-0 h-[5px] rounded-full"
@@ -157,14 +164,15 @@ export function TwinControlsBar({
               disabled={isUpdating}
               aria-label="Time of day slider (24-hour timeline)"
               onChange={(e) => onClockPreview(Number(e.target.value))}
+              onPointerUp={(e) => onClockCommit(Number((e.target as HTMLInputElement).value))}
               onMouseUp={(e) => onClockCommit(Number((e.target as HTMLInputElement).value))}
               onTouchEnd={(e) => onClockCommit(Number((e.target as HTMLInputElement).value))}
               onKeyUp={(e) => onClockCommit(Number((e.target as HTMLInputElement).value))}
-              className="eiq-timeline-range relative z-10 w-full"
+              className="eiq-timeline-range relative z-10 w-full select-none"
             />
           </div>
 
-          <div className="relative mt-0.5 flex items-center justify-between text-[11px] font-medium tabular-nums text-[#3f4a3f]">
+          <div className="pointer-events-none relative mt-0.5 flex select-none items-center justify-between text-[11px] font-medium tabular-nums text-[#3f4a3f]">
             {HOUR_TICKS.map((tick) => (
               <span key={tick}>{tick}</span>
             ))}

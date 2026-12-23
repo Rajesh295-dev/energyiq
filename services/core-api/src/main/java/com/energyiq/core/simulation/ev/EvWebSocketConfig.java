@@ -1,0 +1,84 @@
+package com.energyiq.core.simulation.ev;
+
+import com.energyiq.core.simulation.CampusSimulationService;
+import java.net.URI;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.server.ServerHttpRequest;
+import org.springframework.http.server.ServerHttpResponse;
+import org.springframework.web.socket.WebSocketHandler;
+import org.springframework.web.socket.config.annotation.EnableWebSocket;
+import org.springframework.web.socket.config.annotation.WebSocketConfigurer;
+import org.springframework.web.socket.config.annotation.WebSocketHandlerRegistry;
+import org.springframework.web.socket.server.HandshakeInterceptor;
+import org.springframework.web.util.UriComponentsBuilder;
+
+/**
+ * Registers plain RFC 6455 WebSocket endpoint /ws/v1/simulation/campus?sessionId=<id> (ADR-0003).
+ * Restricts origins strictly from energyiq.cors.allowed-origins (wildcard rejected) and validates
+ * sessionId before HTTP upgrade.
+ */
+@Configuration
+@EnableWebSocket
+public class EvWebSocketConfig implements WebSocketConfigurer {
+    private final EvTelemetryWebSocketHandler handler;
+    private final String[] allowedOrigins;
+
+    public EvWebSocketConfig(
+            EvTelemetryWebSocketHandler handler,
+            @Value("${energyiq.cors.allowed-origins:}") String originsCsv
+    ) {
+        this.handler = handler;
+        List<String> parsed = Arrays.stream(originsCsv.split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty() && !"*".equals(s))
+                .toList();
+        this.allowedOrigins = parsed.toArray(String[]::new);
+    }
+
+    @Override
+    public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
+        var registration = registry.addHandler(handler, "/ws/v1/simulation/campus")
+                .addInterceptors(new SessionIdHandshakeInterceptor());
+        if (allowedOrigins.length > 0) {
+            registration.setAllowedOrigins(allowedOrigins);
+        }
+    }
+
+    static final class SessionIdHandshakeInterceptor implements HandshakeInterceptor {
+        @Override
+        public boolean beforeHandshake(
+                ServerHttpRequest request,
+                ServerHttpResponse response,
+                WebSocketHandler wsHandler,
+                Map<String, Object> attributes
+        ) {
+            URI uri = request.getURI();
+            String raw = UriComponentsBuilder.fromUri(uri).build().getQueryParams().getFirst("sessionId");
+            if (raw == null || raw.isBlank()) {
+                return false;
+            }
+            try {
+                String normalized = CampusSimulationService.normalizeSessionId(raw);
+                if (normalized == null) {
+                    return false;
+                }
+                attributes.put(EvTelemetryWebSocketHandler.SESSION_ID_ATTR, normalized);
+                return true;
+            } catch (IllegalArgumentException ex) {
+                return false;
+            }
+        }
+
+        @Override
+        public void afterHandshake(
+                ServerHttpRequest request,
+                ServerHttpResponse response,
+                WebSocketHandler wsHandler,
+                Exception exception
+        ) {}
+    }
+}

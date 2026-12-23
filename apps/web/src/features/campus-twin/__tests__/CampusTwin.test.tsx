@@ -354,8 +354,15 @@ describe('Phase 2B+2C Full Campus Twin & Seasonal Simulation', () => {
     await user.click(await screen.findByRole('button', { name: 'Night' }));
     await waitFor(() => expect(screen.getByText('22:00')).toBeInTheDocument());
 
-    // Select Central Knowledge Library in the Live campus activity panel
-    await user.click(within(screen.getByRole('complementary')).getByRole('button', { name: /Library/i }));
+    // Buildings starts collapsed by default with occupancy badge; expand it and select Library from dropdown
+    const sidebar = screen.getByRole('complementary');
+    const bldRow = within(sidebar).getByRole('button', { name: /Buildings/i });
+    expect(bldRow).toHaveAttribute('aria-expanded', 'false');
+    await user.click(bldRow);
+    expect(bldRow).toHaveAttribute('aria-expanded', 'true');
+    const bldSelect = within(sidebar).getByRole('combobox', { name: 'Select building' });
+    expect(bldSelect).toHaveValue('ALL');
+    await user.selectOptions(bldSelect, 'bld-library');
     expect(await screen.findByText('304.0 kW')).toBeInTheDocument(); // 220 base + 84 interior
 
     // Expand lighting modes and turn OFF ONLY Library interior

@@ -31,14 +31,16 @@ class CampusSimulationTest {
     void fullCampusReturnsEightBuildingsTwentyZonesAndExactCapacityHeadroom() throws Exception {
         mockMvc.perform(post("/api/v1/simulation/campus/reset"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.schemaVersion", is("1.4.0")))
+                .andExpect(jsonPath("$.schemaVersion", is("1.5.0")))
                 .andExpect(jsonPath("$.provenance", is("SIMULATED")))
                 .andExpect(jsonPath("$.season", is("SPRING")))
                 .andExpect(jsonPath("$.campusRatedNonCoincidentKw", is(4975.44)))
                 .andExpect(jsonPath("$.gridImportCapacityKw", is(5000.0)))
                 .andExpect(jsonPath("$.campusDoubleCountErrorKw", is(0.0)))
                 .andExpect(jsonPath("$.buildings", hasSize(8)))
-                .andExpect(jsonPath("$.zones", hasSize(20)));
+                .andExpect(jsonPath("$.zones", hasSize(20)))
+                .andExpect(jsonPath("$.evSimulation.totalPorts", is(26)))
+                .andExpect(jsonPath("$.evSimulation.evEnergyBalanceErrorKw", is(0.0)));
     }
 
     @Test

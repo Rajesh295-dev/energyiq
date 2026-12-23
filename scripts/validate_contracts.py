@@ -1,4 +1,4 @@
-"""Validate active Phase 1 OpenAPI contracts and reserved future JSON schemas."""
+"""Validate active OpenAPI contracts, active WS schema, reserved JSON schemas, and canonical road-graph parity."""
 
 from __future__ import annotations
 
@@ -16,10 +16,19 @@ ACTIVE_OPENAPI = [
     ROOT / "contracts" / "openapi" / "ai-engine-v1.yaml",
 ]
 
-RESERVED_SCHEMAS = [
+ACTIVE_SCHEMAS = [
     ROOT / "contracts" / "schemas" / "ws-telemetry-v1.schema.json",
+]
+
+RESERVED_SCHEMAS = [
     ROOT / "contracts" / "schemas" / "ai-forecast-optimize-v1.schema.json",
     ROOT / "contracts" / "schemas" / "mcp-tools-v1.schema.json",
+]
+
+CANONICAL_ROAD_GRAPH = ROOT / "contracts" / "data" / "campus-road-graph-v1.json"
+MIRRORED_ROAD_GRAPHS = [
+    ROOT / "services" / "core-api" / "src" / "main" / "resources" / "campus-road-graph-v1.json",
+    ROOT / "apps" / "web" / "src" / "features" / "campus-twin" / "scene" / "campus-road-graph-v1.json",
 ]
 
 PROVENANCE_TOKENS = {
@@ -92,13 +101,45 @@ def validate_json_schema(path: Path) -> list[str]:
     return errors
 
 
+def validate_road_graph() -> list[str]:
+    errors: list[str] = []
+    if not CANONICAL_ROAD_GRAPH.is_file():
+        return [f"Missing canonical road graph: {CANONICAL_ROAD_GRAPH}"]
+    canonical_bytes = CANONICAL_ROAD_GRAPH.read_bytes()
+    data = json.loads(canonical_bytes.decode("utf-8"))
+    for key in ("schemaVersion", "provenance", "unitSystem", "nodes", "segments", "routes", "evHubs"):
+        if key not in data:
+            errors.append(f"campus-road-graph-v1.json: missing '{key}'")
+    hubs = data.get("evHubs", [])
+    total_ports = sum(len(h.get("ports", [])) for h in hubs)
+    if total_ports != 26:
+        errors.append(f"campus-road-graph-v1.json: expected 26 EV charging ports, got {total_ports}")
+    for mirror in MIRRORED_ROAD_GRAPHS:
+        if not mirror.is_file():
+            errors.append(f"Missing mirrored road graph copy: {mirror.relative_to(ROOT)}")
+        elif mirror.read_bytes() != canonical_bytes:
+            errors.append(f"Mirrored road graph drifted from canonical: {mirror.relative_to(ROOT)}")
+    return errors
+
+
 def main() -> int:
     all_errors: list[str] = []
-    print("Validating ACTIVE Phase 1 OpenAPI contracts:")
+    print("Validating ACTIVE OpenAPI contracts:")
     for path in ACTIVE_OPENAPI:
         errs = validate_openapi(path)
         all_errors.extend(errs)
         print(f"  [{'FAIL' if errs else 'PASS'}] {path.relative_to(ROOT)}")
+
+    print("Validating ACTIVE WebSocket telemetry schema:")
+    for path in ACTIVE_SCHEMAS:
+        errs = validate_json_schema(path)
+        all_errors.extend(errs)
+        print(f"  [{'FAIL' if errs else 'PASS'}] {path.relative_to(ROOT)}")
+
+    print("Validating CANONICAL road graph & service mirrors (26 EV ports):")
+    rg_errs = validate_road_graph()
+    all_errors.extend(rg_errs)
+    print(f"  [{'FAIL' if rg_errs else 'PASS'}] {CANONICAL_ROAD_GRAPH.relative_to(ROOT)} (+2 mirrors)")
 
     print("Validating RESERVED future contract drafts (syntax/schema only):")
     for path in RESERVED_SCHEMAS:
@@ -111,7 +152,7 @@ def main() -> int:
         for err in all_errors:
             print(f"  - {err}", file=sys.stderr)
         return 1
-    print("\nAll 5 contract files validated successfully.")
+    print("\nAll 6 contract/data artifacts validated successfully.")
     return 0
 
 

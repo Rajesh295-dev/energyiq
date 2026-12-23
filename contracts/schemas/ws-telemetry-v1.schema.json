@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://energyiq.local/contracts/schemas/ws-telemetry-v1.schema.json",
-  "title": "EnergyIQ WebSocket Telemetry Envelope v1 (Reserved Draft - Phase 3)",
-  "description": "Reserved contract draft for Phase 3 real-time WebSocket JSON frames. Not implemented in Phase 1 runtime.",
+  "title": "EnergyIQ WebSocket Telemetry Envelope v1 (Active - Phase 3A)",
+  "description": "Plain RFC 6455 JSON WebSocket frame contract for /ws/v1/simulation/campus?sessionId=<id> (ADR-0003). Carries authoritative EV movement, 26-port hub states, energy balance, and lifecycle events with monotonic sequence numbers and SIMULATED provenance.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -28,7 +28,7 @@
     "runId": {
       "type": "string",
       "minLength": 1,
-      "maxLength": 64
+      "maxLength": 128
     },
     "sequence": {
       "type": "integer",
@@ -58,40 +58,18 @@
     },
     "payload": {
       "type": "object",
-      "required": ["totalLoadKw", "totalSolarKw", "gridImportKw", "gridExportKw", "assets", "links"],
       "properties": {
         "totalLoadKw": { "type": "number", "minimum": 0 },
         "totalSolarKw": { "type": "number", "minimum": 0 },
+        "evChargingKw": { "type": "number", "minimum": 0 },
         "gridImportKw": { "type": "number", "minimum": 0 },
         "gridExportKw": { "type": "number", "minimum": 0 },
         "batterySocPct": { "type": "number", "minimum": 0, "maximum": 100 },
         "energyBalanceErrorKw": { "type": "number" },
-        "assets": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "required": ["assetId", "loadKw", "generationKw", "storagePowerKw"],
-            "properties": {
-              "assetId": { "type": "string", "pattern": "^[a-z0-9-]+$" },
-              "loadKw": { "type": "number", "minimum": 0 },
-              "generationKw": { "type": "number", "minimum": 0 },
-              "storagePowerKw": { "type": "number" },
-              "socPct": { "type": "number", "minimum": 0, "maximum": 100 }
-            }
-          }
-        },
-        "links": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "required": ["linkId", "flowKw", "utilizationPct"],
-            "properties": {
-              "linkId": { "type": "string", "pattern": "^[a-z0-9-]+$" },
-              "flowKw": { "type": "number" },
-              "utilizationPct": { "type": "number", "minimum": 0 }
-            }
-          }
-        }
+        "campusSimulation": { "type": ["object", "null"] },
+        "evSimulation": { "type": ["object", "null"] },
+        "message": { "type": ["string", "null"] },
+        "code": { "type": ["string", "null"] }
       }
     }
   }

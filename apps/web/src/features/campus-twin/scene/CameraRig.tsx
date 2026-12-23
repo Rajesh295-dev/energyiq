@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import type { EvVehicleStateDto } from '../../../types/api';
 import { CAMPUS_CAMERA_PRESETS, type CampusSelectionId } from './CampusMasterplan';
 
 export interface CameraGoal {
@@ -11,20 +12,43 @@ export interface CameraGoal {
 
 interface CameraRigProps {
   goal: CameraGoal | null;
+  followedVehicle?: EvVehicleStateDto | null;
+  followEvActive?: boolean;
+  onUserInterrupt?: () => void;
   reducedMotion: boolean;
 }
 
+function easeInOutCubic(t: number): number {
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+}
+
 /**
- * Direct Three.js OrbitControls rig for the full 14-asset Gautam University campus.
- * Opens immediately on the elevated campus overview (no forced intro animation).
- * Cancels programmatic focus lerp on manual drag/zoom; snaps instantly for reduced-motion.
+ * Interruptible cinematic OrbitControls rig for Gautam University.
+ * - Opens cleanly on elevated campus overview (zero forced intro lock).
+ * - Smooth cubic-eased transitions between campus landmarks and EV hubs.
+ * - Optional Follow EV tracking mode with angled chase offset.
+ * - Immediately yields to manual drag/zoom; snaps cleanly for reduced-motion.
  */
-export function CameraRig({ goal, reducedMotion }: CameraRigProps) {
+export function CameraRig({
+  goal,
+  followedVehicle = null,
+  followEvActive = false,
+  onUserInterrupt,
+  reducedMotion,
+}: CameraRigProps) {
   const { camera, gl, invalidate } = useThree();
   const controlsRef = useRef<OrbitControls | null>(null);
-  const targetPosRef = useRef<THREE.Vector3 | null>(null);
-  const targetLookRef = useRef<THREE.Vector3 | null>(null);
+  const transitionRef = useRef<{
+    startPos: THREE.Vector3;
+    startTarget: THREE.Vector3;
+    endPos: THREE.Vector3;
+    endTarget: THREE.Vector3;
+    elapsed: number;
+    duration: number;
+  } | null>(null);
   const handledNonceRef = useRef<number>(-1);
+  const interruptRef = useRef(onUserInterrupt);
+  interruptRef.current = onUserInterrupt;
 
   useEffect(() => {
     const initial = CAMPUS_CAMERA_PRESETS.overview;
@@ -33,23 +57,23 @@ export function CameraRig({ goal, reducedMotion }: CameraRigProps) {
     controls.target.set(...initial.target);
     controls.enableDamping = !reducedMotion;
     controls.dampingFactor = 0.08;
-    controls.minDistance = 14;
-    controls.maxDistance = 200;
-    controls.maxPolarAngle = Math.PI / 2 - 0.05;
-    controls.minPolarAngle = 0.12;
+    controls.minDistance = 7;
+    controls.maxDistance = 205;
+    controls.maxPolarAngle = Math.PI / 2 - 0.04;
+    controls.minPolarAngle = 0.1;
     controls.panSpeed = 0.95;
     controls.rotateSpeed = 0.72;
     controls.zoomSpeed = 0.95;
 
     const handleChange = () => {
-      controls.target.x = THREE.MathUtils.clamp(controls.target.x, -74, 74);
-      controls.target.y = THREE.MathUtils.clamp(controls.target.y, 0.5, 28);
-      controls.target.z = THREE.MathUtils.clamp(controls.target.z, -58, 62);
+      controls.target.x = THREE.MathUtils.clamp(controls.target.x, -76, 76);
+      controls.target.y = THREE.MathUtils.clamp(controls.target.y, 0.35, 28);
+      controls.target.z = THREE.MathUtils.clamp(controls.target.z, -60, 64);
       invalidate();
     };
     const handleStart = () => {
-      targetPosRef.current = null;
-      targetLookRef.current = null;
+      transitionRef.current = null;
+      interruptRef.current?.();
     };
 
     controls.addEventListener('change', handleChange);
@@ -77,12 +101,19 @@ export function CameraRig({ goal, reducedMotion }: CameraRigProps) {
       camera.position.set(...preset.pos);
       controls.target.set(...preset.target);
       controls.update();
-      targetPosRef.current = null;
-      targetLookRef.current = null;
+      transitionRef.current = null;
       invalidate();
     } else {
-      targetPosRef.current = new THREE.Vector3(...preset.pos);
-      targetLookRef.current = new THREE.Vector3(...preset.target);
+      const dist = camera.position.distanceTo(new THREE.Vector3(...preset.pos));
+      const duration = THREE.MathUtils.clamp(0.55 + dist / 145, 0.65, 1.35);
+      transitionRef.current = {
+        startPos: camera.position.clone(),
+        startTarget: controls.target.clone(),
+        endPos: new THREE.Vector3(...preset.pos),
+        endTarget: new THREE.Vector3(...preset.target),
+        elapsed: 0,
+        duration,
+      };
       invalidate();
     }
   }, [goal, camera, invalidate, reducedMotion]);
@@ -90,21 +121,44 @@ export function CameraRig({ goal, reducedMotion }: CameraRigProps) {
   useFrame((_, delta) => {
     const controls = controlsRef.current;
     if (!controls) return;
-    const goalPos = targetPosRef.current;
-    const goalLook = targetLookRef.current;
-    if (!goalPos || !goalLook) return;
 
-    const step = 1 - Math.exp(-Math.min(delta, 0.05) * 6.5);
-    camera.position.lerp(goalPos, step);
-    controls.target.lerp(goalLook, step);
+    if (followEvActive && followedVehicle && followedVehicle.status !== 'EXITED') {
+      const lookX = followedVehicle.positionX;
+      const lookY = 0.85;
+      const lookZ = followedVehicle.positionZ;
+      const backX = Math.sin(followedVehicle.headingRad);
+      const backZ = Math.cos(followedVehicle.headingRad);
+      const desiredPos = new THREE.Vector3(lookX - backX * 10.5 + 3.8, 6.2, lookZ - backZ * 10.5 + 3.2);
+      const desiredLook = new THREE.Vector3(lookX, lookY, lookZ);
+      if (reducedMotion) {
+        camera.position.copy(desiredPos);
+        controls.target.copy(desiredLook);
+      } else {
+        const step = 1 - Math.exp(-Math.min(delta, 0.05) * 4.5);
+        camera.position.lerp(desiredPos, step);
+        controls.target.lerp(desiredLook, step);
+      }
+      controls.update();
+      invalidate();
+      return;
+    }
+
+    const anim = transitionRef.current;
+    if (!anim) return;
+
+    anim.elapsed += Math.min(delta, 0.05);
+    const rawT = Math.min(1, anim.elapsed / anim.duration);
+    const eased = easeInOutCubic(rawT);
+
+    camera.position.lerpVectors(anim.startPos, anim.endPos, eased);
+    controls.target.lerpVectors(anim.startTarget, anim.endTarget, eased);
     controls.update();
 
-    if (camera.position.distanceTo(goalPos) < 0.1 && controls.target.distanceTo(goalLook) < 0.1) {
-      camera.position.copy(goalPos);
-      controls.target.copy(goalLook);
+    if (rawT >= 1) {
+      camera.position.copy(anim.endPos);
+      controls.target.copy(anim.endTarget);
       controls.update();
-      targetPosRef.current = null;
-      targetLookRef.current = null;
+      transitionRef.current = null;
     } else {
       invalidate();
     }

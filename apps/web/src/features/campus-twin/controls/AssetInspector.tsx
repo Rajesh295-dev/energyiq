@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type {
   CampusSimulationResponse,
   CampusZoneStateDto,
@@ -8,9 +8,7 @@ import { CATEGORY_LABELS } from '../../../types/api';
 import {
   formatKw,
   getOccupancyStatus,
-  getShortBuildingName,
   parseBatterySocPct,
-  parseEvHubStats,
 } from '../lib/simMetrics';
 import {
   computeBuildingUtilization,
@@ -18,6 +16,7 @@ import {
   type RecordedSessionSample,
 } from '../lib/energyActivity';
 import { CampusEnergyActivityPanel } from './CampusEnergyActivityPanel';
+import { LiveEvActivityPanel } from './LiveEvActivityPanel';
 import { formatTemp } from '../lib/temperature';
 import { useTemperatureUnit } from '../lib/useTemperatureUnit';
 import type { CampusSelectionId } from '../scene/CampusMasterplan';
@@ -27,22 +26,30 @@ interface AssetInspectorProps {
   displayMinutes: number;
   recordedSamples: RecordedSessionSample[];
   selectedId: CampusSelectionId | null;
+  selectedVehicleId: string | null;
   onSelect: (id: CampusSelectionId) => void;
+  onSelectVehicle: (vehicleId: string | null) => void;
   onZoneOverride: (zoneId: string, mode: LightingEffectiveMode, dimPct?: number) => void;
   onClearOverrides: () => void;
   onResetSimulation: () => void;
+  onOpenMonitor?: () => void;
   isUpdating: boolean;
 }
 
-function PulseIcon() {
-  return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true" className="shrink-0">
-      <path d="M3 13h4l2.5-7 4 12 2.5-5H21" stroke="#1b7f37" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
+const BUILDING_OPTIONS: ReadonlyArray<{ id: CampusSelectionId; label: string }> = [
+  { id: 'bld-admin', label: 'Administration Hall' },
+  { id: 'bld-engineering', label: 'Engineering Hall' },
+  { id: 'bld-science', label: 'Science & Mathematics Complex' },
+  { id: 'bld-research-lab', label: 'Research Laboratory' },
+  { id: 'bld-library', label: 'Library' },
+  { id: 'bld-north-residence', label: 'Residence Hall North' },
+  { id: 'bld-south-residence', label: 'Residence Hall South' },
+  { id: 'bld-sports-center', label: 'Sports Center' },
+];
 
-function HallIcon({ className = 'w-5 h-5' }: { className?: string }) {
+const BUILDING_IDS: ReadonlySet<string> = new Set(BUILDING_OPTIONS.map((b) => b.id));
+
+function HallIcon({ className = 'w-4 h-4' }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
       <path d="M3 10L12 4l9 6M5 10v9M9 10v9M15 10v9M19 10v9M3 19h18" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" />
@@ -50,7 +57,7 @@ function HallIcon({ className = 'w-5 h-5' }: { className?: string }) {
   );
 }
 
-function SolarIcon({ className = 'w-5 h-5' }: { className?: string }) {
+function SolarIcon({ className = 'w-4 h-4' }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
       <path d="M5 17l2.5-9h9L19 17H5ZM6.5 12.5h11M12 8v9M9 20h6" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" />
@@ -58,7 +65,7 @@ function SolarIcon({ className = 'w-5 h-5' }: { className?: string }) {
   );
 }
 
-function BatteryIcon({ className = 'w-5 h-5' }: { className?: string }) {
+function BatteryIcon({ className = 'w-4 h-4' }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
       <rect x="3" y="7" width="16" height="10" rx="2" stroke="currentColor" strokeWidth="1.65" />
@@ -68,25 +75,7 @@ function BatteryIcon({ className = 'w-5 h-5' }: { className?: string }) {
   );
 }
 
-function CarIcon({ className = 'w-5 h-5' }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
-      <path d="M5 15l1.8-5.2A2 2 0 0 1 8.7 8.5h6.6a2 2 0 0 1 1.9 1.3L19 15M4 15h16v3.5a1 1 0 0 1-1 1h-1a1 1 0 0 1-1-1V17H7v1.5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V15Z" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx="7.5" cy="14" r="0.8" fill="currentColor" />
-      <circle cx="16.5" cy="14" r="0.8" fill="currentColor" />
-    </svg>
-  );
-}
-
-function BookIcon({ className = 'w-5 h-5' }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
-      <path d="M12 6.5C10.5 5 8 4.8 4.5 5.2v12.6C8 17.4 10.5 17.7 12 19.2c1.5-1.5 4-1.8 7.5-1.4V5.2C16 4.8 13.5 5 12 6.5ZM12 6.5v12.7" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-function BulbIcon({ className = 'w-5 h-5' }: { className?: string }) {
+function BulbIcon({ className = 'w-4 h-4' }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
       <path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.8 10.6c.7.6 1.2 1.4 1.3 2.4h5c.1-1 .6-1.8 1.3-2.4A6 6 0 0 0 12 3Z" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
@@ -94,9 +83,16 @@ function BulbIcon({ className = 'w-5 h-5' }: { className?: string }) {
   );
 }
 
-function ChevronRight() {
+function Chevron({ expanded }: { expanded: boolean }) {
   return (
-    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true" className="shrink-0 text-[#4c5a4c]">
+    <svg
+      width="13"
+      height="13"
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-hidden="true"
+      className={`shrink-0 text-[#4c5a4c] motion-safe:transition-transform ${expanded ? 'rotate-90' : ''}`}
+    >
       <path d="M6 3.5 10.5 8 6 12.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
@@ -116,7 +112,7 @@ function StatusChip({
     neutral: 'bg-[#ece9df] text-[#4c554c] border-[#d6d3c7]',
   }[tone];
   return (
-    <span className={`inline-flex shrink-0 items-center rounded-md border px-2 py-0.5 text-[10.5px] font-bold tracking-wide uppercase ${styles}`}>
+    <span className={`inline-flex shrink-0 items-center rounded-md border px-1.5 py-[1px] text-[9.5px] font-bold tracking-wide uppercase ${styles}`}>
       {label}
     </span>
   );
@@ -138,10 +134,10 @@ function LightSwitchRow({
   const isOn = zone.activeDimPct > 5;
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-1.5">
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 text-[14px] font-medium text-[#1e291f]">
-          <BulbIcon className="h-[19px] w-[19px] text-[#4f5d50]" />
+        <div className="flex items-center gap-2 text-[12px] font-medium text-[#1e291f]">
+          <BulbIcon className="h-[16px] w-[16px] text-[#4f5d50]" />
           <span>{label}</span>
         </div>
         <button
@@ -163,7 +159,7 @@ function LightSwitchRow({
 
       {showModeButtons && (
         <div className="flex items-center justify-between gap-1.5 pl-6">
-          <span className="whitespace-nowrap text-[10.5px] font-medium text-[#546054] tabular-nums">
+          <span className="whitespace-nowrap text-[10px] font-medium text-[#546054] tabular-nums">
             {zone.activePowerKw.toFixed(1)} kW &middot; {zone.activeDimPct.toFixed(0)}%
           </span>
           <div className="flex shrink-0 gap-0.5" role="group" aria-label={`${label} lighting mode`}>
@@ -208,279 +204,460 @@ function LightSwitchRow({
 }
 
 /**
- * Authoritative right-side "Live campus activity" panel matching the owner-approved reference image.
- * Default card displays Central Knowledge Library (or user-selected asset) with clean toggle switches,
- * while keeping AUTO/ON/OFF/DIM, outdoor lighting zones, and all 8 buildings cleanly accessible.
+ * Right-side "Live campus activity" inspector matching the Phase 3A layout:
+ * 1. Integrated top campus energy overview (`⚡ Live campus activity` + status pill, Demand/Grid import,
+ *    utilization meter, Available/Cap, compact 24h Demand/Solar/Grid trend graph).
+ * 2. Consolidated expandable `Buildings` section (All Buildings + 8 campus buildings dropdown, synced
+ *    bidirectionally with 3D selection & camera focus, zero bulk mutations).
+ * 3. Independent expandable `Solar array` and `Battery` sections (collapsed by default).
+ * 4. Unified expandable `Live EV Activity` section (expanded by default) with 26-port telemetry,
+ *    Hub A (16) & Hub B (10) segmented indicators, combined kW, <= 6 diverse vehicles, and Monitor link.
+ * 5. Preserved bottom `Outdoor lighting | Auto All | Reset` footer.
  */
 export function AssetInspector({
   sim,
   displayMinutes,
   recordedSamples,
   selectedId,
+  selectedVehicleId,
   onSelect,
+  onSelectVehicle,
   onZoneOverride,
   onClearOverrides,
   onResetSimulation,
+  onOpenMonitor,
   isUpdating,
 }: AssetInspectorProps) {
+  // Mutually exclusive asset sections (all collapsed by default so Live EV Activity gets primary vertical space)
+  const [expandedAssetRow, setExpandedAssetRow] = useState<'buildings' | 'solar' | 'battery' | null>(null);
+  const buildingsExpanded = expandedAssetRow === 'buildings';
+  const solarExpanded = expandedAssetRow === 'solar';
+  const batteryExpanded = expandedAssetRow === 'battery';
+  const [evExpanded, setEvExpanded] = useState(true);
   const [showAdvancedModes, setShowAdvancedModes] = useState(false);
   const [showAllOutdoor, setShowAllOutdoor] = useState(false);
   const [tempUnit] = useTemperatureUnit();
 
+  const selectedBuildingId =
+    selectedId && BUILDING_IDS.has(selectedId) ? selectedId : null;
+
+  // Synchronize canvas/2D clicks smoothly to the matching expandable section
+  useEffect(() => {
+    if (selectedId && BUILDING_IDS.has(selectedId)) {
+      setExpandedAssetRow('buildings');
+    } else if (selectedId === 'solar-west-canopy') {
+      setExpandedAssetRow('solar');
+    } else if (selectedId === 'bess-central-01') {
+      setExpandedAssetRow('battery');
+    } else if (selectedId === 'ev-west-hub' || selectedId === 'ev-south-hub') {
+      setEvExpanded(true);
+    }
+  }, [selectedId]);
+
+  useEffect(() => {
+    if (selectedVehicleId) {
+      setEvExpanded(true);
+    }
+  }, [selectedVehicleId]);
+
   const zoneById = new Map((sim?.zones ?? []).map((z) => [z.zoneId, z]));
   const outdoorZones = (sim?.zones ?? []).filter((z) => z.assetId === null);
+  const buildings = sim?.buildings ?? [];
 
-  // Determine which asset powers the bottom detail card (defaults to Library like the reference image!)
-  const activeCardId: CampusSelectionId =
-    selectedId && selectedId !== 'overview' && selectedId !== 'entrance'
-      ? selectedId
-      : 'bld-library';
+  const isContextualAsset =
+    Boolean(selectedId) &&
+    selectedId !== 'overview' &&
+    selectedId !== 'entrance' &&
+    !BUILDING_IDS.has(selectedId as string) &&
+    selectedId !== 'solar-west-canopy' &&
+    selectedId !== 'bess-central-01' &&
+    selectedId !== 'ev-west-hub' &&
+    selectedId !== 'ev-south-hub';
 
-  const activeBuilding =
-    sim?.buildings.find((b) => b.assetId === activeCardId) ??
-    sim?.buildings.find((b) => b.assetId === 'bld-library') ??
-    sim?.buildings[0];
-  const selectedEnergy = sim?.energyAssets.find((e) => e.assetId === activeCardId);
-  const selectedOutdoor = sim?.zones.find((z) => z.zoneId === activeCardId && z.assetId === null);
+  const contextEnergy = isContextualAsset
+    ? sim?.energyAssets.find((e) => e.assetId === selectedId)
+    : undefined;
+  const contextOutdoor = isContextualAsset
+    ? sim?.zones.find((z) => z.zoneId === selectedId && z.assetId === null)
+    : undefined;
 
-  const isEnergyCard = Boolean(selectedEnergy && activeCardId !== activeBuilding?.assetId);
-  const isOutdoorCard = Boolean(selectedOutdoor && !isEnergyCard);
-
-  const eng = sim?.buildings.find((b) => b.assetId === 'bld-engineering');
-  const lib = sim?.buildings.find((b) => b.assetId === 'bld-library');
-  const libInt = zoneById.get('lzn-lib-interior');
-  const evStats = parseEvHubStats(sim);
   const batterySoc = parseBatterySocPct(sim);
   const occupancyLabel = getOccupancyStatus(sim);
 
-  const activityRows: Array<{
-    id: CampusSelectionId;
-    label: string;
-    icon: React.ReactNode;
-    status: string;
-    tone: 'green' | 'violet' | 'amber' | 'neutral';
-  }> = [
-    {
-      id: 'bld-engineering',
-      label: 'Engineering Hall',
-      icon: <HallIcon className="h-[19px] w-[19px]" />,
-      status: eng && eng.totalDemandKw > 250 ? occupancyLabel : 'STANDBY',
-      tone: eng && eng.totalDemandKw > 250 ? 'green' : 'neutral',
-    },
-    {
-      id: 'solar-west-canopy',
-      label: 'Solar array',
-      icon: <SolarIcon className="h-[19px] w-[19px]" />,
-      status: (sim?.solarGenerationKw ?? 0) > 10 ? 'GENERATING' : 'IDLE',
-      tone: (sim?.solarGenerationKw ?? 0) > 10 ? 'green' : 'neutral',
-    },
-    {
-      id: 'bess-central-01',
-      label: 'Battery',
-      icon: <BatteryIcon className="h-[19px] w-[19px]" />,
-      status: batterySoc !== null ? `STANDBY ${batterySoc}%` : 'STANDBY',
-      tone: 'violet',
-    },
-    {
-      id: 'ev-west-hub',
-      label: 'EV hub',
-      icon: <CarIcon className="h-[19px] w-[19px]" />,
-      status: evStats.total > 0 ? `${evStats.active}/${evStats.total} CHARGING` : 'ACTIVE',
-      tone: evStats.active > 0 ? 'green' : 'neutral',
-    },
-    {
-      id: 'bld-library',
-      label: 'Library',
-      icon: <BookIcon className="h-[19px] w-[19px]" />,
-      status:
-        libInt && libInt.activeDimPct > 5
-          ? libInt.effectiveMode === 'DIM'
-            ? 'DIMMED'
-            : 'LIGHTS ON'
-          : lib && lib.interiorLightingKw > 0
-            ? 'LIGHTS ON'
-            : 'LIGHTS OFF',
-      tone: libInt && libInt.activeDimPct > 5 ? 'green' : 'neutral',
-    },
-  ];
+  // Authoritative aggregate metrics across campus buildings (derived strictly from backend state)
+  const totalBuildings = buildings.length;
+  const combinedDemandKw = buildings.reduce((sum, b) => sum + b.totalDemandKw, 0);
+  const combinedRatedKw = buildings.reduce((sum, b) => sum + b.ratedLoadKw, 0);
+  const combinedUtilPct = combinedRatedKw > 0 ? Math.min(100, (combinedDemandKw / combinedRatedKw) * 100) : 0;
+  const occupiedCount = buildings.filter(
+    (b) => b.category === 'RESIDENCE' || (sim?.occupancyFactor ?? 0) >= 0.2,
+  ).length;
+  const intOnCount = buildings.filter((b) => (zoneById.get(b.interiorZoneId)?.activeDimPct ?? 0) > 5).length;
+  const intDimCount = buildings.filter((b) => {
+    const z = zoneById.get(b.interiorZoneId);
+    return z?.effectiveMode === 'DIM' && z.activeDimPct > 5;
+  }).length;
+  const extOnCount = buildings.filter((b) => (zoneById.get(b.exteriorZoneId)?.activeDimPct ?? 0) > 5).length;
+  const extDimCount = buildings.filter((b) => {
+    const z = zoneById.get(b.exteriorZoneId);
+    return z?.effectiveMode === 'DIM' && z.activeDimPct > 5;
+  }).length;
 
-  const cardIntZone = activeBuilding ? zoneById.get(activeBuilding.interiorZoneId) : undefined;
-  const cardExtZone = activeBuilding ? zoneById.get(activeBuilding.exteriorZoneId) : undefined;
-  const cardLightsOn = (cardIntZone?.activeDimPct ?? 0) > 5 || (cardExtZone?.activeDimPct ?? 0) > 5;
+  const handleBuildingDropdownChange = (value: string) => {
+    onSelectVehicle(null);
+    setExpandedAssetRow('buildings');
+    if (value === 'ALL') {
+      onSelect('overview');
+    } else {
+      onSelect(value as CampusSelectionId);
+    }
+  };
+
+  const renderInlineBuildingsPanel = () => {
+    const selectedBld = selectedBuildingId
+      ? buildings.find((b) => b.assetId === selectedBuildingId)
+      : undefined;
+
+    return (
+      <div className="space-y-2 border-t border-[#d8e3d2] px-2.5 pb-2.5 pt-2">
+        <label className="block">
+          <span className="sr-only">Select building</span>
+          <select
+            aria-label="Select building"
+            data-testid="building-selector"
+            value={selectedBuildingId ?? 'ALL'}
+            onChange={(e) => handleBuildingDropdownChange(e.target.value)}
+            className="w-full cursor-pointer rounded-lg border border-[#c6d6c1] bg-[#fcfbf6] px-2 py-1 text-[11.5px] font-semibold text-[#1a241b] focus:border-[#145a32] focus:outline-none focus:ring-2 focus:ring-[#145a32]/25"
+          >
+            <option value="ALL">All Buildings</option>
+            {BUILDING_OPTIONS.map((opt) => (
+              <option key={opt.id} value={opt.id}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        {!selectedBuildingId ? (
+          <div className="space-y-1.5" data-testid="all-buildings-summary">
+            <dl className="grid grid-cols-2 gap-y-0.5 text-[11px]">
+              <dt className="font-medium text-[#4a564a]">Combined load</dt>
+              <dd className="text-right font-bold tabular-nums text-[#1a241b]">
+                {combinedDemandKw.toFixed(1)} kW
+              </dd>
+              <dt className="font-medium text-[#4a564a]">Utilization</dt>
+              <dd className="text-right font-semibold tabular-nums text-[#1a592d]">
+                {combinedUtilPct.toFixed(0)}% of {formatKw(combinedRatedKw)}
+              </dd>
+              <dt
+                className="font-medium text-[#4a564a]"
+                title="Derived from authoritative campus occupancyFactor and building category."
+              >
+                Occupied buildings
+              </dt>
+              <dd className="text-right font-semibold tabular-nums text-[#1f2c21]">
+                {occupiedCount}/{totalBuildings} ({occupancyLabel})
+              </dd>
+              <dt className="font-medium text-[#4a564a]">Interior lighting</dt>
+              <dd className="text-right font-semibold tabular-nums text-[#1f2c21]">
+                {intOnCount}/{totalBuildings} ON{intDimCount > 0 ? ` · ${intDimCount} DIM` : ''}
+              </dd>
+              <dt className="font-medium text-[#4a564a]">Exterior lighting</dt>
+              <dd className="text-right font-semibold tabular-nums text-[#1f2c21]">
+                {extOnCount}/{totalBuildings} ON{extDimCount > 0 ? ` · ${extDimCount} DIM` : ''}
+              </dd>
+            </dl>
+            <div
+              role="progressbar"
+              aria-label="Combined building rated capacity utilization"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(combinedUtilPct)}
+              className="h-1.5 w-full overflow-hidden rounded-full bg-[#dce3d8]"
+            >
+              <div
+                className="h-full rounded-full bg-[#1b7f37] motion-safe:transition-all motion-safe:duration-300"
+                style={{ width: `${Math.max(combinedDemandKw > 0 ? 2 : 0, combinedUtilPct)}%` }}
+              />
+            </div>
+          </div>
+        ) : selectedBld ? (() => {
+          const bUtil = computeBuildingUtilization(selectedBld);
+          const intZone = zoneById.get(selectedBld.interiorZoneId);
+          const extZone = zoneById.get(selectedBld.exteriorZoneId);
+          return (
+            <div className="space-y-1.5" data-testid="selected-building-inspector">
+              <dl className="grid grid-cols-2 gap-y-0.5 text-[11px]">
+                <dt className="font-medium text-[#4a564a]">Live load</dt>
+                <dd className="text-right font-bold tabular-nums text-[#1a241b]">
+                  {selectedBld.totalDemandKw.toFixed(1)} kW
+                </dd>
+                <dt className="font-medium text-[#4a564a]">Occupancy</dt>
+                <dd className="text-right font-semibold uppercase tracking-wide text-[#1f2c21]">
+                  {occupancyLabel}
+                </dd>
+                <dt className="font-medium text-[#4a564a]">Utilization</dt>
+                <dd className="text-right font-semibold tabular-nums text-[#1a592d]">
+                  {bUtil.pct.toFixed(0)}% of {bUtil.capacityText.replace(' rated', '')}
+                </dd>
+              </dl>
+
+              <div className="space-y-1.5 border-t border-[#dde3d8] pt-1.5">
+                {intZone && (
+                  <LightSwitchRow
+                    zone={intZone}
+                    label="Interior Lighting"
+                    onZoneOverride={onZoneOverride}
+                    isUpdating={isUpdating}
+                    showModeButtons={showAdvancedModes}
+                  />
+                )}
+                {extZone && (
+                  <LightSwitchRow
+                    zone={extZone}
+                    label="Exterior Lighting"
+                    onZoneOverride={onZoneOverride}
+                    isUpdating={isUpdating}
+                    showModeButtons={showAdvancedModes}
+                  />
+                )}
+              </div>
+
+              <div className="flex items-center justify-between border-t border-[#dde3d8] pt-1 text-[10px] text-[#556155]">
+                <button
+                  type="button"
+                  onClick={() => setShowAdvancedModes((v) => !v)}
+                  className="cursor-pointer font-semibold text-[#1a6130] hover:underline"
+                >
+                  {showAdvancedModes ? 'Hide lighting modes' : 'Show lighting modes'}
+                </button>
+                <span className="tabular-nums">Rated {formatKw(selectedBld.ratedLoadKw)}</span>
+              </div>
+            </div>
+          );
+        })() : (
+          <p className="text-[10px] text-[#556155]">Building telemetry unavailable in current snapshot.</p>
+        )}
+      </div>
+    );
+  };
+
+  const renderInlineEnergyDetails = (assetId: 'solar-west-canopy' | 'bess-central-01') => {
+    const asset = sim?.energyAssets.find((e) => e.assetId === assetId);
+    if (!sim || !asset) return null;
+    const eUtil = computeEnergyAssetUtilization(sim, asset);
+
+    return (
+      <div className="space-y-1.5 border-t border-[#d8e3d2] px-2.5 pb-2.5 pt-2">
+        <dl className="grid grid-cols-2 gap-y-0.5 text-[11px]">
+          <dt className="text-[#4a564a]">Rated capacity</dt>
+          <dd className="text-right font-semibold">{asset.ratedCapacityLabel}</dd>
+          <dt className="text-[#4a564a]">Live output / load</dt>
+          <dd className="text-right font-bold tabular-nums">{asset.currentPowerKw.toFixed(1)} kW</dd>
+          {eUtil && (
+            <>
+              <dt className="text-[#4a564a]">{eUtil.label}</dt>
+              <dd className="text-right font-semibold tabular-nums text-[#1a592d]">
+                {eUtil.currentText.includes('%')
+                  ? eUtil.currentText
+                  : `${eUtil.currentText} (${eUtil.pct.toFixed(0)}%)`}
+              </dd>
+            </>
+          )}
+        </dl>
+        {eUtil && (
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#dce3d8]">
+            <div
+              className="h-full rounded-full motion-safe:transition-all motion-safe:duration-300"
+              style={{
+                width: `${Math.max(2, eUtil.pct)}%`,
+                backgroundColor: eUtil.tone === 'violet' ? '#7c4dff' : '#1b7f37',
+              }}
+            />
+          </div>
+        )}
+        <p className="text-[10px] leading-snug text-[#4e5a4e]">{eUtil?.note ?? asset.detailNote}</p>
+      </div>
+    );
+  };
 
   return (
     <aside
       aria-label="Live campus activity and lighting inspector"
-      className="flex h-full flex-col gap-1 rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] p-2 shadow-[var(--eiq-shadow-sm)] lg:overflow-y-auto min-[1440px]:gap-2 min-[1440px]:p-3"
+      className="flex h-full min-h-0 flex-col gap-2 overflow-y-auto rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] p-2.5 shadow-[var(--eiq-shadow-sm)]"
     >
-      {/* Header */}
-      <div className="flex items-center gap-2 px-0.5">
-        <PulseIcon />
-        <h2 className="text-[15px] font-bold tracking-tight text-[#1a241b] min-[1440px]:text-[17.5px]">Live campus activity</h2>
+      {/* 1. Integrated Top Energy Overview (heading + status + meter + capacity + 24h graph) */}
+      <CampusEnergyActivityPanel
+        sim={sim}
+        displayMinutes={displayMinutes}
+        recordedSamples={recordedSamples}
+        variant="integrated"
+      />
+
+      {/* 2. Consolidated Buildings + Solar Array + Battery */}
+      <div className="space-y-1" data-testid="asset-accordion-list">
+        {/* Buildings */}
+        <section
+          className={`overflow-hidden rounded-xl border transition-colors ${
+            buildingsExpanded ? 'border-[#c5dac0] bg-[#eef5ea]' : 'border-[#e4e2d6] bg-[#fcfbf6]'
+          }`}
+        >
+          <button
+            type="button"
+            aria-expanded={buildingsExpanded}
+            aria-controls="inspector-panel-buildings"
+            onClick={() => setExpandedAssetRow((prev) => (prev === 'buildings' ? null : 'buildings'))}
+            className={`flex w-full cursor-pointer items-center justify-between gap-2 px-2 py-1.5 text-left transition-colors ${
+              buildingsExpanded ? 'font-bold text-[#142516]' : 'text-[#212b22] hover:bg-[#f2f1e8]'
+            }`}
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              <span className={buildingsExpanded ? 'text-[#19612d]' : 'text-[#4f5b50]'}>
+                <HallIcon className="h-[17px] w-[17px]" />
+              </span>
+              <span className="truncate text-[12px] min-[1440px]:text-[13px]">Buildings</span>
+            </span>
+            <span className="flex shrink-0 items-center gap-1">
+              <StatusChip
+                label={totalBuildings > 0 ? `${occupiedCount}/${totalBuildings} OCC.` : occupancyLabel}
+                tone={occupiedCount > 0 && (sim?.occupancyFactor ?? 0) >= 0.45 ? 'green' : 'neutral'}
+              />
+              <Chevron expanded={buildingsExpanded} />
+            </span>
+          </button>
+
+          {buildingsExpanded && sim && (
+            <div id="inspector-panel-buildings" role="region" aria-label="Buildings details">
+              {renderInlineBuildingsPanel()}
+            </div>
+          )}
+        </section>
+
+        {/* Solar array */}
+        <section
+          className={`overflow-hidden rounded-xl border transition-colors ${
+            solarExpanded ? 'border-[#c5dac0] bg-[#eef5ea]' : 'border-[#e4e2d6] bg-[#fcfbf6]'
+          }`}
+        >
+          <button
+            type="button"
+            aria-expanded={solarExpanded}
+            aria-controls="inspector-panel-solar"
+            onClick={() => {
+              const next = expandedAssetRow !== 'solar';
+              setExpandedAssetRow(next ? 'solar' : null);
+              if (next) onSelect('solar-west-canopy');
+            }}
+            className={`flex w-full cursor-pointer items-center justify-between gap-2 px-2 py-1.5 text-left transition-colors ${
+              solarExpanded ? 'font-bold text-[#142516]' : 'text-[#212b22] hover:bg-[#f2f1e8]'
+            }`}
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              <span className={solarExpanded ? 'text-[#19612d]' : 'text-[#4f5b50]'}>
+                <SolarIcon className="h-[17px] w-[17px]" />
+              </span>
+              <span className="truncate text-[12px] min-[1440px]:text-[13px]">Solar array</span>
+            </span>
+            <span className="flex shrink-0 items-center gap-1">
+              <StatusChip
+                label={(sim?.solarGenerationKw ?? 0) > 10 ? 'GENERATING' : 'IDLE'}
+                tone={(sim?.solarGenerationKw ?? 0) > 10 ? 'green' : 'neutral'}
+              />
+              <Chevron expanded={solarExpanded} />
+            </span>
+          </button>
+
+          {solarExpanded && sim && (
+            <div id="inspector-panel-solar" role="region" aria-label="Solar array details">
+              {renderInlineEnergyDetails('solar-west-canopy')}
+            </div>
+          )}
+        </section>
+
+        {/* Battery */}
+        <section
+          className={`overflow-hidden rounded-xl border transition-colors ${
+            batteryExpanded ? 'border-[#c5dac0] bg-[#eef5ea]' : 'border-[#e4e2d6] bg-[#fcfbf6]'
+          }`}
+        >
+          <button
+            type="button"
+            aria-expanded={batteryExpanded}
+            aria-controls="inspector-panel-battery"
+            onClick={() => {
+              const next = expandedAssetRow !== 'battery';
+              setExpandedAssetRow(next ? 'battery' : null);
+              if (next) onSelect('bess-central-01');
+            }}
+            className={`flex w-full cursor-pointer items-center justify-between gap-2 px-2 py-1.5 text-left transition-colors ${
+              batteryExpanded ? 'font-bold text-[#142516]' : 'text-[#212b22] hover:bg-[#f2f1e8]'
+            }`}
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              <span className={batteryExpanded ? 'text-[#19612d]' : 'text-[#4f5b50]'}>
+                <BatteryIcon className="h-[17px] w-[17px]" />
+              </span>
+              <span className="truncate text-[12px] min-[1440px]:text-[13px]">Battery</span>
+            </span>
+            <span className="flex shrink-0 items-center gap-1">
+              <StatusChip
+                label={batterySoc !== null ? `STANDBY ${batterySoc}%` : 'STANDBY'}
+                tone="violet"
+              />
+              <Chevron expanded={batteryExpanded} />
+            </span>
+          </button>
+
+          {batteryExpanded && sim && (
+            <div id="inspector-panel-battery" role="region" aria-label="Battery details">
+              {renderInlineEnergyDetails('bess-central-01')}
+            </div>
+          )}
+        </section>
       </div>
 
-      {/* Primary 5-row Activity List matching reference image */}
-      <ul className="divide-y divide-[#e4e2d6]" role="list">
-        {activityRows.map((row) => {
-          const isSelected = activeCardId === row.id;
-          return (
-            <li key={row.id}>
-              <button
-                type="button"
-                onClick={() => onSelect(row.id)}
-                className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-2 py-[2.5px] text-left transition-colors min-[1440px]:px-2.5 min-[1440px]:py-1.5 ${
-                  isSelected
-                    ? 'bg-[#e3f1dc] font-bold text-[#142516]'
-                    : 'text-[#212b22] hover:bg-[#f0efe6]'
-                }`}
-              >
-                <span className="flex min-w-0 items-center gap-2">
-                  <span className={isSelected ? 'text-[#19612d]' : 'text-[#4f5b50]'}>{row.icon}</span>
-                  <span className="truncate text-[12.5px] min-[1440px]:text-[13.5px]">{row.label}</span>
-                </span>
-                <span className="flex shrink-0 items-center gap-1">
-                  <StatusChip label={row.status} tone={row.tone} />
-                  <ChevronRight />
-                </span>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
+      {/* 3. Unified Expandable Live EV Activity Section (expanded by default) */}
+      <LiveEvActivityPanel
+        evSim={sim?.evSimulation}
+        expanded={evExpanded}
+        onToggleExpanded={() => setEvExpanded((v) => !v)}
+        selectedVehicleId={selectedVehicleId}
+        onSelectVehicle={onSelectVehicle}
+        onFocusHub={(hubId) => onSelect(hubId)}
+        onOpenMonitor={onOpenMonitor}
+      />
 
-      {/* Selected Asset Detail Card */}
-      {sim && !isEnergyCard && !isOutdoorCard && activeBuilding && (() => {
-        const bUtil = computeBuildingUtilization(activeBuilding);
-        return (
-          <section
-            aria-live="polite"
-            className="space-y-1 rounded-2xl border border-[#dbe4d6] bg-[#f1f5ed] p-2 shadow-[var(--eiq-shadow-sm)] min-[1440px]:space-y-2 min-[1440px]:p-3"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-2">
-                <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#dce9d8] text-[#1a5e2d] min-[1440px]:h-8 min-[1440px]:w-8">
-                  {activeBuilding.assetId === 'bld-library' ? (
-                    <BookIcon className="h-[14px] w-[14px] min-[1440px]:h-[16px] min-[1440px]:w-[16px]" />
-                  ) : (
-                    <HallIcon className="h-[14px] w-[14px] min-[1440px]:h-[16px] min-[1440px]:w-[16px]" />
-                  )}
-                </span>
-                <h3 className="truncate text-[13.5px] font-bold tracking-tight text-[#1a241b] min-[1440px]:text-[15.5px]">
-                  {getShortBuildingName(activeBuilding.assetId, activeBuilding.name)}
-                </h3>
-              </div>
-              <StatusChip
-                label={cardLightsOn ? 'LIGHTS ON' : 'LIGHTS OFF'}
-                tone={cardLightsOn ? 'green' : 'neutral'}
-              />
-            </div>
-
-            <dl className="grid grid-cols-2 gap-y-0.5 border-y border-[#dde3d8] py-1 text-[11.5px] min-[1440px]:py-1.5 min-[1440px]:text-[12px]">
-              <dt className="font-medium text-[#4a564a]">Live load</dt>
-              <dd className="text-right font-bold tabular-nums text-[#1a241b]">
-                {activeBuilding.totalDemandKw.toFixed(1)} kW
-              </dd>
-              <dt className="font-medium text-[#4a564a]">Occupancy</dt>
-              <dd className="text-right font-semibold uppercase tracking-wide text-[#1f2c21]">
-                {occupancyLabel}
-              </dd>
-              <dt className="font-medium text-[#4a564a]">Utilization</dt>
-              <dd className="text-right font-semibold tabular-nums text-[#1a592d]">
-                {bUtil.pct.toFixed(0)}% of {bUtil.capacityText.replace(' rated', '')}
-              </dd>
-            </dl>
-
-            <div className="space-y-1">
-              {cardIntZone && (
-                <LightSwitchRow
-                  zone={cardIntZone}
-                  label="Interior Lighting"
-                  onZoneOverride={onZoneOverride}
-                  isUpdating={isUpdating}
-                  showModeButtons={showAdvancedModes}
-                />
-              )}
-              {cardExtZone && (
-                <LightSwitchRow
-                  zone={cardExtZone}
-                  label="Exterior Lighting"
-                  onZoneOverride={onZoneOverride}
-                  isUpdating={isUpdating}
-                  showModeButtons={showAdvancedModes}
-                />
-              )}
-            </div>
-
-            <div className="flex items-center justify-between border-t border-[#dde3d8] pt-0.5 text-[10px] text-[#556155]">
-              <button
-                type="button"
-                onClick={() => setShowAdvancedModes((v) => !v)}
-                className="cursor-pointer font-semibold text-[#1a6130] hover:underline"
-              >
-                {showAdvancedModes ? 'Hide lighting modes' : 'Show lighting modes'}
-              </button>
-              <span className="tabular-nums">Rated {formatKw(activeBuilding.ratedLoadKw)}</span>
-            </div>
-          </section>
-        );
-      })()}
-
-      {/* Energy Asset Detail Card */}
-      {sim && isEnergyCard && selectedEnergy && (() => {
-        const eUtil = computeEnergyAssetUtilization(sim, selectedEnergy);
-        return (
-          <section
-            aria-live="polite"
-            className="space-y-2 rounded-2xl border border-[#dbe4d6] bg-[#f1f5ed] p-3 shadow-[var(--eiq-shadow-sm)]"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-[15px] font-bold text-[#1a241b]">{selectedEnergy.name}</h3>
-              <StatusChip label={CATEGORY_LABELS[selectedEnergy.category]} tone="violet" />
-            </div>
-            <dl className="grid grid-cols-2 gap-y-1 border-y border-[#dde3d8] py-1.5 text-[12px]">
-              <dt className="text-[#4a564a]">Rated capacity</dt>
-              <dd className="text-right font-semibold">{selectedEnergy.ratedCapacityLabel}</dd>
-              <dt className="text-[#4a564a]">Live output / load</dt>
-              <dd className="text-right font-bold tabular-nums">{selectedEnergy.currentPowerKw.toFixed(1)} kW</dd>
-              {eUtil && (
-                <>
-                  <dt className="text-[#4a564a]">{eUtil.label}</dt>
-                  <dd className="text-right font-semibold tabular-nums text-[#1a592d]">
-                    {eUtil.currentText.includes('%')
-                      ? eUtil.currentText
-                      : `${eUtil.currentText} (${eUtil.pct.toFixed(0)}%)`}
-                  </dd>
-                </>
-              )}
-            </dl>
-            {eUtil && (
-              <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#dce3d8]">
-                <div
-                  className="h-full rounded-full motion-safe:transition-all motion-safe:duration-300"
-                  style={{
-                    width: `${Math.max(2, eUtil.pct)}%`,
-                    backgroundColor: eUtil.tone === 'violet' ? '#7c4dff' : '#1b7f37',
-                  }}
-                />
-              </div>
-            )}
-            <p className="text-[11px] leading-snug text-[#4e5a4e]">
-              {eUtil?.note ?? selectedEnergy.detailNote}
-            </p>
-          </section>
-        );
-      })()}
-
-      {/* Outdoor Lighting Zone Card */}
-      {sim && isOutdoorCard && selectedOutdoor && (
+      {/* Contextual detail panel when another infrastructure/outdoor item is clicked in 3D/2D */}
+      {sim && contextEnergy && (
         <section
           aria-live="polite"
-          className="space-y-2 rounded-2xl border border-[#dbe4d6] bg-[#f1f5ed] p-3 shadow-[var(--eiq-shadow-sm)]"
+          className="space-y-1.5 rounded-xl border border-[#c5dac0] bg-[#eef5ea] p-2 shadow-[var(--eiq-shadow-sm)]"
         >
-          <h3 className="text-[15px] font-bold text-[#1a241b]">{selectedOutdoor.name}</h3>
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="truncate text-[12.5px] font-bold text-[#1a241b]">{contextEnergy.name}</h3>
+            <StatusChip label={CATEGORY_LABELS[contextEnergy.category]} tone="violet" />
+          </div>
+          <dl className="grid grid-cols-2 gap-y-0.5 text-[10.5px]">
+            <dt className="text-[#4a564a]">Rated capacity</dt>
+            <dd className="text-right font-semibold">{contextEnergy.ratedCapacityLabel}</dd>
+            <dt className="text-[#4a564a]">Live output / load</dt>
+            <dd className="text-right font-bold tabular-nums">{contextEnergy.currentPowerKw.toFixed(1)} kW</dd>
+          </dl>
+          <p className="text-[10px] text-[#4e5a4e]">
+            {computeEnergyAssetUtilization(sim, contextEnergy)?.note ?? contextEnergy.detailNote}
+          </p>
+        </section>
+      )}
+
+      {sim && contextOutdoor && !contextEnergy && (
+        <section
+          aria-live="polite"
+          className="space-y-1.5 rounded-xl border border-[#c5dac0] bg-[#eef5ea] p-2 shadow-[var(--eiq-shadow-sm)]"
+        >
+          <h3 className="text-[12.5px] font-bold text-[#1a241b]">{contextOutdoor.name}</h3>
           <LightSwitchRow
-            zone={selectedOutdoor}
-            label={selectedOutdoor.name.replace('Campus Avenue ', '')}
+            zone={contextOutdoor}
+            label={contextOutdoor.name.replace('Campus Avenue ', '')}
             onZoneOverride={onZoneOverride}
             isUpdating={isUpdating}
             showModeButtons={true}
@@ -488,16 +665,7 @@ export function AssetInspector({
         </section>
       )}
 
-      {/* Campus-Wide Live Power Utilization Meter & Compact 24h Dynamic Energy Trend Chart */}
-      {sim && (
-        <CampusEnergyActivityPanel
-          sim={sim}
-          displayMinutes={displayMinutes}
-          recordedSamples={recordedSamples}
-        />
-      )}
-
-      {/* Collapsible Outdoor Lighting & All Buildings Drawer (keeps default panel serene!) */}
+      {/* 4. Preserved Outdoor Lighting | Auto All | Reset Footer */}
       {sim && (
         <div className="mt-auto space-y-1.5 border-t border-[#e4e2d6] pt-1.5">
           <div className="flex items-center justify-between gap-2">
@@ -505,16 +673,18 @@ export function AssetInspector({
               type="button"
               onClick={() => setShowAllOutdoor((v) => !v)}
               aria-expanded={showAllOutdoor}
-              className="cursor-pointer whitespace-nowrap text-[11px] font-semibold text-[#1a592d] hover:underline"
+              className="cursor-pointer whitespace-nowrap text-[10.5px] font-semibold text-[#1a592d] hover:underline"
             >
-              {showAllOutdoor ? 'Hide details' : `Outdoor (${outdoorZones.length}) & buildings (${sim.buildings.length})`}
+              {showAllOutdoor
+                ? 'Hide outdoor lighting'
+                : `Outdoor lighting (${outdoorZones.length})`}
             </button>
             <div className="flex shrink-0 items-center gap-1">
               <button
                 type="button"
                 onClick={onClearOverrides}
                 disabled={isUpdating}
-                className="cursor-pointer whitespace-nowrap rounded-full border border-[#d6d3c5] bg-[#f6f4ec] px-2 py-0.5 text-[10px] font-semibold text-[#2d382e] hover:bg-[#e8e5d8]"
+                className="cursor-pointer whitespace-nowrap rounded-full border border-[#d6d3c5] bg-[#f6f4ec] px-2 py-0.5 text-[9.5px] font-semibold text-[#2d382e] hover:bg-[#e8e5d8]"
               >
                 Auto All
               </button>
@@ -522,7 +692,7 @@ export function AssetInspector({
                 type="button"
                 onClick={onResetSimulation}
                 disabled={isUpdating}
-                className="cursor-pointer whitespace-nowrap rounded-full border border-[#d6d3c5] bg-[#f6f4ec] px-2 py-0.5 text-[10px] font-semibold text-[#2d382e] hover:bg-[#e8e5d8]"
+                className="cursor-pointer whitespace-nowrap rounded-full border border-[#d6d3c5] bg-[#f6f4ec] px-2 py-0.5 text-[9.5px] font-semibold text-[#2d382e] hover:bg-[#e8e5d8]"
               >
                 Reset
               </button>
@@ -530,8 +700,8 @@ export function AssetInspector({
           </div>
 
           {showAllOutdoor && (
-            <div className="space-y-2.5 pt-1">
-              <div className="space-y-2 rounded-xl border border-[#e0ded2] bg-[#f8f6ef] p-2.5">
+            <div className="space-y-2 pt-1">
+              <div className="space-y-1.5 rounded-xl border border-[#e0ded2] bg-[#f8f6ef] p-2">
                 {outdoorZones.map((z) => (
                   <LightSwitchRow
                     key={z.zoneId}
@@ -543,24 +713,7 @@ export function AssetInspector({
                   />
                 ))}
               </div>
-              <div className="grid grid-cols-2 gap-1.5">
-                {sim.buildings.map((b) => (
-                  <button
-                    key={b.assetId}
-                    type="button"
-                    onClick={() => onSelect(b.assetId as CampusSelectionId)}
-                    className={`cursor-pointer rounded-lg border px-2 py-1.5 text-left text-[11px] transition-colors ${
-                      activeCardId === b.assetId
-                        ? 'border-[#145a32] bg-[#e2f0dc] font-bold'
-                        : 'border-[#dddace] bg-[#fcfbf6] hover:bg-[#f0eee4]'
-                    }`}
-                  >
-                    <div className="truncate">{getShortBuildingName(b.assetId, b.name).replace('Complex', '').trim()}</div>
-                    <div className="tabular-nums text-[10px] text-[#566256]">{formatKw(b.totalDemandKw)}</div>
-                  </button>
-                ))}
-              </div>
-              <p className="text-[10.5px] text-[#5c665c] tabular-nums">
+              <p className="text-[10px] text-[#5c665c] tabular-nums">
                 {sim.season} &middot; {formatTemp(sim.outdoorTempC, tempUnit)} &middot; Tariff ${sim.activeTariffUsdPerKwh.toFixed(3)}/kWh &middot; ${sim.estimatedHourlyCostUsd.toFixed(2)}/h &middot; Drift {sim.campusDoubleCountErrorKw.toFixed(1)} kW
               </p>
             </div>

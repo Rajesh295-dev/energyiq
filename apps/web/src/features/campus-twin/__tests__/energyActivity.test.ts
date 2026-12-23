@@ -184,7 +184,46 @@ describe('Campus Energy Activity metrics, 24h profile & provenance', () => {
     expect(bessUtil?.label).toBe('Seeded SoC');
     expect(bessUtil?.note).toMatch(/seeded/i);
 
-    const evUtil = computeEnergyAssetUtilization(sim, sim.energyAssets[2]);
+    const simWithEv = makeSimFixture({
+      evSimulation: {
+        schemaVersion: '1.0.0',
+        seed: 1001,
+        sequence: 1,
+        provenance: 'SIMULATED',
+        unitSystem: 'SI',
+        isTestFixture: false,
+        fixtureId: null,
+        fixtureLabel: null,
+        timeScale: 1,
+        totalPorts: 26,
+        occupiedPorts: 14,
+        chargingPorts: 14,
+        waitingCount: 0,
+        totalChargingKw: 268.8,
+        totalActiveVehicles: 14,
+        evEnergyBalanceErrorKw: 0,
+        hubs: [
+          {
+            hubId: 'ev-west-hub',
+            displayName: 'EV Hub A',
+            ratedPowerKw: 350,
+            totalPorts: 16,
+            occupiedPorts: 14,
+            chargingPorts: 14,
+            availablePorts: 2,
+            waitingCount: 0,
+            livePowerKw: 268.8,
+            flexibleLoadRatio: 0.7,
+            hubCurtailed: false,
+            ports: [],
+            queueVehicleIds: [],
+          },
+        ],
+        vehicles: [],
+        recentEvents: [],
+      },
+    });
+    const evUtil = computeEnergyAssetUtilization(simWithEv, simWithEv.energyAssets[2]);
     expect(evUtil?.currentText).toBe('14/16 ports');
   });
 });

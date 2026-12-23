@@ -25,6 +25,14 @@ import com.energyiq.core.simulation.SeasonalProfileCalculator.Season;
 import com.energyiq.core.simulation.SeasonalProfileCalculator.WeatherCondition;
 import com.energyiq.core.simulation.SolarGeometryCalculator.SolarPosition;
 import com.energyiq.core.simulation.WeatherProxyService.WeatherObservation;
+import com.energyiq.core.simulation.ev.CampusRoadGraph;
+import com.energyiq.core.simulation.ev.EvModels.EvFixtureId;
+import com.energyiq.core.simulation.ev.EvModels.EvHubState;
+import com.energyiq.core.simulation.ev.EvModels.EvSimulationSnapshot;
+import com.energyiq.core.simulation.ev.EvSimulationDtos.EvFixtureRequest;
+import com.energyiq.core.simulation.ev.EvSimulationDtos.EvFixtureStepRequest;
+import com.energyiq.core.simulation.ev.EvSimulationEngine;
+import com.energyiq.core.simulation.ev.EvTelemetryMetrics;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Duration;
@@ -49,8 +57,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class CampusSimulationService {
-    public static final String SCHEMA_VERSION = "1.4.0";
+    public static final String SCHEMA_VERSION = "1.5.0";
     public static final String FULL_CAMPUS_RUN_ID = "phase2bc-full-campus";
+    public static final long DEFAULT_SEED = 1001L;
     public static final Season DEFAULT_SEASON = Season.SPRING;
     public static final WeatherCondition DEFAULT_WEATHER = WeatherCondition.CLEAR;
     public static final int DEFAULT_TIME_MINUTES = 720;
@@ -70,11 +79,11 @@ public class CampusSimulationService {
     );
 
     private static final List<String> ASSUMPTIONS = List.of(
-            "Gautam University is fictional; campus energy loads, lighting kW, PV output, and tariffs are SIMULATED.",
+            "Gautam University is fictional; campus energy loads, lighting kW, PV output, EV charging, and tariffs are SIMULATED.",
             "Location-aware sync adapts solar geometry, hemisphere season, and local clock to the visitor's IANA timezone (DST-aware) or selected city.",
             "External weather (when enabled and reachable) comes from Open-Meteo (CC BY 4.0) using ~11 km rounded coordinates; precise coordinates are never stored or logged.",
-            "Non-coincident rated peak across 8 buildings (4,350.0 kW), 2 EV hubs (570.0 kW), and 4 outdoor zones (55.44 kW) is 4,975.44 kW <= 5,000.00 kW utility limit (0.0 kW double-counting).",
-            "Battery dispatch (BESS) lands in Phase 3; current battery reports seeded initial SoC honestly."
+            "Non-coincident rated peak across 8 buildings (4,350.0 kW), 2 EV hubs / 26 ports (570.0 kW: 16 at 350 kW, 10 at 220 kW), and 4 outdoor zones (55.44 kW) is 4,975.44 kW <= 5,000.00 kW utility limit (0.0 kW double-counting).",
+            "Campus EV demand equals the exact sum of active CHARGING vehicles (legacy synthetic EV load removed). Stationary battery bess-central-01 remains at seeded 50% SoC (0.0 kW dispatch)."
     );
 
     private static final class ZoneOverride {
@@ -114,6 +123,8 @@ public class CampusSimulationService {
         long sequence = 0L;
         Instant lastTouched = Instant.now();
         final Map<String, ZoneOverride> overrides = new HashMap<>();
+        EvSimulationEngine evEngine;
+        Instant evSimTime = Instant.now();
 
         SessionState(String sessionId) {
             this.sessionId = sessionId;
@@ -126,6 +137,8 @@ public class CampusSimulationService {
     private final EnergyAssetRepository assetRepository;
     private final DistributionLinkRepository linkRepository;
     private final WeatherProxyService weatherProxyService;
+    private final EvTelemetryMetrics evMetrics;
+    private final CampusRoadGraph roadGraph = CampusRoadGraph.loadDefault();
     private final ConcurrentHashMap<String, SessionState> sessions = new ConcurrentHashMap<>();
 
     public CampusSimulationService(
@@ -134,7 +147,8 @@ public class CampusSimulationService {
             LightingZoneStateRepository stateRepository,
             EnergyAssetRepository assetRepository,
             DistributionLinkRepository linkRepository,
-            WeatherProxyService weatherProxyService
+            WeatherProxyService weatherProxyService,
+            EvTelemetryMetrics evMetrics
     ) {
         this.runRepository = runRepository;
         this.zoneRepository = zoneRepository;
@@ -142,6 +156,7 @@ public class CampusSimulationService {
         this.assetRepository = assetRepository;
         this.linkRepository = linkRepository;
         this.weatherProxyService = weatherProxyService;
+        this.evMetrics = evMetrics;
     }
 
     public static String normalizeSessionId(String rawSessionId) {
@@ -222,6 +237,8 @@ public class CampusSimulationService {
                 state.weatherSource = WeatherProxyService.SOURCE_MANUAL;
                 state.weatherMessage = "Manual explore scenario active (deterministic simulated weather).";
             }
+            boolean envChanged = request.season() != null || request.weatherCondition() != null
+                    || request.timeOfDayMinutes() != null || request.dayOfYear() != null;
             state.season = nextSeason;
             state.dayOfYear = nextDay;
             state.weather = nextWeather;
@@ -245,6 +262,10 @@ public class CampusSimulationService {
                             : null;
                     state.overrides.put(e.getKey(), new ZoneOverride(m, d));
                 }
+            }
+            if (envChanged) {
+                // Reproducibly re-initialize fleet for the new scenario hour/season/weather
+                reinitSessionEvFleet(state);
             }
             state.simulationMode = "EXPLORE";
             state.sequence += 1L;
@@ -350,6 +371,9 @@ public class CampusSimulationService {
 
         SessionState state = getOrCreateSession(sessionId);
         synchronized (state) {
+            String oldTz = state.timezone;
+            Season oldSeason = state.season;
+            int oldMins = state.timeOfDayMinutes;
             state.timezone = zoneId.getId();
             state.latitudeDeg = lat;
             state.longitudeDeg = lon;
@@ -373,9 +397,93 @@ public class CampusSimulationService {
             state.campusLightingDimPct = BigDecimal.valueOf(100).setScale(2, RoundingMode.HALF_UP);
             state.overrides.clear();
             state.simulationMode = "LIVE";
+            // Re-init EV fleet only when first created, returning from fixture/explore, or jumping time/location >2 min
+            boolean shouldReinitEv = state.evEngine == null
+                    || state.evEngine.fixture().isTestFixture()
+                    || !oldTz.equals(state.timezone)
+                    || oldSeason != state.season
+                    || Math.abs(oldMins - state.timeOfDayMinutes) > 2;
+            if (shouldReinitEv) {
+                state.evSimTime = refInstant;
+                reinitSessionEvFleet(state);
+            }
             state.sequence += 1L;
             state.lastTouched = Instant.now();
             return evaluateSession(state);
+        }
+    }
+
+    // --- Phase 3A EV snapshot, live tick, and isolated deterministic test fixtures ---
+
+    @Transactional(readOnly = true)
+    public EvSimulationSnapshot getEvSimulation(String rawSessionId) {
+        return getCurrentState(rawSessionId).evSimulation();
+    }
+
+    @Transactional(readOnly = true)
+    public CampusSimulationResponse stepSessionLive(String rawSessionId, double dtSeconds) {
+        String sessionId = normalizeSessionId(rawSessionId);
+        if (sessionId == null) {
+            throw new IllegalArgumentException("X-Session-Id is required for live session ticking.");
+        }
+        SessionState state = getOrCreateSession(sessionId);
+        synchronized (state) {
+            if (state.evEngine == null) {
+                reinitSessionEvFleet(state);
+            }
+            if (state.evEngine.fixture().isTestFixture()) {
+                // Fixtures advance exclusively via explicit /fixture/step (never mutated by live 1 Hz ticker)
+                return evaluateSession(state);
+            }
+            state.evSimTime = state.evSimTime.plusMillis(Math.round(dtSeconds * 1000.0));
+            state.lastTouched = Instant.now();
+            state.sequence += 1L;
+            return evaluateSessionWithEvStep(state, dtSeconds);
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public CampusSimulationResponse initEvFixture(String rawSessionId, EvFixtureRequest request) {
+        String sessionId = normalizeSessionId(rawSessionId);
+        if (sessionId == null) {
+            throw new IllegalArgumentException("X-Session-Id header is required for EV test fixtures.");
+        }
+        EvFixtureId fixtureId = EvFixtureId.fromWireId(request.fixtureId());
+        long fixtureSeed = request.seed() != null ? request.seed() : DEFAULT_SEED;
+        SessionState state = getOrCreateSession(sessionId);
+        synchronized (state) {
+            state.evSimTime = state.referenceInstant;
+            state.evEngine = new EvSimulationEngine(roadGraph, fixtureSeed);
+            state.evEngine.initFixture(
+                    fixtureId,
+                    request.timeScale(),
+                    state.evSimTime,
+                    0.8,
+                    45.0,
+                    BigDecimal.ZERO,
+                    new BigDecimal("5000.000")
+            );
+            state.sequence += 1L;
+            state.lastTouched = Instant.now();
+            return evaluateSessionWithEvRefresh(state, true);
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public CampusSimulationResponse stepEvFixture(String rawSessionId, EvFixtureStepRequest request) {
+        String sessionId = normalizeSessionId(rawSessionId);
+        if (sessionId == null) {
+            throw new IllegalArgumentException("X-Session-Id header is required for EV test fixture stepping.");
+        }
+        SessionState state = getOrCreateSession(sessionId);
+        synchronized (state) {
+            if (state.evEngine == null || !state.evEngine.fixture().isTestFixture()) {
+                throw new IllegalArgumentException("Session is not in deterministic EV test fixture mode.");
+            }
+            state.evSimTime = state.evSimTime.plusMillis(Math.round(request.dtSeconds() * 1000.0));
+            state.sequence += 1L;
+            state.lastTouched = Instant.now();
+            return evaluateSessionWithEvStep(state, request.dtSeconds());
         }
     }
 
@@ -449,8 +557,31 @@ public class CampusSimulationService {
             fresh.timeOfDayMinutes = now.getHour() * 60 + now.getMinute();
             fresh.season = SeasonalProfileCalculator.resolveSeasonForLocation(now.toLocalDate(), fresh.latitudeDeg);
             fresh.referenceInstant = now.toInstant();
+            fresh.evSimTime = now.toInstant();
+            reinitSessionEvFleet(fresh);
+            evMetrics.setActiveSessions(sessions.size());
             return fresh;
         });
+    }
+
+    private void reinitSessionEvFleet(SessionState state) {
+        long derivedSeed = EvSimulationEngine.deriveSeed(
+                DEFAULT_SEED, state.dayOfYear, state.timeOfDayMinutes / 15, state.season
+        );
+        state.evEngine = new EvSimulationEngine(roadGraph, derivedSeed);
+        ZoneId zoneId = ZoneId.of(state.timezone);
+        SolarPosition solar = SolarGeometryCalculator.computeAtLocation(
+                state.dayOfYear, state.timeOfDayMinutes, state.latitudeDeg, state.longitudeDeg, zoneId, state.referenceInstant
+        );
+        EnvironmentalMetrics env = SeasonalProfileCalculator.computeEnvironmentWithObservations(
+                state.season, state.weather, state.timeOfDayMinutes, solar.elevationDeg(),
+                state.observedTempC, state.observedCloudCoverPct, state.observedPrecipitationMm, state.externalObservedWeather
+        );
+        state.evEngine.initLiveFleet(
+                state.evSimTime, state.timeOfDayMinutes, state.season,
+                env.ambientLuxProxy(), solar.elevationDeg(),
+                BigDecimal.ZERO, new BigDecimal("5000.000")
+        );
     }
 
     private void evictExpiredSessions() {
@@ -465,6 +596,7 @@ public class CampusSimulationService {
         if (sessions.size() >= MAX_SESSIONS) {
             sessions.clear();
         }
+        evMetrics.setActiveSessions(sessions.size());
     }
 
     private SimulationRunEntity getOrCreateRun() {
@@ -489,6 +621,18 @@ public class CampusSimulationService {
     }
 
     private CampusSimulationResponse evaluateSession(SessionState s) {
+        return evaluateSessionInternal(s, null, false);
+    }
+
+    private CampusSimulationResponse evaluateSessionWithEvStep(SessionState s, double dtSeconds) {
+        return evaluateSessionInternal(s, dtSeconds, false);
+    }
+
+    private CampusSimulationResponse evaluateSessionWithEvRefresh(SessionState s, boolean refreshOnly) {
+        return evaluateSessionInternal(s, null, refreshOnly);
+    }
+
+    private CampusSimulationResponse evaluateSessionInternal(SessionState s, Double stepDtSeconds, boolean forceRefresh) {
         ZoneId zoneId = ZoneId.of(s.timezone);
         ZonedDateTime zdt = ZonedDateTime.ofInstant(s.referenceInstant, zoneId);
         boolean dstActive = zoneId.getRules().isDaylightSavings(s.referenceInstant);
@@ -501,8 +645,10 @@ public class CampusSimulationService {
                 s.season, s.weather, s.timeOfDayMinutes, solar.elevationDeg(),
                 s.observedTempC, s.observedCloudCoverPct, s.observedPrecipitationMm, s.externalObservedWeather
         );
+        if (s.evEngine == null) {
+            reinitSessionEvFleet(s);
+        }
 
-        Map<String, ZoneOverride> ovMap = s.overrides;
         return buildSnapshot(
                 "session:" + s.sessionId,
                 s.sequence,
@@ -531,11 +677,14 @@ public class CampusSimulationService {
                 s.campusLightingDimPct,
                 solar,
                 env,
-                ovMap,
+                s.overrides,
                 null,
                 false,
                 false,
-                s.referenceInstant
+                s.evEngine,
+                stepDtSeconds,
+                forceRefresh,
+                s.evSimTime != null ? s.evSimTime : s.referenceInstant
         );
     }
 
@@ -576,6 +725,16 @@ public class CampusSimulationService {
             effectiveOverrides.put(z.getId(), new ZoneOverride(ovMode, ovDim));
         }
 
+        long derivedSeed = EvSimulationEngine.deriveSeed(
+                run.getRandomSeed(), run.getDayOfYear(), run.getTimeOfDayMinutes() / 15, season
+        );
+        EvSimulationEngine legacyEngine = new EvSimulationEngine(roadGraph, derivedSeed);
+        legacyEngine.initLiveFleet(
+                now, run.getTimeOfDayMinutes(), season,
+                env.ambientLuxProxy(), solar.elevationDeg(),
+                BigDecimal.ZERO, new BigDecimal("5000.000")
+        );
+
         return buildSnapshot(
                 run.getId(),
                 run.getSequence(),
@@ -607,6 +766,9 @@ public class CampusSimulationService {
                 effectiveOverrides,
                 existingByZone,
                 forcePersist,
+                true,
+                legacyEngine,
+                null,
                 true,
                 now
         );
@@ -645,6 +807,9 @@ public class CampusSimulationService {
             Map<String, LightingZoneStateEntity> dbStatesToPersist,
             boolean forcePersist,
             boolean persistToDb,
+            EvSimulationEngine evEngine,
+            Double evStepDtSeconds,
+            boolean evForceRefresh,
             Instant timestamp
     ) {
         String timeLabel = SolarGeometryCalculator.formatClock(timeOfDayMinutes);
@@ -733,6 +898,8 @@ public class CampusSimulationService {
         List<CampusBuildingStateDto> buildingDtos = new ArrayList<>();
         List<CampusEnergyAssetStateDto> energyDtos = new ArrayList<>();
 
+        // First compute building loads, solar PV, and grid limit so EV allocation enforces exact campus headroom
+        List<EnergyAssetEntity> evAssets = new ArrayList<>();
         for (EnergyAssetEntity asset : allAssets) {
             List<String> feeders = linksByAsset.getOrDefault(asset.getId(), List.of()).stream().sorted().toList();
             if (BUILDING_CATEGORIES.contains(asset.getCategory())) {
@@ -777,18 +944,7 @@ public class CampusSimulationService {
                         feeders, Provenance.SIMULATED
                 ));
             } else if (asset.getCategory() == AssetCategory.EV_CHARGING) {
-                BigDecimal evKw = SeasonalProfileCalculator.computeEvDemandKw(
-                        asset.getId(), asset.getRatedLoadKw(), timeOfDayMinutes, season
-                );
-                evRatedTotal = evRatedTotal.add(asset.getRatedLoadKw());
-                evActiveTotal = evActiveTotal.add(evKw);
-                energyDtos.add(new CampusEnergyAssetStateDto(
-                        asset.getId(), asset.getName(), asset.getCategory(),
-                        asset.getRatedLoadKw().setScale(0, RoundingMode.HALF_UP) + " kW / " + asset.getChargerCount() + " ports",
-                        evKw,
-                        "Flexible share " + Math.round(asset.getFlexibleLoadRatio().doubleValue() * 100) + "%",
-                        feeders, Provenance.SIMULATED
-                ));
+                evAssets.add(asset);
             } else if (asset.getCategory() == AssetCategory.BATTERY_STORAGE) {
                 energyDtos.add(new CampusEnergyAssetStateDto(
                         asset.getId(), asset.getName(), asset.getCategory(),
@@ -796,12 +952,55 @@ public class CampusSimulationService {
                                 + asset.getMaxDischargeKw().setScale(0, RoundingMode.HALF_UP) + " kW",
                         BigDecimal.ZERO.setScale(3, RoundingMode.HALF_UP),
                         "Initial SoC " + asset.getInitialSocPct().setScale(0, RoundingMode.HALF_UP)
-                                + "% (dispatch in Phase 3)",
+                                + "% (stationary in Phase 3A)",
                         feeders, Provenance.SIMULATED
                 ));
             } else if (asset.getCategory() == AssetCategory.UTILITY_GRID) {
                 gridImportCap = asset.getMaxImportKw().setScale(3, RoundingMode.HALF_UP);
             }
+        }
+
+        // Compute non-EV net grid import so EV power allocation enforces exact <= 5,000 kW grid headroom
+        BigDecimal nonEvDemandKw = buildingsNonLightingTotal.add(buildingLightingTotal).add(outdoorLightingTotal);
+        BigDecimal nonEvNetImportKw = nonEvDemandKw.subtract(solarActiveTotal).max(BigDecimal.ZERO);
+
+        EvSimulationSnapshot evSnapshot;
+        if (evStepDtSeconds != null) {
+            evSnapshot = evEngine.step(
+                    evStepDtSeconds, timestamp, timeOfDayMinutes, season,
+                    env.ambientLuxProxy(), solar.elevationDeg(), nonEvNetImportKw, gridImportCap
+            );
+        } else if (evForceRefresh || evEngine.snapshot() == null) {
+            evSnapshot = evEngine.refreshPowerOnly(
+                    timestamp, env.ambientLuxProxy(), solar.elevationDeg(), nonEvNetImportKw, gridImportCap
+            );
+        } else {
+            evSnapshot = evEngine.refreshPowerOnly(
+                    timestamp, env.ambientLuxProxy(), solar.elevationDeg(), nonEvNetImportKw, gridImportCap
+            );
+        }
+        evMetrics.recordSnapshot(evSnapshot);
+
+        Map<String, EvHubState> hubById = evSnapshot.hubs().stream()
+                .collect(Collectors.toMap(EvHubState::hubId, h -> h));
+        for (EnergyAssetEntity asset : evAssets) {
+            List<String> feeders = linksByAsset.getOrDefault(asset.getId(), List.of()).stream().sorted().toList();
+            EvHubState hub = hubById.get(asset.getId());
+            BigDecimal evKw = hub != null ? hub.livePowerKw() : BigDecimal.ZERO.setScale(3, RoundingMode.HALF_UP);
+            evRatedTotal = evRatedTotal.add(asset.getRatedLoadKw());
+            evActiveTotal = evActiveTotal.add(evKw);
+            String note = hub != null
+                    ? hub.occupiedPorts() + "/" + hub.totalPorts() + " occupied, "
+                            + hub.chargingPorts() + " charging, " + hub.waitingCount() + " waiting · Flex "
+                            + Math.round(asset.getFlexibleLoadRatio().doubleValue() * 100) + "%"
+                    : "Flexible share " + Math.round(asset.getFlexibleLoadRatio().doubleValue() * 100) + "%";
+            energyDtos.add(new CampusEnergyAssetStateDto(
+                    asset.getId(), asset.getName(), asset.getCategory(),
+                    asset.getRatedLoadKw().setScale(0, RoundingMode.HALF_UP) + " kW / " + asset.getChargerCount() + " ports",
+                    evKw,
+                    note,
+                    feeders, Provenance.SIMULATED
+            ));
         }
 
         BigDecimal campusNonLightingKw = buildingsNonLightingTotal.add(evActiveTotal).setScale(3, RoundingMode.HALF_UP);
@@ -889,6 +1088,7 @@ public class CampusSimulationService {
                 buildingDtos,
                 energyDtos,
                 zoneDtos,
+                evSnapshot,
                 ASSUMPTIONS
         );
     }

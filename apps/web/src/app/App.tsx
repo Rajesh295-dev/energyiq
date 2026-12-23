@@ -5,16 +5,20 @@ import type { Season, SyncEnvironmentRequest, UpdateCampusSimulationRequest, Wea
 import { formatKw, parseBatterySocPct } from '../features/campus-twin/lib/simMetrics';
 import { formatTemp } from '../features/campus-twin/lib/temperature';
 import { useTemperatureUnit } from '../features/campus-twin/lib/useTemperatureUnit';
+import { useCampusTelemetryStream } from '../features/campus-twin/lib/useCampusTelemetryStream';
 import { buildDefaultSyncPayload, currentMinutesInTimezone } from '../features/campus-twin/lib/visitorEnv';
+import { EvFixtureBanner } from '../features/campus-twin/controls/EvFixtureBanner';
 import { WeatherIcon } from '../features/campus-twin/controls/WeatherIcon';
 import { CampusPage } from '../pages/CampusPage';
 import { AssetsPage } from '../pages/AssetsPage';
+import { MonitorPage } from '../pages/MonitorPage';
 import { OperationsPage } from '../pages/OperationsPage';
 import { useAppRoute, type AppRoute } from './useAppRoute';
 
 const NAV_ITEMS: Array<{ id: AppRoute; label: string; href: string }> = [
   { id: 'campus', label: 'Campus', href: '/' },
   { id: 'assets', label: 'Assets', href: '/assets' },
+  { id: 'monitor', label: 'Monitor', href: '/monitor' },
   { id: 'operations', label: 'Operations', href: '/operations' },
 ];
 
@@ -94,6 +98,9 @@ export function App() {
   const queryClient = useQueryClient();
   const [tempUnit] = useTemperatureUnit();
 
+  // Single shared plain RFC 6455 WebSocket telemetry stream across Campus and Monitor routes
+  const { status: telemetryStatus } = useCampusTelemetryStream(true);
+
   const campusQuery = useQuery({
     queryKey: ['campus'],
     queryFn: ({ signal }) => apiClient.getCampus(signal),
@@ -113,6 +120,13 @@ export function App() {
 
   const updateMutation = useMutation({
     mutationFn: (payload: UpdateCampusSimulationRequest) => apiClient.updateCampusSimulation(payload),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(['campus-simulation'], updated);
+    },
+  });
+
+  const exitFixtureMutation = useMutation({
+    mutationFn: () => apiClient.resetCampusSimulation(buildDefaultSyncPayload()),
     onSuccess: (updated) => {
       queryClient.setQueryData(['campus-simulation'], updated);
     },
@@ -181,9 +195,9 @@ export function App() {
         Skip to main content
       </a>
 
-      {/* Authoritative Single-Row Warm Ivory Header matching approved reference image */}
-      <header className="z-30 shrink-0 border-b border-[var(--eiq-border)] bg-[var(--eiq-surface)] px-3 py-1.5 shadow-[var(--eiq-shadow-sm)] xl:px-5 xl:py-2">
-        <div className="mx-auto flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 min-[1420px]:flex-nowrap">
+      {/* Authoritative Single-Row Warm Ivory Header matching approved reference design */}
+      <header className="z-30 shrink-0 border-b border-[var(--eiq-border)] bg-[var(--eiq-surface)] px-3 py-1.5 shadow-[var(--eiq-shadow-sm)] xl:px-4 xl:py-2">
+        <div className="mx-auto flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 min-[1560px]:flex-nowrap">
           {/* Left: Brand Lockup + University Title + Primary Nav */}
           <div className="flex shrink-0 items-center gap-2 xl:gap-3">
             <a
@@ -217,7 +231,7 @@ export function App() {
                       navigate(item.id);
                     }}
                     aria-current={active ? 'page' : undefined}
-                    className={`whitespace-nowrap rounded-full px-2.5 py-1 text-[12px] font-semibold no-underline transition-colors xl:px-3.5 xl:py-1.5 xl:text-[13px] ${
+                    className={`whitespace-nowrap rounded-full px-2.5 py-1 text-[12px] font-semibold no-underline transition-colors xl:px-3 xl:py-1.5 xl:text-[13px] ${
                       active
                         ? 'bg-[#145a32] text-white shadow-sm'
                         : 'text-[#253126] hover:bg-[#ebeae0]'
@@ -251,8 +265,21 @@ export function App() {
               <span>{isExplore ? 'SIMULATED · EXPLORE' : 'SIMULATED · LIVE'}</span>
             </span>
 
+            {(telemetryStatus === 'RECONNECTING' || telemetryStatus === 'STALE' || telemetryStatus === 'POLLING_FALLBACK') && (
+              <span
+                role="status"
+                className={`whitespace-nowrap rounded border px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wide ${
+                  telemetryStatus === 'STALE'
+                    ? 'border-[#e5b3a9] bg-[#fbe1dc] text-[#962a1a]'
+                    : 'border-[#e8cc93] bg-[#faedd1] text-[#96530a]'
+                }`}
+              >
+                {telemetryStatus === 'POLLING_FALLBACK' ? 'POLLING' : telemetryStatus}
+              </span>
+            )}
+
             {sim && typeof sim.campusTotalDemandKw === 'number' && (
-              <div className="hidden shrink-0 items-center gap-2.5 border-l border-[var(--eiq-border)] pl-2.5 md:flex xl:gap-4 xl:pl-4 tabular-nums">
+              <div className="hidden shrink-0 items-center gap-2.5 border-l border-[var(--eiq-border)] pl-2.5 md:flex xl:gap-3.5 xl:pl-3.5 tabular-nums">
                 <div className="whitespace-nowrap leading-tight">
                   <div className="text-[9.5px] font-medium text-[#5a665a] xl:text-[10px]">Demand</div>
                   <div className="text-[12px] font-bold text-[#1c261d] xl:text-[13px]">{formatKw(sim.campusTotalDemandKw)}</div>
@@ -265,7 +292,7 @@ export function App() {
                   <div className="text-[9.5px] font-medium text-[#5a665a] xl:text-[10px]">Grid import</div>
                   <div className="text-[12px] font-bold text-[#b85214] xl:text-[13px]">{formatKw(sim.netGridImportKw)}</div>
                 </div>
-                <div className="whitespace-nowrap leading-tight" title="Seeded initial BESS state of charge (Phase 3 adds dynamic dispatch)">
+                <div className="whitespace-nowrap leading-tight" title="Seeded initial BESS state of charge (stationary in Phase 3A)">
                   <div className="text-[9.5px] font-medium text-[#5a665a] xl:text-[10px]">Battery</div>
                   <div className="flex items-center gap-1 text-[12px] font-bold text-[#1c261d] xl:gap-1.5 xl:text-[13px]">
                     <span>{batterySoc !== null ? `${batterySoc}%` : 'N/A'}</span>
@@ -278,7 +305,6 @@ export function App() {
 
           {/* Right: Season Select, Weather Select, Day/Night Pill Toggle */}
           <div className="flex shrink-0 items-center gap-1.5 border-l border-[var(--eiq-border)] pl-2 xl:gap-2 xl:pl-3">
-            {/* Season Dropdown */}
             <label className="relative flex items-center rounded-full border border-[#e3d39d] bg-[#fbf5dd] pl-2.5 pr-1.5 text-[11.5px] font-semibold text-[#2d2b1d] shadow-[var(--eiq-shadow-sm)] xl:text-[12px]">
               <span className="sr-only">Season</span>
               <SunIcon className="h-3.5 w-3.5 shrink-0" color="#d99414" />
@@ -297,7 +323,6 @@ export function App() {
               </select>
             </label>
 
-            {/* Weather Dropdown */}
             <label
               className="relative flex items-center rounded-full border border-[#dfd9c8] bg-[#f8f5ec] pl-2.5 pr-1.5 text-[11.5px] font-semibold text-[#2a2f2a] shadow-[var(--eiq-shadow-sm)] xl:text-[12px]"
               title={
@@ -333,7 +358,6 @@ export function App() {
               </span>
             )}
 
-            {/* Day / Night Segmented Pill Toggle */}
             <div
               role="group"
               aria-label="Time of day presets"
@@ -368,9 +392,15 @@ export function App() {
         </div>
       </header>
 
+      <EvFixtureBanner
+        evSim={sim?.evSimulation}
+        onExitFixture={() => exitFixtureMutation.mutate()}
+      />
+
       <main id="main-content" className="flex min-h-0 flex-1 flex-col">
-        {route === 'campus' && <CampusPage />}
+        {route === 'campus' && <CampusPage telemetryStatus={telemetryStatus} onNavigate={navigate} />}
         {route === 'assets' && <AssetsPage campus={campusQuery.data} />}
+        {route === 'monitor' && <MonitorPage telemetryStatus={telemetryStatus} />}
         {route === 'operations' && <OperationsPage />}
       </main>
 

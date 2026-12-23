@@ -6,12 +6,15 @@ import {
   createSignTexture,
   createSolarPanelTexture,
 } from './materials';
+import { useBuildingGlb, type ArchitecturalPbrSuite } from './lib/architecturalMaterials';
+import { SconceStrip } from './buildings/CampusBuildings';
 
 interface RamanEngineeringHallProps {
   interiorDimPct: number;
   exteriorDimPct: number;
   nightFactor: number;
   snowCap?: boolean;
+  pbrSuite: ArchitecturalPbrSuite;
   position?: [number, number, number];
   rotation?: [number, number, number];
   scale?: [number, number, number];
@@ -40,6 +43,7 @@ export function RamanEngineeringHall({
   exteriorDimPct,
   nightFactor,
   snowCap = false,
+  pbrSuite,
   position = [0, 0, -32],
   rotation = [0, 0, 0],
   scale = [1, 1, 1],
@@ -50,6 +54,7 @@ export function RamanEngineeringHall({
   const intFactor = Math.max(0, Math.min(1, interiorDimPct / 100));
   const extFactor = Math.max(0, Math.min(1, exteriorDimPct / 100));
   const duskGlow = Math.max(0, Math.min(1, nightFactor));
+  const glbRoot = useBuildingGlb('/assets/models/engineering-hall.glb', pbrSuite, snowCap);
 
   const brickTex = useMemo(() => createBrickTexture(), []);
   const solarTex = useMemo(() => createSolarPanelTexture(), []);
@@ -147,9 +152,9 @@ export function RamanEngineeringHall({
       if (intFactor <= 0.02) {
         color.set(ARCHITECTURAL_COLORS.glassNightOff);
       } else if (duskGlow < 0.28) {
-        // Bright daylight: recessed architectural blue-slate tinted glass (never opaque beige boxes)
-        const shade = (spec.seed % 5) * 0.025;
-        color.setRGB(0.20 + shade, 0.34 + shade, 0.46 + shade * 1.2);
+        // Bright daylight: deep recessed architectural sky-tinted glazing
+        const shade = (spec.seed % 5) * 0.024;
+        color.setRGB(0.11 + shade, 0.20 + shade, 0.29 + shade * 1.25);
       } else if (intFactor <= 0.15) {
         // Closed-building egress minimum: sparse softly glowing corridor panes
         const isEgressBay = spec.seed < 18;
@@ -216,50 +221,122 @@ export function RamanEngineeringHall({
     <group name="raman-engineering-hall" position={position} rotation={rotation} scale={scale}>
       {/* Selectable Building Group */}
       <group
+        name="bld-engineering"
         onClick={(e) => {
           e.stopPropagation();
           onSelectBuilding();
         }}
       >
-        {/* Broad Granite Architectural Plinth & Steps */}
-        <mesh position={[0, 0.45, 0.5]} castShadow receiveShadow>
-          <boxGeometry args={[40.2, 0.9, 19.4]} />
-          <meshStandardMaterial color={ARCHITECTURAL_COLORS.limestoneDark} roughness={0.82} />
-        </mesh>
-        {[0, 1, 2].map((step) => (
-          <mesh key={step} position={[0, 0.15 + step * 0.24, 10.6 + (2 - step) * 0.72]} receiveShadow>
-            <boxGeometry args={[12.8, 0.26, 0.85]} />
-            <meshStandardMaterial color={ARCHITECTURAL_COLORS.paverWarm} roughness={0.84} />
-          </mesh>
-        ))}
+        {glbRoot ? (
+          <primitive object={glbRoot} />
+        ) : (
+          <>
+            {/* Broad Granite Architectural Plinth & Steps */}
+            <mesh position={[0, 0.45, 0.5]} castShadow receiveShadow>
+              <boxGeometry args={[40.2, 0.9, 19.4]} />
+              <meshStandardMaterial color={ARCHITECTURAL_COLORS.limestoneDark} roughness={0.82} />
+            </mesh>
+            {[0, 1, 2].map((step) => (
+              <mesh key={step} position={[0, 0.15 + step * 0.24, 10.6 + (2 - step) * 0.72]} receiveShadow>
+                <boxGeometry args={[12.8, 0.26, 0.85]} />
+                <meshStandardMaterial color={ARCHITECTURAL_COLORS.paverWarm} roughness={0.84} />
+              </mesh>
+            ))}
 
-        {/* Primary 3-Story Core Shell (brick cladding) */}
-        <mesh position={[0, 7.15, 0]} castShadow receiveShadow>
-          <boxGeometry args={[38.0, 12.6, 17.0]} />
-          <meshStandardMaterial map={brickTex} roughness={0.88} />
-        </mesh>
+            {/* Primary 3-Story Core Shell (brick cladding) */}
+            <mesh position={[0, 7.15, 0]} castShadow receiveShadow>
+              <boxGeometry args={[38.0, 12.6, 17.0]} />
+              <meshStandardMaterial map={brickTex} roughness={0.88} />
+            </mesh>
 
-        {/* Horizontal Limestone Floor String-Course Bands */}
-        {[4.85, 8.65, 12.55].map((y) => (
-          <mesh key={y} position={[0, y, 0]} castShadow receiveShadow>
-            <boxGeometry args={[38.45, 0.46, 17.45]} />
-            <meshStandardMaterial color={ARCHITECTURAL_COLORS.limestone} roughness={0.76} />
-          </mesh>
-        ))}
+            {/* Horizontal Limestone Floor String-Course Bands */}
+            {[4.85, 8.65, 12.55].map((y) => (
+              <mesh key={y} position={[0, y, 0]} castShadow receiveShadow>
+                <boxGeometry args={[38.45, 0.46, 17.45]} />
+                <meshStandardMaterial color={ARCHITECTURAL_COLORS.limestone} roughness={0.76} />
+              </mesh>
+            ))}
 
-        {/* Ground-level Limestone Rusticated Base Trim */}
-        <mesh position={[0, 1.4, 0]} castShadow receiveShadow>
-          <boxGeometry args={[38.28, 1.05, 17.28]} />
-          <meshStandardMaterial color={ARCHITECTURAL_COLORS.limestone} roughness={0.8} />
-        </mesh>
+            {/* Ground-level Limestone Rusticated Base Trim */}
+            <mesh position={[0, 1.4, 0]} castShadow receiveShadow>
+              <boxGeometry args={[38.28, 1.05, 17.28]} />
+              <meshStandardMaterial color={ARCHITECTURAL_COLORS.limestone} roughness={0.8} />
+            </mesh>
 
-        {/* Vertical Anodized Aluminum Brise-Soleil Shading Fins (South Wings) */}
-        {[-15.3, -12.9, -10.5, -8.1, 8.1, 10.5, 12.9, 15.3].map((x) => (
-          <mesh key={x} position={[x, 6.9, 8.78]} castShadow>
-            <boxGeometry args={[0.24, 11.4, 0.62]} />
-            <meshStandardMaterial color={ARCHITECTURAL_COLORS.aluminum} roughness={0.42} metalness={0.55} />
-          </mesh>
-        ))}
+            {/* Vertical Anodized Aluminum Brise-Soleil Shading Fins (South Wings) */}
+            {[-15.3, -12.9, -10.5, -8.1, 8.1, 10.5, 12.9, 15.3].map((x) => (
+              <mesh key={x} position={[x, 6.9, 8.78]} castShadow>
+                <boxGeometry args={[0.24, 11.4, 0.62]} />
+                <meshStandardMaterial color={ARCHITECTURAL_COLORS.aluminum} roughness={0.42} metalness={0.55} />
+              </mesh>
+            ))}
+
+            {/* Atrium Vertical Curtain-Wall Mullions & Colonnade Piers */}
+            {[-5.6, -2.8, 0, 2.8, 5.6].map((x) => (
+              <mesh key={x} position={[x, 4.9, 8.58]} castShadow>
+                <boxGeometry args={[0.22, 7.5, 0.24]} />
+                <meshStandardMaterial color={ARCHITECTURAL_COLORS.darkSteel} roughness={0.45} metalness={0.5} />
+              </mesh>
+            ))}
+            {[-5.4, -2.0, 2.0, 5.4].map((x) => (
+              <mesh key={x} position={[x, 4.45, 9.65]} castShadow receiveShadow>
+                <boxGeometry args={[0.68, 7.1, 0.68]} />
+                <meshStandardMaterial color={ARCHITECTURAL_COLORS.limestone} roughness={0.74} />
+              </mesh>
+            ))}
+
+            {/* Overhanging Cantilevered Main Entrance Canopy */}
+            <mesh position={[0, 8.32, 10.6]} castShadow receiveShadow>
+              <boxGeometry args={[14.8, 0.72, 4.4]} />
+              <meshStandardMaterial color={ARCHITECTURAL_COLORS.darkSteel} roughness={0.48} metalness={0.45} />
+            </mesh>
+            <mesh position={[0, 7.92, 10.55]} receiveShadow>
+              <boxGeometry args={[14.2, 0.08, 4.1]} />
+              <meshStandardMaterial color={ARCHITECTURAL_COLORS.cedar} roughness={0.72} />
+            </mesh>
+
+            {/* Distinct Articulated Roofline: Parapet Coping & Dark Aluminum Drip Edge */}
+            <mesh position={[0, 13.75, 0]} castShadow receiveShadow>
+              <boxGeometry args={[38.8, 0.62, 17.8]} />
+              <meshStandardMaterial color={snowCap ? '#dfe8f2' : ARCHITECTURAL_COLORS.limestone} roughness={0.74} />
+            </mesh>
+            <mesh position={[0, 13.46, 0]} receiveShadow>
+              <boxGeometry args={[37.2, 0.14, 16.2]} />
+              <meshStandardMaterial color={ARCHITECTURAL_COLORS.concreteDark} roughness={0.92} />
+            </mesh>
+
+            <mesh position={[0, 14.55, 0]} castShadow>
+              <boxGeometry args={[10.4, 1.55, 6.4]} />
+              <meshStandardMaterial color={ARCHITECTURAL_COLORS.darkSteel} roughness={0.48} metalness={0.45} />
+            </mesh>
+
+            <group position={[-11.8, 15.1, -3.9]}>
+              <mesh castShadow receiveShadow>
+                <boxGeometry args={[9.8, 3.0, 6.2]} />
+                <meshStandardMaterial color={ARCHITECTURAL_COLORS.concrete} roughness={0.76} />
+              </mesh>
+              <mesh position={[0, 1.62, 0]} castShadow>
+                <boxGeometry args={[10.2, 0.24, 6.6]} />
+                <meshStandardMaterial color={ARCHITECTURAL_COLORS.darkSteel} roughness={0.5} metalness={0.4} />
+              </mesh>
+              {[-2.2, 2.2].map((cx) => (
+                <mesh key={cx} position={[cx, 2.0, 0]} castShadow>
+                  <cylinderGeometry args={[0.95, 1.05, 0.65, 16]} />
+                  <meshStandardMaterial color="#6e7780" roughness={0.55} metalness={0.4} />
+                </mesh>
+              ))}
+            </group>
+
+            <mesh position={[-19.9, 2.4, -2.5]} castShadow receiveShadow>
+              <boxGeometry args={[2.0, 3.4, 5.2]} />
+              <meshStandardMaterial color={ARCHITECTURAL_COLORS.concrete} roughness={0.8} />
+            </mesh>
+            <mesh position={[19.65, 5.2, 0]} castShadow receiveShadow>
+              <boxGeometry args={[1.5, 9.0, 4.4]} />
+              <meshStandardMaterial color={ARCHITECTURAL_COLORS.limestone} roughness={0.78} />
+            </mesh>
+          </>
+        )}
 
         {/* Double-Height Recessed Glazed Entrance Atrium */}
         <mesh position={[0, 4.9, 7.82]}>
@@ -272,29 +349,19 @@ export function RamanEngineeringHall({
             metalness={0.35}
           />
         </mesh>
-        {/* Atrium Vertical Curtain-Wall Mullions & Colonnade Piers */}
-        {[-5.6, -2.8, 0, 2.8, 5.6].map((x) => (
-          <mesh key={x} position={[x, 4.9, 8.58]} castShadow>
-            <boxGeometry args={[0.22, 7.5, 0.24]} />
-            <meshStandardMaterial color={ARCHITECTURAL_COLORS.darkSteel} roughness={0.45} metalness={0.5} />
-          </mesh>
-        ))}
-        {[-5.4, -2.0, 2.0, 5.4].map((x) => (
-          <mesh key={x} position={[x, 4.45, 9.65]} castShadow receiveShadow>
-            <boxGeometry args={[0.68, 7.1, 0.68]} />
-            <meshStandardMaterial color={ARCHITECTURAL_COLORS.limestone} roughness={0.74} />
-          </mesh>
-        ))}
 
-        {/* Overhanging Cantilevered Main Entrance Canopy */}
-        <mesh position={[0, 8.32, 10.6]} castShadow receiveShadow>
-          <boxGeometry args={[14.8, 0.72, 4.4]} />
-          <meshStandardMaterial color={ARCHITECTURAL_COLORS.darkSteel} roughness={0.48} metalness={0.45} />
+        {/* Central Atrium Clerestory Skylight Glazing */}
+        <mesh position={[0, 15.35, 0]} castShadow>
+          <boxGeometry args={[9.8, 0.18, 5.8]} />
+          <meshStandardMaterial
+            color={intFactor > 0.15 ? '#e8d0a3' : '#263a4f'}
+            emissive={ARCHITECTURAL_COLORS.warmWindow}
+            emissiveIntensity={intFactor * 0.72}
+            roughness={0.2}
+            metalness={0.3}
+          />
         </mesh>
-        <mesh position={[0, 7.92, 10.55]} receiveShadow>
-          <boxGeometry args={[14.2, 0.08, 4.1]} />
-          <meshStandardMaterial color={ARCHITECTURAL_COLORS.cedar} roughness={0.72} />
-        </mesh>
+
         {/* Canopy soffit downlights coupled to exterior zone */}
         {[-4.5, -1.5, 1.5, 4.5].map((x) => (
           <mesh key={x} position={[x, 7.86, 10.6]}>
@@ -319,62 +386,6 @@ export function RamanEngineeringHall({
           />
         </mesh>
 
-        {/* Distinct Articulated Roofline: Parapet Coping & Dark Aluminum Drip Edge */}
-        <mesh position={[0, 13.75, 0]} castShadow receiveShadow>
-          <boxGeometry args={[38.8, 0.62, 17.8]} />
-          <meshStandardMaterial color={snowCap ? '#dfe8f2' : ARCHITECTURAL_COLORS.limestone} roughness={0.74} />
-        </mesh>
-        <mesh position={[0, 13.46, 0]} receiveShadow>
-          <boxGeometry args={[37.2, 0.14, 16.2]} />
-          <meshStandardMaterial color={ARCHITECTURAL_COLORS.concreteDark} roughness={0.92} />
-        </mesh>
-
-        {/* Central Atrium Clerestory Skylight */}
-        <group position={[0, 14.55, 0]}>
-          <mesh castShadow>
-            <boxGeometry args={[10.4, 1.55, 6.4]} />
-            <meshStandardMaterial color={ARCHITECTURAL_COLORS.darkSteel} roughness={0.48} metalness={0.45} />
-          </mesh>
-          <mesh position={[0, 0.8, 0]} castShadow>
-            <boxGeometry args={[9.8, 0.18, 5.8]} />
-            <meshStandardMaterial
-              color={intFactor > 0.15 ? '#e8d0a3' : '#263a4f'}
-              emissive={ARCHITECTURAL_COLORS.warmWindow}
-              emissiveIntensity={intFactor * 0.72}
-              roughness={0.2}
-              metalness={0.3}
-            />
-          </mesh>
-        </group>
-
-        {/* NW Mechanical Penthouse & Acoustic Louvered Chiller Screen */}
-        <group position={[-11.8, 15.1, -3.9]}>
-          <mesh castShadow receiveShadow>
-            <boxGeometry args={[9.8, 3.0, 6.2]} />
-            <meshStandardMaterial color={ARCHITECTURAL_COLORS.concrete} roughness={0.76} />
-          </mesh>
-          <mesh position={[0, 1.62, 0]} castShadow>
-            <boxGeometry args={[10.2, 0.24, 6.6]} />
-            <meshStandardMaterial color={ARCHITECTURAL_COLORS.darkSteel} roughness={0.5} metalness={0.4} />
-          </mesh>
-          {[-2.2, 2.2].map((cx) => (
-            <mesh key={cx} position={[cx, 2.0, 0]} castShadow>
-              <cylinderGeometry args={[0.95, 1.05, 0.65, 16]} />
-              <meshStandardMaterial color="#6e7780" roughness={0.55} metalness={0.4} />
-            </mesh>
-          ))}
-        </group>
-
-        {/* Side Architectural Service Vestibules */}
-        <mesh position={[-19.9, 2.4, -2.5]} castShadow receiveShadow>
-          <boxGeometry args={[2.0, 3.4, 5.2]} />
-          <meshStandardMaterial color={ARCHITECTURAL_COLORS.concrete} roughness={0.8} />
-        </mesh>
-        <mesh position={[19.65, 5.2, 0]} castShadow receiveShadow>
-          <boxGeometry args={[1.5, 9.0, 4.4]} />
-          <meshStandardMaterial color={ARCHITECTURAL_COLORS.limestone} roughness={0.78} />
-        </mesh>
-
         {/* Instanced Window Backing Frames & Emissive Panes (lzn-eng-interior) */}
         <instancedMesh ref={frameMeshRef} args={[undefined, undefined, windows.length]}>
           <planeGeometry args={[1, 1]} />
@@ -385,27 +396,14 @@ export function RamanEngineeringHall({
           <meshBasicMaterial color="#ffffff" />
         </instancedMesh>
 
-        {/* Exterior Cornice Wall Sconces (lzn-eng-exterior) */}
-        {sconceXs.map((x) => (
-          <group key={x}>
-            <mesh position={[x, 12.15, 8.76]}>
-              <boxGeometry args={[0.42, 0.3, 0.22]} />
-              <meshStandardMaterial
-                color={extFactor > 0.05 ? ARCHITECTURAL_COLORS.warmLamp : '#3c4248'}
-                emissive={ARCHITECTURAL_COLORS.warmLamp}
-                emissiveIntensity={extFactor * 2.5}
-              />
-            </mesh>
-            <mesh position={[x, 1.9, 8.72]}>
-              <boxGeometry args={[0.32, 0.28, 0.18]} />
-              <meshStandardMaterial
-                color={extFactor > 0.05 ? ARCHITECTURAL_COLORS.warmLamp : '#3c4248'}
-                emissive={ARCHITECTURAL_COLORS.warmLamp}
-                emissiveIntensity={extFactor * 2.1}
-              />
-            </mesh>
-          </group>
-        ))}
+        {/* Instanced Exterior Cornice Wall Sconces (lzn-eng-exterior) */}
+        <SconceStrip
+          positions={[
+            ...sconceXs.map((x) => [x, 12.15, 8.76] as [number, number, number]),
+            ...sconceXs.map((x) => [x, 1.9, 8.72] as [number, number, number]),
+          ]}
+          exteriorDimPct={exteriorDimPct}
+        />
 
         {/* Building Selection Outline on Plinth */}
         {buildingSelected && (
