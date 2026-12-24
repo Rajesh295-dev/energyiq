@@ -61,3 +61,17 @@ def test_invalid_correlation_id_is_replaced() -> None:
     assert response.status_code == 200
     assert response.headers["X-Correlation-Id"] != "bad id !"
     assert len(response.headers["X-Correlation-Id"]) >= 8
+
+
+def test_metrics_endpoint_exposes_prometheus_format() -> None:
+    # Drive at least one monitored route before scraping /metrics
+    live_res = client.get("/health/live")
+    assert live_res.status_code == 200
+
+    res = client.get("/metrics")
+    assert res.status_code == 200
+    assert "text/plain" in res.headers["content-type"]
+    body = res.text
+    assert "energyiq_ai_ready 1.0" in body
+    assert 'energyiq_ai_http_requests_total{method="GET",path="/health/live",status="200"}' in body
+    assert "energyiq_ai_http_request_duration_seconds_bucket" in body

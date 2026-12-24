@@ -1,0 +1,54 @@
+groups:
+  - name: energyiq-service-availability
+    interval: 15s
+    rules:
+      - alert: EnergyIqTargetDown
+        expr: up{job=~"core-api|ai-engine|postgres-exporter"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Scrape target {{ $labels.job }} is unreachable"
+          description: "Prometheus cannot scrape {{ $labels.job }} ({{ $labels.instance }}) for > 1 minute."
+
+      - alert: EnergyIqCoreApiHighHttpErrorRate
+        expr: |
+          (
+            sum(rate(http_server_requests_seconds_count{application="energyiq-core-api",status=~"5.."}[5m]))
+            /
+            clamp_min(sum(rate(http_server_requests_seconds_count{application="energyiq-core-api"}[5m])), 0.001)
+          ) > 0.05
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Core API 5xx error ratio above 5%"
+          description: "Sustained HTTP 5xx error ratio exceeded 5% over 5 minutes."
+
+      - alert: EnergyIqAiEngineProbeDegraded
+        expr: increase(energyiq_ai_engine_probe_errors_total[5m]) > 3
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Core API -> AI Engine readiness probe experiencing errors"
+          description: "Core API recorded >3 failed AI Engine probes in 5 minutes; degraded fallback remains active."
+
+      - alert: EnergyIqSimulationTickLagHigh
+        expr: |
+          histogram_quantile(0.95, sum(rate(energyiq_simulation_tick_duration_seconds_bucket[5m])) by (le)) > 0.25
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Simulation 1 Hz tick p95 latency exceeded 250 ms"
+          description: "Authoritative simulation tick latency p95 exceeded 250 ms over 5 minutes."
+
+      - alert: EnergyIqEnergyConservationDrift
+        expr: energyiq_campus_reconciliation_error_kw > 0.05
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Campus energy conservation drift detected"
+          description: "Aggregate energy balance reconciliation error exceeded 0.05 kW."

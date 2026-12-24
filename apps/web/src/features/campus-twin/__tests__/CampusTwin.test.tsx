@@ -402,4 +402,31 @@ describe('Phase 2B+2C Full Campus Twin & Seasonal Simulation', () => {
     await waitFor(() => expect(screen.getByText(/Southern Hem\./)).toBeInTheDocument());
     expect(screen.getByLabelText('Season')).toHaveValue('SUMMER');
   });
+
+  it('displays DISCONNECTED, UNAVAILABLE, and em-dashes while keeping campus visible when backend is unavailable', async () => {
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Network unavailable'));
+    renderApp('/');
+
+    expect(await screen.findByText('SIMULATED · DISCONNECTED')).toBeInTheDocument();
+    expect(screen.queryByText(/SIMULATED · LIVE/)).not.toBeInTheDocument();
+
+    const energyPanel = screen.getByTestId('campus-energy-integrated');
+    expect(within(energyPanel).getByText('UNAVAILABLE')).toBeInTheDocument();
+    expect(within(energyPanel).queryByText('NORMAL')).not.toBeInTheDocument();
+    expect(within(energyPanel).getAllByText(/—/).length).toBeGreaterThanOrEqual(4);
+
+    // 2D/3D campus viewport remains rendered during disconnection
+    expect(screen.getByLabelText('Simulated electrical feeder legend')).toBeInTheDocument();
+  });
+
+  it('preserves genuine zero measurements (e.g. nighttime 0 kW solar) when authoritative data is present', async () => {
+    mockFetch();
+    renderApp('/');
+
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Night' }));
+    await waitFor(() => {
+      const solarValues = screen.getAllByText('0 kW');
+      expect(solarValues.length).toBeGreaterThanOrEqual(1);
+    });
+  });
 });

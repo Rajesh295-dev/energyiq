@@ -10,6 +10,7 @@ import type {
   EvFixtureStepRequest,
   EvSimulationSnapshotDto,
   LightingZoneListResponse,
+  ObservabilityDashboardsResponse,
   ScenarioListResponse,
   SyncEnvironmentRequest,
   SystemStatusResponse,
@@ -160,6 +161,8 @@ export const apiClient = {
     requestJson<ScenarioListResponse>('/api/v1/scenarios', { signal }),
   getSystemStatus: (signal?: AbortSignal) =>
     requestJson<SystemStatusResponse>('/api/v1/system/status', { signal }),
+  getPublicDashboards: (signal?: AbortSignal) =>
+    requestJson<ObservabilityDashboardsResponse>('/api/v1/system/dashboards', { signal }),
   getLightingZones: (params?: { assetId?: string; scope?: 'vertical-slice' | 'all' }, signal?: AbortSignal) => {
     const qs = new URLSearchParams();
     if (params?.assetId) qs.set('assetId', params.assetId);

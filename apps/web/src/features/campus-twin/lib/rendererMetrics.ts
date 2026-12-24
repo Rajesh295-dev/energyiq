@@ -1,6 +1,10 @@
 import { useSyncExternalStore } from 'react';
 
+export type RendererAvailability = 'IDLE_UNINITIALIZED' | 'LAST_RECORDED' | 'UNAVAILABLE';
+
 export interface RendererPerformanceMetrics {
+  availability: RendererAvailability;
+  unavailableReason: string | null;
   renderMode: string;
   gpuRenderer: string;
   fps: number;
@@ -21,8 +25,10 @@ export interface RendererPerformanceMetrics {
 }
 
 const DEFAULT_METRICS: RendererPerformanceMetrics = {
+  availability: 'IDLE_UNINITIALIZED',
+  unavailableReason: null,
   renderMode: 'Unified Adaptive',
-  gpuRenderer: 'Unknown / Idle',
+  gpuRenderer: 'Idle (Campus View not opened)',
   fps: 0,
   frameTimeMs: 0,
   p95FrameTimeMs: 0,
@@ -93,6 +99,8 @@ export function recordRendererFrameSample(sample: {
 
   currentMetrics = {
     ...currentMetrics,
+    availability: 'LAST_RECORDED',
+    unavailableReason: null,
     renderMode: sample.renderMode,
     gpuRenderer: sample.gpuRenderer || currentMetrics.gpuRenderer,
     fps: avgMs > 0 ? Math.min(120, Math.round(1000 / avgMs)) : currentMetrics.fps,
@@ -117,6 +125,17 @@ export function recordAssetLoadSample(durationMs: number, byteLength = 0): void 
     assetLoadDurationMs: Number(Math.max(currentMetrics.assetLoadDurationMs, durationMs).toFixed(1)),
     loadedAssetCount: currentMetrics.loadedAssetCount + 1,
     loadedAssetBytes: currentMetrics.loadedAssetBytes + Math.max(0, byteLength),
+    lastUpdatedIso: new Date().toISOString(),
+  };
+  emit();
+}
+
+export function markRendererUnavailable(reason: string): void {
+  currentMetrics = {
+    ...currentMetrics,
+    availability: 'UNAVAILABLE',
+    unavailableReason: reason,
+    gpuRenderer: 'WebGL Unavailable',
     lastUpdatedIso: new Date().toISOString(),
   };
   emit();

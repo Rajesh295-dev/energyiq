@@ -1,0 +1,24 @@
+apiVersion: 1
+
+providers:
+  - name: EnergyIQ Public Dashboards
+    orgId: 1
+    folder: EnergyIQ Public
+    type: file
+    disableDeletion: true
+    updateIntervalSeconds: 30
+    allowUiUpdates: false
+    options:
+      path: /var/lib/grafana/dashboards/public
+      foldersFromFilesStructure: false
+
+  - name: EnergyIQ Engineering Dashboards
+    orgId: 1
+    folder: EnergyIQ Engineering
+    type: file
+    disableDeletion: true
+    updateIntervalSeconds: 30
+    allowUiUpdates: false
+    options:
+      path: /var/lib/grafana/dashboards/internal
+      foldersFromFilesStructure: false

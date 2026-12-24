@@ -7,6 +7,8 @@ import com.energyiq.core.simulation.ev.EvModels.EvSimulationSnapshot;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
+import java.time.Duration;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -16,13 +18,17 @@ import java.util.concurrent.atomic.AtomicLong;
 import org.springframework.stereotype.Component;
 
 /**
- * Essential low-cardinality Micrometer metrics for Phase 3A (preserving the approved
- * Prometheus & Grafana observability roadmap; full dashboards & alerts land in Phase 6).
+ * Low-cardinality Micrometer metrics for EnergyIQ simulation, EV fleet, WebSocket, and energy balance.
  *
- * STRICT CARDINALITY RULE: Never attach sessionId, vehicleId, or portId tags.
+ * SCOPE & CARDINALITY POLICY:
+ * - Gauges represent global aggregates across all active visitor sessions (never mixed back into a single visitor view).
+ * - STRICT CARDINALITY RULE: Never attach sessionId, vehicleId, or portId tags.
  */
 @Component
 public class EvTelemetryMetrics {
+    private static final String SCOPE_TAG = "scope";
+    private static final String SCOPE_GLOBAL = "global_aggregate";
+
     private final AtomicInteger activeSessions = new AtomicInteger(0);
     private final AtomicInteger wsConnections = new AtomicInteger(0);
     private final AtomicInteger activeTickers = new AtomicInteger(0);
@@ -30,12 +36,19 @@ public class EvTelemetryMetrics {
     private final Map<String, AtomicInteger> queueDepthByHub = new ConcurrentHashMap<>();
     private final Map<String, AtomicLong> powerMilliKwByHub = new ConcurrentHashMap<>();
     private final Map<String, AtomicInteger> portCounts = new ConcurrentHashMap<>();
+    private final AtomicLong campusDemandWatts = new AtomicLong(0);
+    private final AtomicLong campusSolarWatts = new AtomicLong(0);
+    private final AtomicLong campusGridImportWatts = new AtomicLong(0);
+    private final AtomicLong campusReconErrorMilliWatts = new AtomicLong(0);
     private final Counter invalidTransitions;
     private final Counter wsErrors;
     private final Counter wsFramesSnapshot;
     private final Counter wsFramesHeartbeat;
     private final Counter curtailmentsHub;
     private final Counter curtailmentsGrid;
+    private final Counter evArrivals;
+    private final Counter evDepartures;
+    private final Timer simulationTickTimer;
 
     public EvTelemetryMetrics(MeterRegistry registry) {
         Gauge.builder("energyiq_ev_active_sessions", activeSessions, AtomicInteger::get)
@@ -106,6 +119,33 @@ public class EvTelemetryMetrics {
                 .tag("reason", "GRID_CAPACITY_LIMIT")
                 .description("Campus grid headroom curtailment ticks observed")
                 .register(registry);
+        this.evArrivals = Counter.builder("energyiq_ev_arrivals_total")
+                .description("Total simulated EV arrivals spawned across sessions")
+                .register(registry);
+        this.evDepartures = Counter.builder("energyiq_ev_departures_total")
+                .description("Total simulated EV departures completed across sessions")
+                .register(registry);
+        this.simulationTickTimer = Timer.builder("energyiq.simulation.tick.duration")
+                .description("Authoritative simulation step latency")
+                .publishPercentileHistogram(true)
+                .register(registry);
+
+        Gauge.builder("energyiq_campus_demand_kw", campusDemandWatts, v -> v.get() / 1000.0)
+                .tag(SCOPE_TAG, SCOPE_GLOBAL)
+                .description("Global aggregate simulated campus demand (kW) across active sessions")
+                .register(registry);
+        Gauge.builder("energyiq_campus_solar_kw", campusSolarWatts, v -> v.get() / 1000.0)
+                .tag(SCOPE_TAG, SCOPE_GLOBAL)
+                .description("Global aggregate simulated solar PV generation (kW) across active sessions")
+                .register(registry);
+        Gauge.builder("energyiq_campus_grid_import_kw", campusGridImportWatts, v -> v.get() / 1000.0)
+                .tag(SCOPE_TAG, SCOPE_GLOBAL)
+                .description("Global aggregate simulated net grid import (kW) across active sessions")
+                .register(registry);
+        Gauge.builder("energyiq_campus_reconciliation_error_kw", campusReconErrorMilliWatts, v -> v.get() / 1_000_000.0)
+                .tag(SCOPE_TAG, SCOPE_GLOBAL)
+                .description("Max observed campus energy conservation reconciliation error (kW)")
+                .register(registry);
     }
 
     public void setActiveSessions(int count) {
@@ -153,6 +193,56 @@ public class EvTelemetryMetrics {
                     pc.incrementAndGet();
                 }
             });
+        }
+    }
+
+    public void recordGlobalAggregate(
+            Map<EvLifecycleStatus, Integer> totalVehiclesByStatus,
+            Map<String, Integer> totalQueueByHub,
+            Map<String, Double> totalPowerKwByHub,
+            Map<String, Integer> totalPortsByKey,
+            double totalDemandKw,
+            double totalSolarKw,
+            double totalGridImportKw,
+            double maxReconErrorKw
+    ) {
+        for (EvLifecycleStatus status : EvLifecycleStatus.values()) {
+            vehiclesByStatus.get(status).set(totalVehiclesByStatus.getOrDefault(status, 0));
+        }
+        for (String hubId : List.of(EvSimulationEngine.HUB_A_ID, EvSimulationEngine.HUB_B_ID)) {
+            queueDepthByHub.computeIfAbsent(hubId, k -> new AtomicInteger())
+                    .set(totalQueueByHub.getOrDefault(hubId, 0));
+            powerMilliKwByHub.computeIfAbsent(hubId, k -> new AtomicLong())
+                    .set(Math.round(totalPowerKwByHub.getOrDefault(hubId, 0.0) * 1000.0));
+            for (EvPortStatus ps : EvPortStatus.values()) {
+                String key = hubId + "|" + ps.name();
+                AtomicInteger pc = portCounts.get(key);
+                if (pc != null) {
+                    pc.set(totalPortsByKey.getOrDefault(key, 0));
+                }
+            }
+        }
+        campusDemandWatts.set(Math.round(Math.max(0.0, totalDemandKw) * 1000.0));
+        campusSolarWatts.set(Math.round(Math.max(0.0, totalSolarKw) * 1000.0));
+        campusGridImportWatts.set(Math.round(Math.max(0.0, totalGridImportKw) * 1000.0));
+        campusReconErrorMilliWatts.set(Math.round(Math.max(0.0, maxReconErrorKw) * 1_000_000.0));
+    }
+
+    public void recordSimulationTickNanos(long nanos) {
+        if (nanos >= 0L) {
+            simulationTickTimer.record(Duration.ofNanos(nanos));
+        }
+    }
+
+    public void incrementArrivals(int count) {
+        if (count > 0) {
+            evArrivals.increment(count);
+        }
+    }
+
+    public void incrementDepartures(int count) {
+        if (count > 0) {
+            evDepartures.increment(count);
         }
     }
 

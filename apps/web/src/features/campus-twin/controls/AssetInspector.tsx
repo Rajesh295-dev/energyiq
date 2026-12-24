@@ -23,6 +23,7 @@ import type { CampusSelectionId } from '../scene/CampusMasterplan';
 
 interface AssetInspectorProps {
   sim: CampusSimulationResponse | undefined;
+  telemetryUnavailable?: boolean;
   displayMinutes: number;
   recordedSamples: RecordedSessionSample[];
   selectedId: CampusSelectionId | null;
@@ -216,6 +217,7 @@ function LightSwitchRow({
  */
 export function AssetInspector({
   sim,
+  telemetryUnavailable = false,
   displayMinutes,
   recordedSamples,
   selectedId,
@@ -489,6 +491,7 @@ export function AssetInspector({
       {/* 1. Integrated Top Energy Overview (heading + status + meter + capacity + 24h graph) */}
       <CampusEnergyActivityPanel
         sim={sim}
+        telemetryUnavailable={telemetryUnavailable}
         displayMinutes={displayMinutes}
         recordedSamples={recordedSamples}
         variant="integrated"
@@ -519,8 +522,20 @@ export function AssetInspector({
             </span>
             <span className="flex shrink-0 items-center gap-1">
               <StatusChip
-                label={totalBuildings > 0 ? `${occupiedCount}/${totalBuildings} OCC.` : occupancyLabel}
-                tone={occupiedCount > 0 && (sim?.occupancyFactor ?? 0) >= 0.45 ? 'green' : 'neutral'}
+                label={
+                  !sim || telemetryUnavailable
+                    ? '—'
+                    : totalBuildings > 0
+                      ? `${occupiedCount}/${totalBuildings} OCC.`
+                      : occupancyLabel
+                }
+                tone={
+                  !sim || telemetryUnavailable
+                    ? 'neutral'
+                    : occupiedCount > 0 && (sim?.occupancyFactor ?? 0) >= 0.45
+                      ? 'green'
+                      : 'neutral'
+                }
               />
               <Chevron expanded={buildingsExpanded} />
             </span>
@@ -560,8 +575,14 @@ export function AssetInspector({
             </span>
             <span className="flex shrink-0 items-center gap-1">
               <StatusChip
-                label={(sim?.solarGenerationKw ?? 0) > 10 ? 'GENERATING' : 'IDLE'}
-                tone={(sim?.solarGenerationKw ?? 0) > 10 ? 'green' : 'neutral'}
+                label={
+                  !sim || telemetryUnavailable
+                    ? '—'
+                    : (sim?.solarGenerationKw ?? 0) > 10
+                      ? 'GENERATING'
+                      : 'IDLE'
+                }
+                tone={!sim || telemetryUnavailable ? 'neutral' : (sim?.solarGenerationKw ?? 0) > 10 ? 'green' : 'neutral'}
               />
               <Chevron expanded={solarExpanded} />
             </span>
@@ -601,8 +622,14 @@ export function AssetInspector({
             </span>
             <span className="flex shrink-0 items-center gap-1">
               <StatusChip
-                label={batterySoc !== null ? `STANDBY ${batterySoc}%` : 'STANDBY'}
-                tone="violet"
+                label={
+                  !sim || telemetryUnavailable
+                    ? '—'
+                    : batterySoc !== null
+                      ? `STANDBY ${batterySoc}%`
+                      : 'STANDBY'
+                }
+                tone={!sim || telemetryUnavailable ? 'neutral' : 'violet'}
               />
               <Chevron expanded={batteryExpanded} />
             </span>
@@ -619,6 +646,7 @@ export function AssetInspector({
       {/* 3. Unified Expandable Live EV Activity Section (expanded by default) */}
       <LiveEvActivityPanel
         evSim={sim?.evSimulation}
+        telemetryUnavailable={telemetryUnavailable}
         expanded={evExpanded}
         onToggleExpanded={() => setEvExpanded((v) => !v)}
         selectedVehicleId={selectedVehicleId}

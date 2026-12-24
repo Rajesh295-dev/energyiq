@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: EnergyIQ Core API
-  version: 1.5.0
+  version: 1.6.0
   description: |
     Public REST API for EnergyIQ — Gautam University Energy Digital Twin.
     Phase 1 foundation, Phase 2 14-asset / 20-zone lighting & weather simulation (V5),
@@ -156,6 +156,27 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SystemStatusResponse"
+  /api/v1/system/dashboards:
+    get:
+      operationId: listPublicDashboards
+      tags: [System]
+      summary: List public-safe Grafana OSS dashboard embed descriptors and availability
+      description: |
+        Returns fixed read-only Grafana Public Dashboard paths (`?kiosk&theme=light`) for curated
+        public-safe dashboards (`Campus Energy`, `EV Operations`, `System Health`), keeping administrative
+        Grafana access, Explore, and unrestricted datasource queries private.
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+      responses:
+        "200":
+          description: Public dashboard descriptor list retrieved
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/CorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ObservabilityDashboardsResponse"
   /api/v1/lighting/zones:
     get:
       operationId: listLightingZones
@@ -798,6 +819,43 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ServiceHealthSnapshot"
+    PublicDashboardDescriptor:
+      type: object
+      required: [id, title, category, description, publicPath]
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        category:
+          type: string
+        description:
+          type: string
+        publicPath:
+          type: string
+    ObservabilityDashboardsResponse:
+      type: object
+      required: [schemaVersion, checkedAt, grafanaConfigured, grafanaReachable, publicBaseUrl, theme, privateAdminNote, publicDashboards]
+      properties:
+        schemaVersion:
+          type: string
+        checkedAt:
+          type: string
+          format: date-time
+        grafanaConfigured:
+          type: boolean
+        grafanaReachable:
+          type: boolean
+        publicBaseUrl:
+          type: string
+        theme:
+          type: string
+        privateAdminNote:
+          type: string
+        publicDashboards:
+          type: array
+          items:
+            $ref: "#/components/schemas/PublicDashboardDescriptor"
     FieldErrorItem:
       type: object
       required: [field, issue]

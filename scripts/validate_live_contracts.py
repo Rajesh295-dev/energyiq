@@ -6,6 +6,7 @@ Uses stdlib urllib + pyyaml/jsonschema already installed in services/ai-engine/.
 from __future__ import annotations
 
 import json
+import os
 import sys
 import urllib.error
 import urllib.request
@@ -19,8 +20,8 @@ ROOT = Path(__file__).resolve().parent.parent
 CORE_CONTRACT = ROOT / "contracts" / "openapi" / "core-api-v1.yaml"
 AI_CONTRACT = ROOT / "contracts" / "openapi" / "ai-engine-v1.yaml"
 
-CORE_BASE = "http://127.0.0.1:8081"
-AI_BASE = "http://127.0.0.1:8000"
+CORE_BASE = os.environ.get("ENERGYIQ_CORE_API_BASE", "http://127.0.0.1:8081")
+AI_BASE = os.environ.get("ENERGYIQ_AI_ENGINE_BASE", "http://127.0.0.1:8000")
 
 EXPECTED_CATEGORIES = {
     "ACADEMIC",
@@ -87,6 +88,7 @@ def main() -> int:
         ("/api/v1/links", 200, "LinkListResponse"),
         ("/api/v1/scenarios", 200, "ScenarioListResponse"),
         ("/api/v1/system/status", 200, "SystemStatusResponse"),
+        ("/api/v1/system/dashboards", 200, "ObservabilityDashboardsResponse"),
         ("/api/v1/lighting/zones", 200, "LightingZoneListResponse"),
         ("/api/v1/lighting/zones?scope=vertical-slice", 200, "LightingZoneListResponse"),
         ("/api/v1/simulation/lighting", 200, "VerticalSliceLightingResponse"),

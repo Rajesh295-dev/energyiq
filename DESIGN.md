@@ -182,3 +182,20 @@ Frontend milestones are not complete until automated and visual checks cover:
   **Spring / Summer / Fall / Winter**, representative **weather** states (`Clear`, `Overcast`, `Fog`,
   `Rain`, `Snow`), **lighting modes** (`Auto`, `On`, `Off`, `Dim`), and **accessible non-WebGL
   fallback** proving illumination and overlays match backend simulation state.
+
+## Monitor Modernization & Grafana OSS Light-Theme Integration (`005-monitor-observability`, 2026-12-23)
+
+- **Grafana OSS as primary analytics UI**: Operational metrics, multi-series history, and alerting live in
+  provisioned **Grafana OSS Light-Theme** dashboards (`GF_USERS_DEFAULT_THEME=light`, backed by
+  Prometheus OSS) rather than duplicate React system charts or PromQL proxies (`ADR-0007`).
+- **Full-width 5-tab `/monitor` workspace (`max-w-[1680px]`, `~95%` width)**:
+  - **Live Twin & EV** *(default)*: Preserves warm ivory/forest-green styling, session energy card,
+    `Campus · Energy Activity` (`variant="full"`), interactive 26-port Hub A/B matrices, searchable &
+    filterable vehicle table (`ID`/`model`, `status`, `hub`), **"Follow in 3D Campus"** cross-route
+    camera navigation, recent lifecycle events, 8-building table, and QA fixtures.
+  - **Campus Energy · EV Operations · System Health (Grafana)**: Embed selected public-safe dashboards
+    via deterministic read-only `/public-dashboards/<32-hex>?kiosk&theme=light` URLs when Grafana
+    is reachable, and show an honest Compose overlay notice when offline (`GF_AUTH_ANONYMOUS_ENABLED=false`
+    and internal JVM/Python/PostgreSQL/Simulation dashboards remain strictly admin-only).
+  - **3D Renderer**: Dedicated tab for browser-local WebGL frame timings, draw calls, geometry/texture
+    counts, GLB load ms, and JS heap diagnostics (`monitor-renderer-diagnostics`).

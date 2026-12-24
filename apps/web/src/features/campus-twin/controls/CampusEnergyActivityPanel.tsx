@@ -10,6 +10,7 @@ import { formatKw } from '../lib/simMetrics';
 
 interface CampusEnergyActivityPanelProps {
   sim: CampusSimulationResponse | undefined;
+  telemetryUnavailable?: boolean;
   displayMinutes: number;
   recordedSamples: RecordedSessionSample[];
   variant?: 'integrated' | 'compact' | 'full';
@@ -20,6 +21,7 @@ const STATUS_STYLES: Record<GridOperatingStatus, string> = {
   ELEVATED: 'bg-[#faedd1] text-[#96530a] border-[#e8cc93]',
   HIGH: 'bg-[#fbe1dc] text-[#962a1a] border-[#e5b3a9]',
   EXPORTING: 'bg-[#dff5eb] text-[#0e6645] border-[#a8e0c7]',
+  UNAVAILABLE: 'bg-[#ece9df] text-[#4c554c] border-[#d6d3c7]',
 };
 
 const STATUS_LABELS: Record<GridOperatingStatus, string> = {
@@ -27,6 +29,7 @@ const STATUS_LABELS: Record<GridOperatingStatus, string> = {
   ELEVATED: 'ELEVATED',
   HIGH: 'CRITICAL',
   EXPORTING: 'EXPORTING',
+  UNAVAILABLE: 'UNAVAILABLE',
 };
 
 const METER_FILL: Record<GridOperatingStatus, string> = {
@@ -34,6 +37,7 @@ const METER_FILL: Record<GridOperatingStatus, string> = {
   ELEVATED: '#d98a1c',
   HIGH: '#c0392b',
   EXPORTING: '#10b981',
+  UNAVAILABLE: '#9aa39a',
 };
 
 function PulseIcon() {
@@ -62,6 +66,7 @@ function toPolyline(points: Array<{ x: number; y: number }>): string {
  */
 export function CampusEnergyActivityPanel({
   sim,
+  telemetryUnavailable = false,
   displayMinutes,
   recordedSamples,
   variant = 'compact',
@@ -69,6 +74,8 @@ export function CampusEnergyActivityPanel({
   const isFull = variant === 'full';
   const isIntegrated = variant === 'integrated';
   const util = useMemo(() => computeCampusUtilization(sim), [sim]);
+  const isUnavailable = telemetryUnavailable || !util.hasTelemetry;
+  const effectiveStatus: GridOperatingStatus = isUnavailable ? 'UNAVAILABLE' : util.status;
   const profile = useMemo(() => (sim ? buildScenarioProfile24h(sim) : []), [sim]);
 
   const matchingRecorded = useMemo(
@@ -164,9 +171,9 @@ export function CampusEnergyActivityPanel({
         <span
           className={`inline-flex shrink-0 items-center rounded border px-1.5 py-[1px] font-bold uppercase tracking-wide ${
             isFull ? 'text-[10.5px]' : 'text-[8.5px]'
-          } ${STATUS_STYLES[util.status]}`}
+          } ${STATUS_STYLES[effectiveStatus]}`}
         >
-          {STATUS_LABELS[util.status]}
+          {STATUS_LABELS[effectiveStatus]}
         </span>
       </div>
 
@@ -178,16 +185,18 @@ export function CampusEnergyActivityPanel({
           }`}
         >
           <span className="text-[#455145]">
-            Demand <strong className="font-bold text-[#1a241b]">{formatKw(util.demandKw)}</strong>
+            Demand <strong className="font-bold text-[#1a241b]">{isUnavailable ? '—' : formatKw(util.demandKw)}</strong>
             {isFull && (
               <span className="ml-3 text-[#455145]">
-                Solar <strong className="font-bold text-[#1a7532]">{formatKw(util.solarKw)}</strong>
+                Solar <strong className="font-bold text-[#1a7532]">{isUnavailable ? '—' : formatKw(util.solarKw)}</strong>
               </span>
             )}
           </span>
           <span className="text-right text-[#455145]">
-            Grid import <strong className="font-bold text-[#1a241b]">{gridLabel}</strong>{' '}
-            <span className="font-semibold text-[#1a592d]">({util.utilizationPct.toFixed(0)}%)</span>
+            Grid import <strong className="font-bold text-[#1a241b]">{isUnavailable ? '—' : gridLabel}</strong>{' '}
+            {!isUnavailable && (
+              <span className="font-semibold text-[#1a592d]">({util.utilizationPct.toFixed(0)}%)</span>
+            )}
           </span>
         </div>
 
@@ -196,14 +205,15 @@ export function CampusEnergyActivityPanel({
           aria-label="Campus grid capacity utilization"
           aria-valuemin={0}
           aria-valuemax={100}
-          aria-valuenow={Math.round(util.utilizationPct)}
+          aria-valuenow={isUnavailable ? undefined : Math.round(util.utilizationPct)}
+          aria-valuetext={isUnavailable ? 'Unavailable' : undefined}
           className={`w-full overflow-hidden rounded-full bg-[#e3e2d6] ${isFull ? 'h-3' : 'h-1.5'}`}
         >
           <div
             className="h-full rounded-full motion-safe:transition-all motion-safe:duration-300"
             style={{
-              width: `${Math.max(2, util.utilizationPct)}%`,
-              backgroundColor: METER_FILL[util.status],
+              width: isUnavailable ? '0%' : `${Math.max(2, util.utilizationPct)}%`,
+              backgroundColor: METER_FILL[effectiveStatus],
             }}
           />
         </div>
@@ -213,8 +223,8 @@ export function CampusEnergyActivityPanel({
             isFull ? 'text-xs' : 'text-[9.5px]'
           }`}
         >
-          <span>Available {formatKw(util.availableCapacityKw)}</span>
-          <span>Cap {formatKw(util.gridCapacityKw)}</span>
+          <span>Available {isUnavailable ? '—' : formatKw(util.availableCapacityKw)}</span>
+          <span>Cap {isUnavailable ? '—' : formatKw(util.gridCapacityKw)}</span>
         </div>
       </div>
 
