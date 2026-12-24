@@ -203,6 +203,7 @@ fi
 echo "=== 6. Verify actual Grafana public panel rendering & private boundary ==="
 python3 - <<'PY'
 import json, urllib.error, urllib.request
+from datetime import datetime, timedelta, timezone
 
 tokens = [
     "e1900001000040008000000000000001",
@@ -229,7 +230,16 @@ for tok in tokens:
     pid = panels[0]["id"]
     req = urllib.request.Request(
         f"http://127.0.0.1:3001/api/public/dashboards/{tok}/panels/{pid}/query",
-        data=json.dumps({"from": "now-1h", "to": "now", "intervalMs": 15000, "maxDataPoints": 100}).encode(),
+        data=json.dumps({
+            "intervalMs": 15000,
+            "maxDataPoints": 100,
+            "queryCachingTTL": 0,
+            "timeRange": {
+                "from": (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat(),
+                "to": datetime.now(timezone.utc).isoformat(),
+                "timezone": "utc",
+            },
+        }).encode(),
         headers={"Content-Type": "application/json"},
         method="POST",
     )
