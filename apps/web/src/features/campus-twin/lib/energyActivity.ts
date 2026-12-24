@@ -14,9 +14,10 @@ import { parseBatterySocPct, parseEvHubStats } from './simMetrics';
  * calculated profile points from actual recorded session samples. Zero fabricated historical data.
  */
 
-export type GridOperatingStatus = 'NORMAL' | 'ELEVATED' | 'HIGH' | 'EXPORTING';
+export type GridOperatingStatus = 'NORMAL' | 'ELEVATED' | 'HIGH' | 'EXPORTING' | 'UNAVAILABLE';
 
 export interface CampusUtilizationMetrics {
+  hasTelemetry: boolean;
   demandKw: number;
   solarKw: number;
   gridImportKw: number;
@@ -122,13 +123,28 @@ function parseKwFromLabel(label: string): number {
 }
 
 export function computeCampusUtilization(sim: CampusSimulationResponse | undefined): CampusUtilizationMetrics {
-  const demandKw = sim?.campusTotalDemandKw ?? 0;
-  const solarKw = sim?.solarGenerationKw ?? 0;
-  const gridImportKw = sim?.netGridImportKw ?? 0;
-  const gridExportKw = sim?.netGridExportKw ?? 0;
+  if (!sim || typeof sim.campusTotalDemandKw !== 'number') {
+    return {
+      hasTelemetry: false,
+      demandKw: 0,
+      solarKw: 0,
+      gridImportKw: 0,
+      gridExportKw: 0,
+      signedGridKw: 0,
+      gridCapacityKw: 0,
+      availableCapacityKw: 0,
+      utilizationPct: 0,
+      status: 'UNAVAILABLE',
+    };
+  }
+
+  const demandKw = sim.campusTotalDemandKw;
+  const solarKw = sim.solarGenerationKw;
+  const gridImportKw = sim.netGridImportKw;
+  const gridExportKw = sim.netGridExportKw;
   const signedGridKw = gridExportKw > 0.05 ? -gridExportKw : gridImportKw;
-  const gridCapacityKw = sim?.gridImportCapacityKw ?? 5000;
-  const availableCapacityKw = Math.max(0, sim?.gridCapacityMarginKw ?? gridCapacityKw - gridImportKw);
+  const gridCapacityKw = sim.gridImportCapacityKw;
+  const availableCapacityKw = Math.max(0, sim.gridCapacityMarginKw ?? gridCapacityKw - gridImportKw);
   const utilizationPct =
     gridCapacityKw > 0 ? Math.max(0, Math.min(100, (gridImportKw / gridCapacityKw) * 100)) : 0;
 
@@ -138,6 +154,7 @@ export function computeCampusUtilization(sim: CampusSimulationResponse | undefin
   else if (utilizationPct >= 75) status = 'ELEVATED';
 
   return {
+    hasTelemetry: true,
     demandKw,
     solarKw,
     gridImportKw,

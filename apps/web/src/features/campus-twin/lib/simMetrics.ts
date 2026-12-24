@@ -70,6 +70,7 @@ export function getHubDisplayName(hubId: string): string {
   return hubId;
 }
 
-export function formatKw(kw: number): string {
+export function formatKw(kw: number | null | undefined): string {
+  if (typeof kw !== 'number' || !Number.isFinite(kw)) return '—';
   return `${Math.round(kw).toLocaleString('en-US')} kW`;
 }

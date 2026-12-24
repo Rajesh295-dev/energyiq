@@ -28,6 +28,8 @@ import com.energyiq.core.simulation.WeatherProxyService.WeatherObservation;
 import com.energyiq.core.simulation.ev.CampusRoadGraph;
 import com.energyiq.core.simulation.ev.EvModels.EvFixtureId;
 import com.energyiq.core.simulation.ev.EvModels.EvHubState;
+import com.energyiq.core.simulation.ev.EvModels.EvLifecycleStatus;
+import com.energyiq.core.simulation.ev.EvModels.EvPortStatus;
 import com.energyiq.core.simulation.ev.EvModels.EvSimulationSnapshot;
 import com.energyiq.core.simulation.ev.EvSimulationDtos.EvFixtureRequest;
 import com.energyiq.core.simulation.ev.EvSimulationDtos.EvFixtureStepRequest;
@@ -43,6 +45,7 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.TextStyle;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
@@ -125,6 +128,11 @@ public class CampusSimulationService {
         final Map<String, ZoneOverride> overrides = new HashMap<>();
         EvSimulationEngine evEngine;
         Instant evSimTime = Instant.now();
+        volatile EvSimulationSnapshot lastEvSnapshot;
+        volatile double lastDemandKw = 0.0;
+        volatile double lastSolarKw = 0.0;
+        volatile double lastGridImportKw = 0.0;
+        volatile double lastReconciliationErrKw = 0.0;
 
         SessionState(String sessionId) {
             this.sessionId = sessionId;
@@ -426,6 +434,7 @@ public class CampusSimulationService {
         if (sessionId == null) {
             throw new IllegalArgumentException("X-Session-Id is required for live session ticking.");
         }
+        long startNanos = System.nanoTime();
         SessionState state = getOrCreateSession(sessionId);
         synchronized (state) {
             if (state.evEngine == null) {
@@ -438,7 +447,11 @@ public class CampusSimulationService {
             state.evSimTime = state.evSimTime.plusMillis(Math.round(dtSeconds * 1000.0));
             state.lastTouched = Instant.now();
             state.sequence += 1L;
-            return evaluateSessionWithEvStep(state, dtSeconds);
+            CampusSimulationResponse resp = evaluateSessionWithEvStep(state, dtSeconds);
+            evMetrics.recordSimulationTickNanos(System.nanoTime() - startNanos);
+            evMetrics.incrementArrivals(state.evEngine.lastStepArrivals());
+            evMetrics.incrementDepartures(state.evEngine.lastStepDepartures());
+            return resp;
         }
     }
 
@@ -597,6 +610,7 @@ public class CampusSimulationService {
             sessions.clear();
         }
         evMetrics.setActiveSessions(sessions.size());
+        publishGlobalAggregateMetrics();
     }
 
     private SimulationRunEntity getOrCreateRun() {
@@ -649,7 +663,7 @@ public class CampusSimulationService {
             reinitSessionEvFleet(s);
         }
 
-        return buildSnapshot(
+        CampusSimulationResponse response = buildSnapshot(
                 "session:" + s.sessionId,
                 s.sequence,
                 s.latitudeDeg,
@@ -685,6 +699,50 @@ public class CampusSimulationService {
                 stepDtSeconds,
                 forceRefresh,
                 s.evSimTime != null ? s.evSimTime : s.referenceInstant
+        );
+        s.lastEvSnapshot = response.evSimulation();
+        s.lastDemandKw = response.campusTotalDemandKw().doubleValue();
+        s.lastSolarKw = response.solarGenerationKw().doubleValue();
+        s.lastGridImportKw = response.netGridImportKw().doubleValue();
+        s.lastReconciliationErrKw = response.campusDoubleCountErrorKw().doubleValue();
+        publishGlobalAggregateMetrics();
+        return response;
+    }
+
+    private void publishGlobalAggregateMetrics() {
+        Map<EvLifecycleStatus, Integer> statusTotals = new EnumMap<>(EvLifecycleStatus.class);
+        Map<String, Integer> queueTotals = new HashMap<>();
+        Map<String, Double> powerTotals = new HashMap<>();
+        Map<String, Integer> portTotals = new HashMap<>();
+        double totalDemand = 0.0;
+        double totalSolar = 0.0;
+        double totalGrid = 0.0;
+        double maxRecon = 0.0;
+
+        for (SessionState session : sessions.values()) {
+            totalDemand += session.lastDemandKw;
+            totalSolar += session.lastSolarKw;
+            totalGrid += session.lastGridImportKw;
+            maxRecon = Math.max(maxRecon, session.lastReconciliationErrKw);
+            EvSimulationSnapshot snap = session.lastEvSnapshot;
+            if (snap == null) {
+                continue;
+            }
+            snap.vehicles().forEach(v -> statusTotals.merge(v.status(), 1, Integer::sum));
+            snap.hubs().forEach(hub -> {
+                queueTotals.merge(hub.hubId(), hub.waitingCount(), Integer::sum);
+                powerTotals.merge(hub.hubId(), hub.livePowerKw().doubleValue(), Double::sum);
+                hub.ports().forEach(port -> {
+                    String key = hub.hubId() + "|" + port.status().name();
+                    portTotals.merge(key, 1, Integer::sum);
+                });
+            });
+        }
+
+        evMetrics.setActiveSessions(sessions.size());
+        evMetrics.recordGlobalAggregate(
+                statusTotals, queueTotals, powerTotals, portTotals,
+                totalDemand, totalSolar, totalGrid, maxRecon
         );
     }
 
@@ -979,7 +1037,9 @@ public class CampusSimulationService {
                     timestamp, env.ambientLuxProxy(), solar.elevationDeg(), nonEvNetImportKw, gridImportCap
             );
         }
-        evMetrics.recordSnapshot(evSnapshot);
+        if (sessions.isEmpty()) {
+            evMetrics.recordSnapshot(evSnapshot);
+        }
 
         Map<String, EvHubState> hubById = evSnapshot.hubs().stream()
                 .collect(Collectors.toMap(EvHubState::hubId, h -> h));

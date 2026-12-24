@@ -7,6 +7,7 @@ import {
   computeCampusUtilization,
   computeEnergyAssetUtilization,
 } from '../lib/energyActivity';
+import { formatKw } from '../lib/simMetrics';
 
 function makeSimFixture(overrides: Partial<CampusSimulationResponse> = {}): CampusSimulationResponse {
   return {
@@ -225,5 +226,15 @@ describe('Campus Energy Activity metrics, 24h profile & provenance', () => {
     });
     const evUtil = computeEnergyAssetUtilization(simWithEv, simWithEv.energyAssets[2]);
     expect(evUtil?.currentText).toBe('14/16 ports');
+  });
+
+  it('marks utilization UNAVAILABLE when simulation telemetry is missing and preserves genuine zero kW', () => {
+    const unavailable = computeCampusUtilization(undefined);
+    expect(unavailable.hasTelemetry).toBe(false);
+    expect(unavailable.status).toBe('UNAVAILABLE');
+
+    expect(formatKw(0)).toBe('0 kW');
+    expect(formatKw(undefined)).toBe('—');
+    expect(formatKw(null)).toBe('—');
   });
 });

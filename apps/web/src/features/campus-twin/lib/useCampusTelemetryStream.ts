@@ -8,7 +8,8 @@ export type TelemetryStreamStatus =
   | 'LIVE'
   | 'RECONNECTING'
   | 'STALE'
-  | 'POLLING_FALLBACK';
+  | 'POLLING_FALLBACK'
+  | 'DISCONNECTED';
 
 const STALE_AFTER_MS = 4500;
 const POLL_INTERVAL_MS = 2000;
@@ -41,6 +42,7 @@ export function useCampusTelemetryStream(enabled = true): {
     let staleTimer: number | null = null;
     let attempt = 0;
     let consecutiveFailures = 0;
+    let restFailures = 0;
 
     const applySnapshot = (sim: CampusSimulationResponse) => {
       if (cancelled) return;
@@ -48,6 +50,7 @@ export function useCampusTelemetryStream(enabled = true): {
       lastSeqRef.current = sim.sequence;
       const now = Date.now();
       lastFrameRef.current = now;
+      restFailures = 0;
       setLastFrameAt(now);
     };
 
@@ -55,8 +58,17 @@ export function useCampusTelemetryStream(enabled = true): {
       try {
         const snap = await apiClient.getCampusSimulation();
         applySnapshot(snap);
+        if (!cancelled) {
+          setStatus(pollTimer !== null ? 'POLLING_FALLBACK' : 'LIVE');
+        }
       } catch {
-        // Error surface handled by React Query / stale state indicator
+        if (cancelled) return;
+        restFailures += 1;
+        if (lastFrameRef.current === 0 || restFailures >= 2) {
+          setStatus('DISCONNECTED');
+        } else if (Date.now() - lastFrameRef.current > STALE_AFTER_MS) {
+          setStatus('STALE');
+        }
       }
     };
 
@@ -111,7 +123,9 @@ export function useCampusTelemetryStream(enabled = true): {
         attempt = 0;
         consecutiveFailures = 0;
         stopPolling();
-        setStatus('LIVE');
+        if (lastFrameRef.current > 0) {
+          setStatus('LIVE');
+        }
       };
 
       ws.onmessage = (event) => {
@@ -172,9 +186,8 @@ export function useCampusTelemetryStream(enabled = true): {
 
     staleTimer = window.setInterval(() => {
       if (cancelled) return;
-      if (pollTimer !== null) return;
       if (lastFrameRef.current > 0 && Date.now() - lastFrameRef.current > STALE_AFTER_MS) {
-        setStatus('STALE');
+        setStatus((prev) => (prev === 'DISCONNECTED' ? prev : 'STALE'));
       }
     }, 1500);
 

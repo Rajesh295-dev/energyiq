@@ -185,6 +185,8 @@ public final class EvSimulationEngine {
     private long invalidTransitionCount = 0L;
     private BigDecimal lastEnergyBalanceErrorKw = EvChargingPhysics.ZERO_KW;
     private EvSimulationSnapshot lastSnapshot;
+    private int lastStepArrivals = 0;
+    private int lastStepDepartures = 0;
 
     public EvSimulationEngine(CampusRoadGraph roadGraph, long seed) {
         this.roadGraph = roadGraph;
@@ -202,6 +204,14 @@ public final class EvSimulationEngine {
 
     public EvScenarioFixture fixture() {
         return fixture;
+    }
+
+    public int lastStepArrivals() {
+        return lastStepArrivals;
+    }
+
+    public int lastStepDepartures() {
+        return lastStepDepartures;
     }
 
     public long invalidTransitionCount() {
@@ -339,8 +349,12 @@ public final class EvSimulationEngine {
             BigDecimal gridImportCapKw
     ) {
         if (dtSeconds <= 0.0 || !Double.isFinite(dtSeconds)) {
+            lastStepArrivals = 0;
+            lastStepDepartures = 0;
             return rebuildSnapshot(now, nonEvNetImportKw, gridImportCapKw);
         }
+        lastStepArrivals = 0;
+        lastStepDepartures = 0;
         boolean dark = isDark(ambientLuxProxy, solarElevationDeg);
         boolean isFixture = fixture.isTestFixture();
         double parkDur = isFixture ? PARKING_DURATION_FIXTURE_S : PARKING_DURATION_LIVE_S;
@@ -497,6 +511,7 @@ public final class EvSimulationEngine {
                             emitEvent(EvEventType.VEHICLE_EXITED, v, v.destinationHubId, null,
                                     v.displayLabel + " exited campus gate",
                                     EvChargingPhysics.ZERO_KW, now);
+                            lastStepDepartures++;
                         }
                     }
                 }
@@ -1016,6 +1031,7 @@ public final class EvSimulationEngine {
         vehicles.put(v.vehicleId, v);
         emitEvent(EvEventType.VEHICLE_ARRIVING, v, hubId, null,
                 v.displayLabel + " arriving at main gate", EvChargingPhysics.ZERO_KW, now);
+        lastStepArrivals++;
     }
 
     private void spawnEnRouteVehicle(String hubId, double progress, Instant arrivedAt, boolean dark, boolean prefersDc) {

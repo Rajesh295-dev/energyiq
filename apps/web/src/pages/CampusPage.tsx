@@ -28,12 +28,15 @@ import {
   buildRecordedSampleFromSim,
   type RecordedSessionSample,
 } from '../features/campus-twin/lib/energyActivity';
+import { markRendererUnavailable } from '../features/campus-twin/lib/rendererMetrics';
 
 const LazyCampusCanvas = lazy(() => import('../features/campus-twin/scene/CampusCanvas'));
 
 interface CampusPageProps {
   telemetryStatus?: TelemetryStreamStatus;
   onNavigate?: (route: AppRoute) => void;
+  focusedVehicleId?: string | null;
+  onConsumeFocusedVehicle?: () => void;
 }
 
 function detectWebGLSupport(): boolean {
@@ -63,7 +66,12 @@ function usePrefersReducedMotion(): boolean {
   return reduced;
 }
 
-export function CampusPage({ telemetryStatus = 'LIVE', onNavigate }: CampusPageProps) {
+export function CampusPage({
+  telemetryStatus = 'LIVE',
+  onNavigate,
+  focusedVehicleId = null,
+  onConsumeFocusedVehicle,
+}: CampusPageProps) {
   const queryClient = useQueryClient();
   const reducedMotion = usePrefersReducedMotion();
   const [webglAvailable, setWebglAvailable] = useState<boolean>(() => detectWebGLSupport());
@@ -120,7 +128,8 @@ export function CampusPage({ telemetryStatus = 'LIVE', onNavigate }: CampusPageP
   const sim = simQuery.data;
   const evHubs = sim?.evSimulation?.hubs ?? [];
   const evVehicles = sim?.evSimulation?.vehicles ?? [];
-  const isTelemetryStale = telemetryStatus === 'STALE';
+  const isTelemetryStale = telemetryStatus === 'STALE' || telemetryStatus === 'DISCONNECTED';
+  const isTelemetryUnavailable = !sim || telemetryStatus === 'DISCONNECTED';
 
   // Clear local slider preview whenever authoritative server clock updates (e.g., header Day/Night presets)
   useEffect(() => {
@@ -238,9 +247,25 @@ export function CampusPage({ telemetryStatus = 'LIVE', onNavigate }: CampusPageP
     }
   }, []);
 
+  useEffect(() => {
+    if (!focusedVehicleId) return;
+    setSelectedVehicleId(focusedVehicleId);
+    setFollowEvActive(true);
+    setIsCameraFocused(true);
+    onConsumeFocusedVehicle?.();
+  }, [focusedVehicleId, onConsumeFocusedVehicle]);
+
+  useEffect(() => {
+    if (!webglAvailable) {
+      markRendererUnavailable('WebGL unavailable in this browser; 2D fallback active.');
+    }
+  }, [webglAvailable]);
+
   const handleWebGLFailure = useCallback(() => {
-    setFallbackReason('WebGL initialization or context lost');
+    const reason = 'WebGL initialization or context lost';
+    setFallbackReason(reason);
     setWebglAvailable(false);
+    markRendererUnavailable(reason);
   }, []);
 
   const handleZoneOverride = useCallback(
@@ -367,6 +392,7 @@ export function CampusPage({ telemetryStatus = 'LIVE', onNavigate }: CampusPageP
         <div className="flex w-full shrink-0 flex-col lg:min-h-0 lg:w-[306px] xl:w-[332px]">
           <AssetInspector
             sim={sim}
+            telemetryUnavailable={isTelemetryUnavailable}
             displayMinutes={pendingMinutes ?? sim?.timeOfDayMinutes ?? 720}
             recordedSamples={recordedSamples}
             selectedId={selectedId}

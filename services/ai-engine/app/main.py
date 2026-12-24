@@ -10,13 +10,19 @@ import time
 import uuid
 from datetime import UTC, datetime
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.api.health import router as health_router
 from app.core.config import get_settings
+from app.core.metrics import (
+    AI_HTTP_DURATION,
+    AI_HTTP_ERRORS,
+    AI_HTTP_REQUESTS,
+    render_prometheus_payload,
+)
 
 CORRELATION_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]{8,64}$")
 CORRELATION_HEADER = "X-Correlation-Id"
@@ -52,8 +58,22 @@ class CorrelationIdMiddleware(BaseHTTPMiddleware):
         request.state.correlation_id = correlation_id
         started = time.perf_counter()
         response = await call_next(request)
-        elapsed_ms = int((time.perf_counter() - started) * 1000)
+        elapsed_s = max(0.0, time.perf_counter() - started)
+        elapsed_ms = int(elapsed_s * 1000)
         response.headers[CORRELATION_HEADER] = correlation_id
+
+        route = request.scope.get("route")
+        route_path = getattr(route, "path", None) or "unmatched"
+        if route_path != "/metrics":
+            AI_HTTP_REQUESTS.labels(
+                method=request.method,
+                path=route_path,
+                status=str(response.status_code),
+            ).inc()
+            AI_HTTP_DURATION.labels(method=request.method, path=route_path).observe(elapsed_s)
+            if response.status_code >= 500:
+                AI_HTTP_ERRORS.labels(method=request.method, path=route_path).inc()
+
         logging.getLogger("energyiq.ai.http").info(
             "%s %s status=%s durationMs=%s",
             request.method,
@@ -81,6 +101,11 @@ def create_app() -> FastAPI:
     )
     app.add_middleware(CorrelationIdMiddleware)
     app.include_router(health_router)
+
+    @app.get("/metrics", include_in_schema=False)
+    def prometheus_metrics() -> Response:
+        payload, media_type = render_prometheus_payload()
+        return Response(content=payload, media_type=media_type)
 
     @app.exception_handler(RequestValidationError)
     async def validation_error_handler(request: Request, exc: RequestValidationError):

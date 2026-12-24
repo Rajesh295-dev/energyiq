@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../lib/api/client';
 import type { Season, SyncEnvironmentRequest, UpdateCampusSimulationRequest, WeatherCondition } from '../types/api';
@@ -97,6 +97,7 @@ export function App() {
   const { route, navigate } = useAppRoute();
   const queryClient = useQueryClient();
   const [tempUnit] = useTemperatureUnit();
+  const [focusedVehicleId, setFocusedVehicleId] = useState<string | null>(null);
 
   // Single shared plain RFC 6455 WebSocket telemetry stream across Campus and Monitor routes
   const { status: telemetryStatus } = useCampusTelemetryStream(true);
@@ -142,7 +143,20 @@ export function App() {
   }, []);
 
   const sim = simQuery.data;
-  const isExplore = sim?.simulationMode === 'EXPLORE';
+  const hasValidSim = Boolean(
+    sim && sim.provenance === 'SIMULATED' && typeof sim.campusTotalDemandKw === 'number',
+  );
+  const isExplore = hasValidSim && sim?.simulationMode === 'EXPLORE';
+  const headerStatus: 'LIVE' | 'EXPLORE' | 'CONNECTING' | 'STALE' | 'DISCONNECTED' =
+    telemetryStatus === 'DISCONNECTED' || (!hasValidSim && simQuery.isError)
+      ? 'DISCONNECTED'
+      : telemetryStatus === 'STALE'
+        ? 'STALE'
+        : !hasValidSim
+          ? 'CONNECTING'
+          : isExplore
+            ? 'EXPLORE'
+            : 'LIVE';
 
   // Naturally advance campus clock & periodically refresh weather cache while in LIVE mode
   useEffect(() => {
@@ -248,55 +262,79 @@ export function App() {
           <div className="flex shrink-0 items-center gap-x-2.5 xl:gap-x-4">
             <span
               className={`inline-flex items-center gap-1 whitespace-nowrap text-[10px] font-bold tracking-wide xl:gap-1.5 xl:text-[11px] ${
-                isExplore ? 'text-[#9c5609]' : 'text-[#1a6b2f]'
+                headerStatus === 'DISCONNECTED' || headerStatus === 'STALE'
+                  ? 'text-[#962a1a]'
+                  : headerStatus === 'EXPLORE' || headerStatus === 'CONNECTING'
+                    ? 'text-[#9c5609]'
+                    : 'text-[#1a6b2f]'
               }`}
               title={
-                isExplore
-                  ? 'Independent explore scenario (simulated values — not live physical telemetry)'
-                  : `Synchronized to local clock (${sim?.timezone ?? 'browser'}) — energy loads remain SIMULATED`
+                headerStatus === 'DISCONNECTED'
+                  ? 'Authoritative simulation backend unavailable'
+                  : headerStatus === 'STALE'
+                    ? 'Simulation telemetry is stale — awaiting fresh authoritative frame'
+                    : headerStatus === 'CONNECTING'
+                      ? 'Connecting to authoritative simulation backend'
+                      : isExplore
+                        ? 'Independent explore scenario (simulated values — not live physical telemetry)'
+                        : `Synchronized to local clock (${sim?.timezone ?? 'browser'}) — energy loads remain SIMULATED`
               }
             >
               <span
                 className={`inline-block h-2 w-2 rounded-full xl:h-2.5 xl:w-2.5 ${
-                  isExplore ? 'bg-[#d98a1c]' : 'bg-[#24943e]'
+                  headerStatus === 'DISCONNECTED' || headerStatus === 'STALE'
+                    ? 'bg-[#c0392b]'
+                    : headerStatus === 'EXPLORE' || headerStatus === 'CONNECTING'
+                      ? 'bg-[#d98a1c]'
+                      : 'bg-[#24943e]'
                 }`}
                 aria-hidden="true"
               />
-              <span>{isExplore ? 'SIMULATED · EXPLORE' : 'SIMULATED · LIVE'}</span>
+              <span>{`SIMULATED · ${headerStatus}`}</span>
             </span>
 
-            {(telemetryStatus === 'RECONNECTING' || telemetryStatus === 'STALE' || telemetryStatus === 'POLLING_FALLBACK') && (
-              <span
-                role="status"
-                className={`whitespace-nowrap rounded border px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wide ${
-                  telemetryStatus === 'STALE'
-                    ? 'border-[#e5b3a9] bg-[#fbe1dc] text-[#962a1a]'
-                    : 'border-[#e8cc93] bg-[#faedd1] text-[#96530a]'
-                }`}
-              >
-                {telemetryStatus === 'POLLING_FALLBACK' ? 'POLLING' : telemetryStatus}
-              </span>
-            )}
+            {(telemetryStatus === 'RECONNECTING' || telemetryStatus === 'POLLING_FALLBACK') &&
+              headerStatus !== 'DISCONNECTED' &&
+              headerStatus !== 'STALE' && (
+                <span
+                  role="status"
+                  className="whitespace-nowrap rounded border border-[#e8cc93] bg-[#faedd1] px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wide text-[#96530a]"
+                >
+                  {telemetryStatus === 'POLLING_FALLBACK' ? 'POLLING' : telemetryStatus}
+                </span>
+              )}
 
             {sim && typeof sim.campusTotalDemandKw === 'number' && (
               <div className="hidden shrink-0 items-center gap-2.5 border-l border-[var(--eiq-border)] pl-2.5 md:flex xl:gap-3.5 xl:pl-3.5 tabular-nums">
                 <div className="whitespace-nowrap leading-tight">
                   <div className="text-[9.5px] font-medium text-[#5a665a] xl:text-[10px]">Demand</div>
-                  <div className="text-[12px] font-bold text-[#1c261d] xl:text-[13px]">{formatKw(sim.campusTotalDemandKw)}</div>
+                  <div className="text-[12px] font-bold text-[#1c261d] xl:text-[13px]">
+                    {headerStatus === 'DISCONNECTED' ? '—' : formatKw(sim.campusTotalDemandKw)}
+                  </div>
                 </div>
                 <div className="whitespace-nowrap leading-tight">
                   <div className="text-[9.5px] font-medium text-[#5a665a] xl:text-[10px]">Solar</div>
-                  <div className="text-[12px] font-bold text-[#1a7532] xl:text-[13px]">{formatKw(sim.solarGenerationKw)}</div>
+                  <div className="text-[12px] font-bold text-[#1a7532] xl:text-[13px]">
+                    {headerStatus === 'DISCONNECTED' ? '—' : formatKw(sim.solarGenerationKw)}
+                  </div>
                 </div>
                 <div className="whitespace-nowrap leading-tight">
                   <div className="text-[9.5px] font-medium text-[#5a665a] xl:text-[10px]">Grid import</div>
-                  <div className="text-[12px] font-bold text-[#b85214] xl:text-[13px]">{formatKw(sim.netGridImportKw)}</div>
+                  <div className="text-[12px] font-bold text-[#b85214] xl:text-[13px]">
+                    {headerStatus === 'DISCONNECTED' ? '—' : formatKw(sim.netGridImportKw)}
+                  </div>
                 </div>
                 <div className="whitespace-nowrap leading-tight" title="Seeded initial BESS state of charge (stationary in Phase 3A)">
                   <div className="text-[9.5px] font-medium text-[#5a665a] xl:text-[10px]">Battery</div>
                   <div className="flex items-center gap-1 text-[12px] font-bold text-[#1c261d] xl:gap-1.5 xl:text-[13px]">
-                    <span>{batterySoc !== null ? `${batterySoc}%` : 'N/A'}</span>
-                    {batterySoc !== null && <BatteryGlyph pct={batterySoc} />}
+                    <span>
+                      {headerStatus === 'DISCONNECTED'
+                        ? '—'
+                        : batterySoc !== null
+                          ? `${batterySoc}%`
+                          : 'N/A'}
+                    </span>
+                    {headerStatus !== 'DISCONNECTED' && batterySoc !== null && <BatteryGlyph pct={batterySoc} />}
                   </div>
                 </div>
               </div>
@@ -398,15 +436,35 @@ export function App() {
       />
 
       <main id="main-content" className="flex min-h-0 flex-1 flex-col">
-        {route === 'campus' && <CampusPage telemetryStatus={telemetryStatus} onNavigate={navigate} />}
+        {route === 'campus' && (
+          <CampusPage
+            telemetryStatus={telemetryStatus}
+            onNavigate={navigate}
+            focusedVehicleId={focusedVehicleId}
+            onConsumeFocusedVehicle={() => setFocusedVehicleId(null)}
+          />
+        )}
         {route === 'assets' && <AssetsPage campus={campusQuery.data} />}
-        {route === 'monitor' && <MonitorPage telemetryStatus={telemetryStatus} />}
+        {route === 'monitor' && (
+          <MonitorPage
+            telemetryStatus={telemetryStatus}
+            onNavigate={navigate}
+            onFocusVehicleInCampus={(vehicleId) => {
+              setFocusedVehicleId(vehicleId);
+              navigate('campus');
+            }}
+          />
+        )}
         {route === 'operations' && <OperationsPage />}
       </main>
 
       {route !== 'campus' && (
         <footer className="border-t border-[var(--eiq-border)] bg-[var(--eiq-surface)]">
-          <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs text-[var(--eiq-ink-muted)] sm:px-6">
+          <div
+            className={`mx-auto flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs text-[var(--eiq-ink-muted)] sm:px-6 ${
+              route === 'monitor' ? 'w-[95%] max-w-[1680px]' : 'max-w-6xl'
+            }`}
+          >
             <span>
               Gautam University is a fictional university. All campus energy records are SIMULATED reference data, not real-world telemetry.
             </span>

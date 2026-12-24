@@ -11,6 +11,7 @@ import type { CampusSelectionId } from '../scene/CampusMasterplan';
 
 interface LiveEvActivityPanelProps {
   evSim: EvSimulationSnapshotDto | null | undefined;
+  telemetryUnavailable?: boolean;
   expanded: boolean;
   onToggleExpanded: () => void;
   selectedVehicleId: string | null;
@@ -134,11 +135,13 @@ function pickDiverseVehicles(vehicles: EvVehicleStateDto[], limit = 6): EvVehicl
 
 function HubPortSegmentsRow({
   hub,
+  telemetryUnavailable,
   fallbackLabel,
   fallbackPorts,
   onFocusHub,
 }: {
   hub: EvHubStateDto | undefined;
+  telemetryUnavailable: boolean;
   fallbackLabel: string;
   fallbackPorts: number;
   onFocusHub: (hubId: CampusSelectionId) => void;
@@ -177,9 +180,9 @@ function HubPortSegmentsRow({
         </button>
         <span className="text-[#455145]">
           <strong className="font-bold text-[#1a241b]">
-            {occupied}/{total}
+            {!hub || telemetryUnavailable ? '—' : `${occupied}/${total}`}
           </strong>
-          {hub ? ` · ${hub.livePowerKw.toFixed(0)}/${hub.ratedPowerKw.toFixed(0)} kW` : ''}
+          {hub && !telemetryUnavailable ? ` · ${hub.livePowerKw.toFixed(0)}/${hub.ratedPowerKw.toFixed(0)} kW` : ''}
         </span>
       </div>
       <div
@@ -209,6 +212,7 @@ function HubPortSegmentsRow({
  */
 export function LiveEvActivityPanel({
   evSim,
+  telemetryUnavailable = false,
   expanded,
   onToggleExpanded,
   selectedVehicleId,
@@ -216,6 +220,7 @@ export function LiveEvActivityPanel({
   onFocusHub,
   onOpenMonitor,
 }: LiveEvActivityPanelProps) {
+  const isUnavailable = telemetryUnavailable || !evSim;
   const hubA = evSim?.hubs.find((h) => h.hubId === 'ev-west-hub');
   const hubB = evSim?.hubs.find((h) => h.hubId === 'ev-south-hub');
   const featured = evSim ? pickDiverseVehicles(evSim.vehicles, 6) : [];
@@ -227,12 +232,12 @@ export function LiveEvActivityPanel({
   const occupied = evSim?.occupiedPorts ?? 0;
   const totalPorts = evSim?.totalPorts ?? 26;
   const waiting = evSim?.waitingCount ?? 0;
-  const statusChipLabel = !evSim
-    ? 'SYNCING'
+  const statusChipLabel = isUnavailable
+    ? '—'
     : waiting > 0
       ? `${occupied}/${totalPorts} · ${waiting} WAIT`
       : `${occupied}/${totalPorts} OCC.`;
-  const statusChipClass = !evSim
+  const statusChipClass = isUnavailable
     ? 'bg-[#ece9df] text-[#4c554c] border-[#d6d3c7]'
     : waiting > 0
       ? 'bg-[#faedd1] text-[#96530a] border-[#e8cc93]'
@@ -284,17 +289,19 @@ export function LiveEvActivityPanel({
           <div className="grid grid-cols-3 gap-1 rounded-lg bg-[#f8f7f1] px-2 py-1 text-center text-[10px] tabular-nums">
             <div>
               <div className="text-[9px] text-[#586458]">On campus</div>
-              <div className="font-bold text-[#1a241b]">{evSim?.totalActiveVehicles ?? 0}</div>
+              <div className="font-bold text-[#1a241b]">{isUnavailable ? '—' : evSim.totalActiveVehicles}</div>
             </div>
             <div className="border-x border-[#e4e2d6]">
               <div className="text-[9px] text-[#586458]">Occupied</div>
               <div className="font-bold text-[#1a592d]">
-                {occupied}/{totalPorts}
+                {isUnavailable ? '—' : `${occupied}/${totalPorts}`}
               </div>
             </div>
             <div>
               <div className="text-[9px] text-[#586458]">Waiting</div>
-              <div className={`font-bold ${waiting > 0 ? 'text-[#96530a]' : 'text-[#1a241b]'}`}>{waiting}</div>
+              <div className={`font-bold ${!isUnavailable && waiting > 0 ? 'text-[#96530a]' : 'text-[#1a241b]'}`}>
+                {isUnavailable ? '—' : waiting}
+              </div>
             </div>
           </div>
 
@@ -302,12 +309,14 @@ export function LiveEvActivityPanel({
           <div className="space-y-1.5">
             <HubPortSegmentsRow
               hub={hubA}
+              telemetryUnavailable={isUnavailable}
               fallbackLabel="EV Hub A"
               fallbackPorts={16}
               onFocusHub={onFocusHub}
             />
             <HubPortSegmentsRow
               hub={hubB}
+              telemetryUnavailable={isUnavailable}
               fallbackLabel="EV Hub B"
               fallbackPorts={10}
               onFocusHub={onFocusHub}

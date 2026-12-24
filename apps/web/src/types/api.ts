@@ -568,3 +568,22 @@ export interface VerticalSliceLightingResponse {
   zones: LightingZoneStateDto[];
   assumptions: string[];
 }
+
+export interface PublicDashboardDescriptor {
+  id: string;
+  title: string;
+  category: string;
+  description: string;
+  publicPath: string;
+}
+
+export interface ObservabilityDashboardsResponse {
+  schemaVersion: string;
+  checkedAt: string;
+  grafanaConfigured: boolean;
+  grafanaReachable: boolean;
+  publicBaseUrl: string;
+  theme: string;
+  privateAdminNote: string;
+  publicDashboards: PublicDashboardDescriptor[];
+}
