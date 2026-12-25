@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { webcrypto } from 'node:crypto';
 import { clearGatewayCachesForTests, handleWorkerRequest, type WorkerEnv } from '../../../worker';
@@ -367,5 +369,78 @@ describe('Cloudflare Worker API Gateway', () => {
     await handleWorkerRequest(new Request(`${STAGING_BASE}/api/v1/campus`, { headers: { 'Cf-Access-Jwt-Assertion': unknownKid2 } }), cooldownEnv);
     // Initial fetch + at most 1 forced refresh within 30s cooldown
     expect(jwksMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('routes reserved actuator/OpenAPI/Swagger paths through wrangler run_worker_first and blocks them with 403 JSON instead of SPA HTML', async () => {
+    const wranglerRaw = readFileSync(resolve(process.cwd(), 'wrangler.jsonc'), 'utf8');
+    const wranglerCfg = JSON.parse(wranglerRaw) as {
+      assets: { run_worker_first: string[]; not_found_handling: string };
+    };
+    expect(wranglerCfg.assets.not_found_handling).toBe('single-page-application');
+
+    const matchesRunWorkerFirst = (pathname: string): boolean =>
+      wranglerCfg.assets.run_worker_first.some((pattern) => {
+        if (pattern.endsWith('/*')) {
+          const prefix = pattern.slice(0, -1);
+          return pathname.startsWith(prefix);
+        }
+        return pathname === pattern;
+      });
+
+    const env = makeEnv({
+      ASSETS: {
+        fetch: vi.fn(async (req: RequestInfo | URL) => {
+          const u = typeof req === 'string' ? req : req instanceof URL ? req.toString() : req.url;
+          return new Response(`<html><body>SPA:${new URL(u).pathname}</body></html>`, {
+            status: 200,
+            headers: { 'Content-Type': 'text/html' },
+          });
+        }),
+      },
+    });
+
+    const dispatchViaWranglerRouting = async (rawPath: string): Promise<Response> => {
+      const req = new Request(`${STAGING_BASE}${rawPath}`);
+      const url = new URL(req.url);
+      if (matchesRunWorkerFirst(url.pathname)) {
+        return handleWorkerRequest(req, env);
+      }
+      return env.ASSETS.fetch(req);
+    };
+
+    for (const reservedPath of [
+      '/actuator',
+      '/actuator/',
+      '/actuator/health',
+      '/actuator/prometheus',
+      '/v3/api-docs',
+      '/v3/api-docs/',
+      '/v3/api-docs/swagger-config',
+      '/swagger-ui',
+      '/swagger-ui/',
+      '/swagger-ui/index.html',
+      '/swagger-ui.html',
+    ]) {
+      const res = await dispatchViaWranglerRouting(reservedPath);
+      expect(res.status, `Expected 403 for ${reservedPath}`).toBe(403);
+      expect(res.headers.get('Content-Type')).toContain('application/json');
+      const body = (await res.json()) as { code: string };
+      expect(body.code).toBe('RESERVED_ENDPOINT_BLOCKED');
+    }
+
+    // Direct worker normalization catches encoded/double-slash/trailing-slash variants
+    for (const encodedVariant of ['/%61ctuator/health', '//actuator/health/', '/V3/API-DOCS/']) {
+      const res = await handleWorkerRequest(new Request(`${STAGING_BASE}${encodedVariant}`), env);
+      expect(res.status, `Expected 403 for ${encodedVariant}`).toBe(403);
+    }
+
+    // Legitimate SPA routes and static assets go directly to ASSETS without hitting Worker
+    for (const spaPath of ['/', '/campus', '/assets', '/monitor', '/operations', '/assets/index.js']) {
+      expect(matchesRunWorkerFirst(spaPath)).toBe(false);
+      const res = await dispatchViaWranglerRouting(spaPath);
+      expect(res.status).toBe(200);
+      expect(await res.text()).toContain(`SPA:${spaPath}`);
+    }
+    expect(env.UPSTREAM_FETCHER).not.toHaveBeenCalled();
   });
 });

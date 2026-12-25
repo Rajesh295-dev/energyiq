@@ -5,7 +5,11 @@ import type { EvHubStateDto, EvVehicleStateDto, Season, WeatherCondition } from 
 import type { AtmospherePalette } from '../environment/types';
 import type { SeasonVisualPalette } from '../environment/seasons';
 import { resolveAdaptiveRenderConfig } from '../lib/renderingConfig';
-import { recordRendererFrameSample } from '../lib/rendererMetrics';
+import {
+  markRendererDisposed,
+  markRendererInitializing,
+  recordRendererFrameSample,
+} from '../lib/rendererMetrics';
 import { CameraRig, type CameraGoal } from './CameraRig';
 import { EnvironmentRig } from './EnvironmentRig';
 import { PostProcessingRig } from './PostProcessingRig';
@@ -372,6 +376,20 @@ export default function CampusCanvas({
     .map(([k, v]) => `${k}:${v}`)
     .join(',');
 
+  const isUnmountingRef = useRef(false);
+  const webglCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    isUnmountingRef.current = false;
+    markRendererInitializing();
+    return () => {
+      isUnmountingRef.current = true;
+      webglCleanupRef.current?.();
+      webglCleanupRef.current = null;
+      markRendererDisposed();
+    };
+  }, []);
+
   const d = (id: string) => zoneDims[id] ?? 0;
 
   return (
@@ -388,14 +406,15 @@ export default function CampusCanvas({
           onCreated={({ gl }) => {
             gl.toneMapping = THREE.ACESFilmicToneMapping;
             gl.toneMappingExposure = 1.0;
-            gl.domElement.addEventListener(
-              'webglcontextlost',
-              (e) => {
-                e.preventDefault();
-                onWebGLFailure();
-              },
-              { once: true },
-            );
+            const handleContextLost = (e: Event) => {
+              e.preventDefault();
+              if (isUnmountingRef.current) return;
+              onWebGLFailure();
+            };
+            gl.domElement.addEventListener('webglcontextlost', handleContextLost);
+            webglCleanupRef.current = () => {
+              gl.domElement.removeEventListener('webglcontextlost', handleContextLost);
+            };
           }}
           role="img"
           aria-label="Interactive 3D digital twin of fictional Gautam University full campus"

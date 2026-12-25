@@ -6,6 +6,9 @@ import {
 } from '../lib/renderingConfig';
 import {
   getRendererMetricsSnapshot,
+  markRendererDisposed,
+  markRendererInitializing,
+  markRendererUnavailable,
   recordAssetLoadSample,
   recordRendererFrameSample,
   resetRendererMetrics,
@@ -98,5 +101,37 @@ describe('Unified adaptive rendering and renderer telemetry', () => {
     expect(geoDispose).toHaveBeenCalledTimes(1);
     expect(texDispose).toHaveBeenCalledTimes(1);
     expect(matDispose).toHaveBeenCalledTimes(1);
+  });
+
+  it('tracks initializing, active, and clean unmount disposal without falsely marking WebGL unavailable', () => {
+    expect(getRendererMetricsSnapshot().availability).toBe('IDLE_UNINITIALIZED');
+
+    markRendererInitializing();
+    expect(getRendererMetricsSnapshot().availability).toBe('INITIALIZING');
+
+    recordRendererFrameSample({
+      renderMode: 'Unified Adaptive',
+      gpuRenderer: 'Apple M4 Pro',
+      frameDeltaMs: 16.5,
+      drawCalls: 120,
+      triangles: 40000,
+      geometries: 50,
+      textures: 10,
+      programs: 8,
+    });
+    expect(getRendererMetricsSnapshot().availability).toBe('ACTIVE');
+
+    // Navigating away from Campus unmounts CampusCanvas -> DISPOSED (preserves recorded metrics)
+    markRendererDisposed();
+    const afterDispose = getRendererMetricsSnapshot();
+    expect(afterDispose.availability).toBe('DISPOSED');
+    expect(afterDispose.activeRenderFrames).toBe(1);
+    expect(afterDispose.fps).toBeGreaterThan(0);
+
+    // Genuine WebGL failure is preserved even if unmount cleanup runs afterward
+    markRendererUnavailable('WebGL context lost unexpectedly');
+    markRendererDisposed();
+    expect(getRendererMetricsSnapshot().availability).toBe('UNAVAILABLE');
+    expect(getRendererMetricsSnapshot().unavailableReason).toBe('WebGL context lost unexpectedly');
   });
 });

@@ -19,6 +19,7 @@ export function RendererDiagnosticsTab({
 }: RendererDiagnosticsTabProps) {
   const isUnavailable = metrics.availability === 'UNAVAILABLE';
   const hasRecordedFrames = metrics.activeRenderFrames > 0 && !isUnavailable;
+  const isInitializing = metrics.availability === 'INITIALIZING';
   const formattedTime = metrics.lastUpdatedIso
     ? new Date(metrics.lastUpdatedIso).toLocaleTimeString([], {
         hour: '2-digit',
@@ -37,10 +38,15 @@ export function RendererDiagnosticsTab({
           label: 'Last Recorded · Idle',
           cls: 'border-[#badcb0] bg-[#e2f3de] text-[#17592a]',
         }
-      : {
-          label: 'Idle · No Samples Yet',
-          cls: 'border-[var(--eiq-border)] bg-[#f4f2e8] text-[#4c584c]',
-        };
+      : isInitializing
+        ? {
+            label: 'Initializing',
+            cls: 'border-[var(--eiq-border)] bg-[#f4f2e8] text-[#4c584c]',
+          }
+        : {
+            label: 'Idle · No Samples Yet',
+            cls: 'border-[var(--eiq-border)] bg-[#f4f2e8] text-[#4c584c]',
+          };
 
   const subtitle = isUnavailable
     ? `${metrics.unavailableReason ?? 'WebGL context unavailable.'} Interactive 2D fallback remains operational.`

@@ -53,11 +53,12 @@ EnergyIQ's static frontend is hosted on Cloudflare Workers (`energyiq.rajeshgaut
 1. Provision Railway PostgreSQL + `ai-engine` (private) + `core-api` (`SPRING_PROFILES_ACTIVE=cloud`, `ORIGIN_AUTH_SECRET` set). Verify health probe.
 2. Enable Railway public networking for `core-api` and record its `https://*.up.railway.app` domain.
 3. Configure Cloudflare Access application on `energyiq.rajeshgautam766.workers.dev`.
-4. Set `CORE_API_ORIGIN`, `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD`, and `ORIGIN_AUTH_SECRET` on the Cloudflare Worker.
-5. Build `apps/web` with `VITE_API_BASE_URL=same-origin` and deploy via `wrangler deploy`.
+4. Set Worker runtime vars (`CORE_API_ORIGIN`, `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD`, `ALLOWED_OPERATOR_EMAIL`, `ALLOWED_ORIGINS`, `RATE_LIMIT_MAX_REQUESTS`) and encrypted secret (`wrangler secret put ORIGIN_AUTH_SECRET`). Future Workers builds must preserve these dashboard/Wrangler bindings without overwriting or committing them.
+5. Build `apps/web` with build-time `VITE_API_BASE_URL=same-origin` (`VITE_API_BASE_URL=same-origin npm --prefix apps/web run build`), upload a controlled Worker version (`npx wrangler versions upload`), verify preview URL, and activate (`npx wrangler versions deploy`).
+6. Run post-activation security acceptance: unauthenticated requests return `401`/Access redirect; authenticated `/api/v1/system/status` returns `200`; `/actuator/health`, `/actuator/prometheus`, `/v3/api-docs`, and `/swagger-ui.html` return `403 RESERVED_ENDPOINT_BLOCKED` JSON (never `200` SPA HTML).
 
 ### Rollback Procedure
-- **Frontend/Gateway**: `wrangler rollback` to the previous static-only deployment.
+- **Frontend/Gateway**: `npx wrangler rollback` (or `npx wrangler versions deploy <previous-version-id>`, e.g., `cfe9ef51-3f97-4b19-b237-4664fb75f6f2`) to restore the prior Worker version immediately while preserving runtime vars and encrypted secrets.
 - **Backend**: Disable public Railway networking or set `ORIGIN_AUTH_ENABLED=true` with a rotated secret / stop the `core-api` service.
 
 ## Future Custom Domain Migration & WebSocket Qualification

@@ -50,6 +50,9 @@ const ASSET_CATEGORY_RE = /^[A-Z_]{1,32}$/;
 const ASSET_ID_PARAM_RE = /^[a-z0-9-]{1,64}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+const RESERVED_PREFIXES = ['/actuator', '/v3/api-docs', '/swagger-ui', '/api-docs'];
+const RESERVED_EXACT = new Set(['/swagger-ui.html']);
+
 const ROUTE_METHODS = new Map<string, ReadonlySet<string>>([
   ['/api/v1/system/status', new Set(['GET'])],
   ['/api/v1/system/dashboards', new Set(['GET'])],
@@ -150,6 +153,26 @@ function isMalformedRawUrl(rawUrl: string): boolean {
     if (code < 0x20 || code === 0x7f) return true;
   }
   return false;
+}
+
+function normalizePathname(rawPath: string): string {
+  let decoded = rawPath;
+  try {
+    decoded = decodeURIComponent(rawPath);
+  } catch {
+    decoded = rawPath;
+  }
+  const collapsed = decoded.replace(/\/{2,}/g, '/').toLowerCase();
+  if (collapsed.length > 1 && collapsed.endsWith('/')) {
+    return collapsed.slice(0, -1);
+  }
+  return collapsed;
+}
+
+function isReservedAdminOrDocsPath(pathname: string): boolean {
+  const normalized = normalizePathname(pathname);
+  if (RESERVED_EXACT.has(normalized)) return true;
+  return RESERVED_PREFIXES.some((prefix) => normalized === prefix || normalized.startsWith(`${prefix}/`));
 }
 
 function matchAllowedRoute(pathname: string, method: string): 'OK' | 'METHOD_NOT_ALLOWED' | 'FORBIDDEN' {
@@ -404,6 +427,17 @@ async function readBoundedBody(request: Request, maxBytes: number): Promise<Uint
 export async function handleWorkerRequest(request: Request, env: WorkerEnv): Promise<Response> {
   const url = new URL(request.url);
   const pathname = url.pathname;
+  const correlationId = resolveCorrelationId(request);
+
+  // Block reserved administrative, actuator, and OpenAPI/Swagger endpoints before asset fallback
+  if (isReservedAdminOrDocsPath(pathname)) {
+    return jsonError(
+      403,
+      'RESERVED_ENDPOINT_BLOCKED',
+      'Administrative, actuator, and API documentation endpoints are not exposed.',
+      correlationId,
+    );
+  }
 
   // Preserve static assets and SPA routing for all non-API / non-WS routes
   if (
@@ -414,8 +448,6 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
   ) {
     return env.ASSETS.fetch(request);
   }
-
-  const correlationId = resolveCorrelationId(request);
 
   if (pathname === '/ws' || pathname.startsWith('/ws/')) {
     return jsonError(

@@ -159,3 +159,20 @@ explicit owner approval before:
 
 Keep `.specify/memory/constitution.md`, `AGENTS.md`, `GEMINI.md`, and `DESIGN.md` consistent
 whenever governance, stack, deployment targets, or verified environment facts change.
+
+## Engineering Journal & Evidence Maintenance
+
+Maintain `docs/engineering/journal.md` and `docs/engineering/evidence-index.md` as lightweight,
+evidence-linked engineering records supporting the future *Inside EnergyIQ* case study:
+
+- **When to update**: Update both files within the same implementation batch for meaningful
+  engineering milestones, architectural decisions, failure investigations, and performance or ML/AI
+  evaluations. Do not record trivial edits, routine commands, or redundant ADR/spec copies.
+- **Evidence & honesty**: Link claims to actual commits, files, ADRs, specs, and observed test or
+  benchmark outputs (including hardware, environment, workload, and versions). Clearly distinguish
+  directly verified results, simulated campus data, and unverified/planned items. Never invent
+  dates, metrics, or motivations.
+- **ML & Agentic AI batches**: Record dataset provenance, model selection, baselines, evaluation
+  methodology, experiment results, limitations, and safety boundaries.
+- **Hygiene**: Never commit secrets, credentials, private account data, or sensitive deployment
+  config. Do not build or publish the *Inside EnergyIQ* case study UI until explicitly authorized.
