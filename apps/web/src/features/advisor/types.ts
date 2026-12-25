@@ -1,0 +1,115 @@
+import type { Provenance, Season, UpdateCampusSimulationRequest, WeatherCondition } from '../../types/api';
+
+export type AdvisorMode = 'GROQ_CLOUD' | 'OLLAMA_LOCAL' | 'DETERMINISTIC_FALLBACK';
+
+export interface AdvisorCitation {
+  toolName: string;
+  provenance: Provenance;
+  summary: string;
+  timestamp: string;
+}
+
+export interface ToolCallAudit {
+  toolName: string;
+  durationMs: number;
+  status: 'OK' | 'ERROR' | 'DENIED';
+  provenance: Provenance;
+  summary: string;
+}
+
+export interface ForecastPointDto {
+  timestamp: string;
+  valueKw: number;
+  lowerKw: number;
+  upperKw: number;
+  baselineKw: number;
+}
+
+export interface ForecastPayloadDto {
+  provenance: Provenance;
+  modelVersion: string;
+  horizonHours: number;
+  peakKw: number;
+  peakAt: string;
+  minKw?: number;
+  totalEnergyKwh?: number;
+  metrics?: Record<string, number>;
+  points: ForecastPointDto[];
+}
+
+export interface AnomalyFindingDto {
+  timestamp: string;
+  observedDemandKw: number;
+  expectedDemandKw: number;
+  residualKw: number;
+  anomalyScore: number;
+  isAnomaly: boolean;
+  severity: 'NORMAL' | 'LOW' | 'MEDIUM' | 'HIGH';
+  explanation: string;
+}
+
+export interface AnomalyPayloadDto {
+  provenance: Provenance;
+  modelVersion: string;
+  anomalyCount: number;
+  findings: AnomalyFindingDto[];
+}
+
+export interface OptimizationPayloadDto {
+  provenance: Provenance;
+  status: 'OPTIMAL' | 'FEASIBLE' | 'INFEASIBLE';
+  solver: string;
+  solveTimeMs: number;
+  constraintViolations: number;
+  infeasibilityReason?: string | null;
+  metrics: Record<string, number>;
+}
+
+export interface ActionProposalDto {
+  proposalId: string;
+  actionType: 'UPDATE_SIMULATION';
+  requiresConfirmation: true;
+  mutatesState: false;
+  summary: string;
+  payload: UpdateCampusSimulationRequest;
+  provenance: Provenance;
+}
+
+export interface AdvisorCampusContext {
+  season: Season;
+  weatherCondition: WeatherCondition;
+  timeOfDayMinutes: number;
+  campusTotalDemandKw: number;
+  solarGenerationKw: number;
+  batterySocPct: number;
+  gridImportKw: number;
+  outdoorTempC: number;
+  evHubAActiveKw: number;
+  evHubBActiveKw: number;
+  evHubAOccupancyPct: number;
+  evHubBOccupancyPct: number;
+  simulationMode: 'LIVE' | 'EXPLORE';
+}
+
+export interface AdvisorChatRequest {
+  message: string;
+  context: AdvisorCampusContext;
+}
+
+export interface AdvisorChatResponse {
+  schemaVersion: string;
+  kind: 'ADVISOR_RESPONSE';
+  mode: AdvisorMode;
+  model: string;
+  fallbackReason?: string | null;
+  answer: string;
+  citations: AdvisorCitation[];
+  toolCalls: ToolCallAudit[];
+  latencyMs: number;
+  checkedAt: string;
+  forecast?: ForecastPayloadDto | null;
+  solarForecast?: ForecastPayloadDto | null;
+  anomalies?: AnomalyPayloadDto | null;
+  optimization?: OptimizationPayloadDto | null;
+  actionProposal?: ActionProposalDto | null;
+}

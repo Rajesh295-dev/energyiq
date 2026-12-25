@@ -1,0 +1,500 @@
+"""Bounded MCP-compatible tool catalog and executor (contracts/schemas/mcp-tools-v1.schema.json)."""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable
+from datetime import UTC, datetime
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
+
+from app.forecasting.service import (
+    AnomalyObservation,
+    AnomalyRequest,
+    ForecastRequest,
+    get_intelligence_service,
+)
+from app.optimization.solver import OptimizationRequest, solve_dispatch_optimization
+
+VALID_SEASONS = {"SPRING", "SUMMER", "FALL", "WINTER"}
+VALID_WEATHERS = {"CLEAR", "PARTLY_CLOUDY", "OVERCAST", "FOG", "RAIN", "SNOW"}
+VALID_LIGHTING = {"AUTO", "DAYLIGHT", "NIGHT"}
+
+SeasonType = Literal["SPRING", "SUMMER", "FALL", "WINTER"]
+WeatherType = Literal["CLEAR", "PARTLY_CLOUDY", "OVERCAST", "FOG", "RAIN", "SNOW"]
+
+
+class ToolCallAudit(BaseModel):
+    toolName: str
+    durationMs: float
+    status: Literal["OK", "ERROR", "DENIED"]
+    provenance: Literal[
+        "SIMULATED", "PREDICTED", "OPTIMIZED_RECOMMENDATION", "HISTORICAL", "EXTERNAL"
+    ]
+    summary: str
+
+
+class ActionProposal(BaseModel):
+    proposalId: str
+    actionType: Literal["UPDATE_SIMULATION"] = "UPDATE_SIMULATION"
+    requiresConfirmation: Literal[True] = True
+    mutatesState: Literal[False] = False
+    summary: str
+    payload: dict[str, Any]
+    provenance: Literal["OPTIMIZED_RECOMMENDATION"] = "OPTIMIZED_RECOMMENDATION"
+
+
+class CampusStateContext(BaseModel):
+    season: SeasonType = "SUMMER"
+    weatherCondition: WeatherType = "CLEAR"
+    timeOfDayMinutes: int = Field(default=720, ge=0, le=1439)
+    campusTotalDemandKw: float = Field(default=2450.0, ge=0.0, le=20000.0)
+    solarGenerationKw: float = Field(default=820.0, ge=0.0, le=10000.0)
+    batterySocPct: float = Field(default=50.0, ge=0.0, le=100.0)
+    gridImportKw: float = Field(default=1630.0, ge=0.0, le=20000.0)
+    outdoorTempC: float = Field(default=26.0, ge=-40.0, le=60.0)
+    evHubAActiveKw: float = Field(default=180.0, ge=0.0, le=1000.0)
+    evHubBActiveKw: float = Field(default=95.0, ge=0.0, le=1000.0)
+    evHubAOccupancyPct: float = Field(default=58.0, ge=0.0, le=100.0)
+    evHubBOccupancyPct: float = Field(default=44.0, ge=0.0, le=100.0)
+    simulationMode: Literal["LIVE", "EXPLORE"] = "LIVE"
+
+
+def get_mcp_tool_manifest() -> dict[str, Any]:
+    """Returns bounded tool catalog conforming to contracts/schemas/mcp-tools-v1.schema.json."""
+    return {
+        "schemaVersion": "1.0.0",
+        "provenanceDefault": "SIMULATED",
+        "unitSystem": "SI",
+        "tools": [
+            {
+                "name": "energyiq_get_campus_state",
+                "description": (
+                    "Read the visitor session's current simulated campus demand, solar, "
+                    "battery SoC, grid import, weather, and season."
+                ),
+                "mutatesState": False,
+                "requiresConfirmation": False,
+                "inputSchema": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "properties": {},
+                    "required": [],
+                },
+            },
+            {
+                "name": "energyiq_get_demand_forecast",
+                "description": (
+                    "Run Phase 4 demand forecasting (1-48h) returning point predictions, "
+                    "P10-P90 uncertainty, and baseline MAE."
+                ),
+                "mutatesState": False,
+                "requiresConfirmation": False,
+                "inputSchema": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "properties": {
+                        "horizonHours": {"type": "integer", "minimum": 1, "maximum": 48},
+                    },
+                    "required": [],
+                },
+            },
+            {
+                "name": "energyiq_get_solar_forecast",
+                "description": (
+                    "Run Phase 4 solar PV forecasting (1-48h) with weather attenuation "
+                    "and P10-P90 bounds."
+                ),
+                "mutatesState": False,
+                "requiresConfirmation": False,
+                "inputSchema": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "properties": {
+                        "horizonHours": {"type": "integer", "minimum": 1, "maximum": 48},
+                    },
+                    "required": [],
+                },
+            },
+            {
+                "name": "energyiq_detect_anomalies",
+                "description": (
+                    "Evaluate the current session demand observation against the "
+                    "IsolationForest residual anomaly detector."
+                ),
+                "mutatesState": False,
+                "requiresConfirmation": False,
+                "inputSchema": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "properties": {
+                        "observedDemandKw": {"type": "number", "minimum": 0, "maximum": 20000},
+                    },
+                    "required": [],
+                },
+            },
+            {
+                "name": "energyiq_get_ev_status",
+                "description": (
+                    "Read current EV Hub A and Hub B active power, utilization percentages, "
+                    "and configured power limits."
+                ),
+                "mutatesState": False,
+                "requiresConfirmation": False,
+                "inputSchema": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "properties": {},
+                    "required": [],
+                },
+            },
+            {
+                "name": "energyiq_run_optimization",
+                "description": (
+                    "Run OR-Tools 24h MILP optimization comparing optimized dispatch against "
+                    "baseline cost, peak, and solar utilization."
+                ),
+                "mutatesState": False,
+                "requiresConfirmation": False,
+                "inputSchema": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "properties": {
+                        "evHubATargetKwh": {"type": "number", "minimum": 0, "maximum": 10000},
+                        "evHubBTargetKwh": {"type": "number", "minimum": 0, "maximum": 10000},
+                    },
+                    "required": [],
+                },
+            },
+            {
+                "name": "energyiq_propose_simulation_action",
+                "description": (
+                    "Validate and return a confirmation-gated simulation action proposal. "
+                    "Never mutates simulation state directly."
+                ),
+                "mutatesState": False,
+                "requiresConfirmation": True,
+                "inputSchema": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "properties": {
+                        "season": {"type": "string", "enum": sorted(VALID_SEASONS)},
+                        "weatherCondition": {"type": "string", "enum": sorted(VALID_WEATHERS)},
+                        "timeOfDayMinutes": {"type": "integer", "minimum": 0, "maximum": 1439},
+                        "lightingMode": {"type": "string", "enum": sorted(VALID_LIGHTING)},
+                    },
+                    "required": [],
+                },
+            },
+        ],
+    }
+
+
+def _compact_tool_list_for_llm() -> list[dict[str, Any]]:
+    """OpenAI/Groq-compatible compact tool specs (< 850 tokens total)."""
+    manifest = get_mcp_tool_manifest()
+    return [
+        {
+            "type": "function",
+            "function": {
+                "name": tool["name"],
+                "description": tool["description"],
+                "parameters": tool["inputSchema"],
+            },
+        }
+        for tool in manifest["tools"]
+    ]
+
+
+class BoundedToolExecutor:
+    """Executes strictly allowlisted, non-mutating EnergyIQ tools scoped to one session."""
+
+    def __init__(self, context: CampusStateContext, session_key: str) -> None:
+        self.context = context
+        self.session_key = session_key
+        self._handlers: dict[str, Callable[[dict[str, Any]], tuple[dict[str, Any], str, str]]] = {
+            "energyiq_get_campus_state": self._get_campus_state,
+            "energyiq_get_demand_forecast": self._get_demand_forecast,
+            "energyiq_get_solar_forecast": self._get_solar_forecast,
+            "energyiq_detect_anomalies": self._detect_anomalies,
+            "energyiq_get_ev_status": self._get_ev_status,
+            "energyiq_run_optimization": self._run_optimization,
+            "energyiq_propose_simulation_action": self._propose_action,
+        }
+
+    def execute(
+        self, tool_name: str, raw_args: dict[str, Any] | None = None
+    ) -> tuple[dict[str, Any], ToolCallAudit]:
+        started = time.perf_counter()
+        args = raw_args if isinstance(raw_args, dict) else {}
+        handler = self._handlers.get(tool_name)
+        if handler is None:
+            audit = ToolCallAudit(
+                toolName=tool_name,
+                durationMs=round((time.perf_counter() - started) * 1000.0, 2),
+                status="DENIED",
+                provenance="SIMULATED",
+                summary=f"Rejected unknown or unauthorized tool '{tool_name}'.",
+            )
+            return {"error": "TOOL_NOT_ALLOWED"}, audit
+
+        try:
+            data, provenance, summary = handler(args)
+            audit = ToolCallAudit(
+                toolName=tool_name,
+                durationMs=round((time.perf_counter() - started) * 1000.0, 2),
+                status="OK",
+                provenance=provenance,  # type: ignore[arg-type]
+                summary=summary,
+            )
+            return data, audit
+        except Exception as exc:
+            audit = ToolCallAudit(
+                toolName=tool_name,
+                durationMs=round((time.perf_counter() - started) * 1000.0, 2),
+                status="ERROR",
+                provenance="SIMULATED",
+                summary=f"Tool failed: {type(exc).__name__}",
+            )
+            return {"error": type(exc).__name__}, audit
+
+    def _get_campus_state(self, _args: dict[str, Any]) -> tuple[dict[str, Any], str, str]:
+        c = self.context
+        hh = c.timeOfDayMinutes // 60
+        mm = c.timeOfDayMinutes % 60
+        data = {
+            "provenance": "SIMULATED",
+            "season": c.season,
+            "weatherCondition": c.weatherCondition,
+            "clockTime": f"{hh:02d}:{mm:02d}",
+            "campusTotalDemandKw": round(c.campusTotalDemandKw, 2),
+            "solarGenerationKw": round(c.solarGenerationKw, 2),
+            "batterySocPct": round(c.batterySocPct, 1),
+            "gridImportKw": round(c.gridImportKw, 2),
+            "outdoorTempC": round(c.outdoorTempC, 1),
+            "simulationMode": c.simulationMode,
+        }
+        summary = (
+            f"{c.season} {c.weatherCondition} at {hh:02d}:{mm:02d}: "
+            f"demand {c.campusTotalDemandKw:.1f} kW, solar {c.solarGenerationKw:.1f} kW, "
+            f"battery SoC {c.batterySocPct:.1f}%, grid {c.gridImportKw:.1f} kW."
+        )
+        return data, "SIMULATED", summary
+
+    def _get_demand_forecast(self, args: dict[str, Any]) -> tuple[dict[str, Any], str, str]:
+        horizon = int(args.get("horizonHours", 24))
+        horizon = max(1, min(48, horizon))
+        svc = get_intelligence_service()
+        start_ts = datetime.now(UTC).replace(
+            hour=self.context.timeOfDayMinutes // 60,
+            minute=0,
+            second=0,
+            microsecond=0,
+        )
+        req = ForecastRequest(
+            target="DEMAND",
+            horizonHours=horizon,
+            timestepMinutes=60,
+            season=self.context.season,
+            weatherCondition=self.context.weatherCondition,
+            startTimestamp=start_ts,
+            outdoorTempC=self.context.outdoorTempC,
+            recentDemandKw=[self.context.campusTotalDemandKw],
+        )
+        res = svc.forecast(req)
+        peak_pt = max(res.points, key=lambda p: p.valueKw)
+        min_pt = min(res.points, key=lambda p: p.valueKw)
+        data = {
+            "provenance": "PREDICTED",
+            "modelVersion": res.modelVersion,
+            "horizonHours": res.horizonHours,
+            "peakKw": peak_pt.valueKw,
+            "peakAt": peak_pt.timestamp,
+            "minKw": min_pt.valueKw,
+            "metrics": res.metrics,
+            "intervalCoverageNote": (
+                "Historical holdout P10-P90 coverage; not guaranteed for individual future points."
+            ),
+            "points": [p.model_dump() for p in res.points],
+        }
+        summary = (
+            f"Demand peaks at {peak_pt.valueKw:.1f} kW ({peak_pt.timestamp[11:16]} UTC) "
+            f"over next {horizon}h (model MAE {res.metrics.get('maeKw', 0):.1f} kW vs "
+            f"baseline {res.metrics.get('baselineMaeKw', 0):.1f} kW)."
+        )
+        return data, "PREDICTED", summary
+
+    def _get_solar_forecast(self, args: dict[str, Any]) -> tuple[dict[str, Any], str, str]:
+        horizon = int(args.get("horizonHours", 24))
+        horizon = max(1, min(48, horizon))
+        svc = get_intelligence_service()
+        start_ts = datetime.now(UTC).replace(
+            hour=self.context.timeOfDayMinutes // 60,
+            minute=0,
+            second=0,
+            microsecond=0,
+        )
+        req = ForecastRequest(
+            target="SOLAR",
+            horizonHours=horizon,
+            timestepMinutes=60,
+            season=self.context.season,
+            weatherCondition=self.context.weatherCondition,
+            startTimestamp=start_ts,
+            outdoorTempC=self.context.outdoorTempC,
+        )
+        res = svc.forecast(req)
+        peak_pt = max(res.points, key=lambda p: p.valueKw)
+        total_kwh = round(sum(p.valueKw for p in res.points), 1)
+        data = {
+            "provenance": "PREDICTED",
+            "modelVersion": res.modelVersion,
+            "horizonHours": res.horizonHours,
+            "peakKw": peak_pt.valueKw,
+            "peakAt": peak_pt.timestamp,
+            "totalEnergyKwh": total_kwh,
+            "metrics": res.metrics,
+            "intervalCoverageNote": (
+                "Historical holdout daytime P10-P90 coverage; not guaranteed per point."
+            ),
+            "points": [p.model_dump() for p in res.points],
+        }
+        summary = (
+            f"Solar PV peaks at {peak_pt.valueKw:.1f} kW "
+            f"({total_kwh:.1f} kWh total over {horizon}h; weather={self.context.weatherCondition})."
+        )
+        return data, "PREDICTED", summary
+
+    def _detect_anomalies(self, args: dict[str, Any]) -> tuple[dict[str, Any], str, str]:
+        observed_kw = float(args.get("observedDemandKw", self.context.campusTotalDemandKw))
+        observed_kw = max(0.0, min(20000.0, observed_kw))
+        svc = get_intelligence_service()
+        now = datetime.now(UTC).replace(
+            hour=self.context.timeOfDayMinutes // 60,
+            minute=self.context.timeOfDayMinutes % 60,
+            second=0,
+            microsecond=0,
+        )
+        res = svc.detect_anomalies(
+            AnomalyRequest(
+                observations=[
+                    AnomalyObservation(
+                        timestamp=now,
+                        observedDemandKw=observed_kw,
+                        season=self.context.season,
+                        weatherCondition=self.context.weatherCondition,
+                        outdoorTempC=self.context.outdoorTempC,
+                        lag1hDemandKw=self.context.campusTotalDemandKw,
+                        lag24hDemandKw=self.context.campusTotalDemandKw,
+                    )
+                ]
+            )
+        )
+        finding = res.findings[0]
+        data = {
+            "provenance": "PREDICTED",
+            "modelVersion": res.modelVersion,
+            "anomalyCount": res.anomalyCount,
+            "findings": [f.model_dump() for f in res.findings],
+        }
+        summary = (
+            f"Anomaly check ({observed_kw:.1f} kW vs expected {finding.expectedDemandKw:.1f} kW): "
+            f"severity={finding.severity}, residual={finding.residualKw:+.1f} kW."
+        )
+        return data, "PREDICTED", summary
+
+    def _get_ev_status(self, _args: dict[str, Any]) -> tuple[dict[str, Any], str, str]:
+        c = self.context
+        data = {
+            "provenance": "SIMULATED",
+            "hubA": {
+                "activeKw": round(c.evHubAActiveKw, 1),
+                "maxKw": 350.0,
+                "occupancyPct": round(c.evHubAOccupancyPct, 1),
+            },
+            "hubB": {
+                "activeKw": round(c.evHubBActiveKw, 1),
+                "maxKw": 220.0,
+                "occupancyPct": round(c.evHubBOccupancyPct, 1),
+            },
+            "totalEvKw": round(c.evHubAActiveKw + c.evHubBActiveKw, 1),
+        }
+        summary = (
+            f"EV Hub A at {c.evHubAActiveKw:.1f}/350 kW ({c.evHubAOccupancyPct:.0f}% occupancy); "
+            f"Hub B at {c.evHubBActiveKw:.1f}/220 kW ({c.evHubBOccupancyPct:.0f}% occupancy)."
+        )
+        return data, "SIMULATED", summary
+
+    def _run_optimization(self, args: dict[str, Any]) -> tuple[dict[str, Any], str, str]:
+        ev_a = float(args.get("evHubATargetKwh", 1800.0))
+        ev_b = float(args.get("evHubBTargetKwh", 1100.0))
+        ev_a = max(0.0, min(10000.0, ev_a))
+        ev_b = max(0.0, min(10000.0, ev_b))
+        soc = max(10.0, min(95.0, self.context.batterySocPct))
+        res = solve_dispatch_optimization(
+            OptimizationRequest(
+                season=self.context.season,
+                weatherCondition=self.context.weatherCondition,
+                initialSocPct=soc,
+                evHubATargetKwh=ev_a,
+                evHubBTargetKwh=ev_b,
+                gridCapacityKw=5000.0,
+            )
+        )
+        data = res.model_dump()
+        data["inputSource"] = "DETERMINISTIC_SEASONAL_PROFILE"
+        data["constraintsUsed"] = {
+            "evHubATargetKwh": ev_a,
+            "evHubBTargetKwh": ev_b,
+            "initialSocPct": soc,
+            "gridCapacityKw": 5000.0,
+        }
+        if res.status == "INFEASIBLE":
+            summary = f"Optimization infeasible: {res.infeasibilityReason}"
+        else:
+            m = res.metrics
+            summary = (
+                f"OR-Tools {res.status} in {res.solveTimeMs} ms "
+                f"({res.constraintViolations} violations): "
+                f"cost ${m['baselineTotalCostCurrency']:.2f} -> "
+                f"${m['optimizedTotalCostCurrency']:.2f} "
+                f"(${m['costDeltaCurrency']:.2f}), peak {m['baselinePeakDemandKw']:.1f} -> "
+                f"{m['optimizedPeakDemandKw']:.1f} kW ({m['peakDemandDeltaKw']:.1f} kW)."
+            )
+        return data, "OPTIMIZED_RECOMMENDATION", summary
+
+    def _propose_action(self, args: dict[str, Any]) -> tuple[dict[str, Any], str, str]:
+        allowed_keys = {"season", "weatherCondition", "timeOfDayMinutes", "lightingMode"}
+        unknown_keys = set(args.keys()) - allowed_keys
+        if unknown_keys:
+            raise ValueError(f"Unsupported action fields rejected: {sorted(unknown_keys)}")
+        payload: dict[str, Any] = {}
+        desc_parts: list[str] = []
+        if "season" in args and str(args["season"]).upper() in VALID_SEASONS:
+            payload["season"] = str(args["season"]).upper()
+            desc_parts.append(f"season={payload['season']}")
+        if "weatherCondition" in args and str(args["weatherCondition"]).upper() in VALID_WEATHERS:
+            payload["weatherCondition"] = str(args["weatherCondition"]).upper()
+            desc_parts.append(f"weather={payload['weatherCondition']}")
+        if "timeOfDayMinutes" in args:
+            mins = max(0, min(1439, int(args["timeOfDayMinutes"])))
+            payload["timeOfDayMinutes"] = mins
+            desc_parts.append(f"time={mins // 60:02d}:{mins % 60:02d}")
+        if "lightingMode" in args and str(args["lightingMode"]).upper() in VALID_LIGHTING:
+            payload["lightingMode"] = str(args["lightingMode"]).upper()
+            desc_parts.append(f"lighting={payload['lightingMode']}")
+
+        if not payload:
+            raise ValueError("No valid simulation action fields supplied.")
+
+        proposal = ActionProposal(
+            proposalId=f"prop-{int(time.time() * 1000)}",
+            summary=(
+                "Proposed campus scenario update ("
+                + ", ".join(desc_parts)
+                + "). Requires owner confirmation."
+            ),
+            payload=payload,
+        )
+        return proposal.model_dump(), "OPTIMIZED_RECOMMENDATION", proposal.summary

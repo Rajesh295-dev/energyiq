@@ -9,12 +9,14 @@ import io.micrometer.core.instrument.Timer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.MediaType;
 import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -95,5 +97,105 @@ public class AiEngineClient {
                     "AI service unavailable; core campus catalog remains operational."
             );
         }
+    }
+
+    public Map<String, Object> forecast(Map<String, Object> requestBody) {
+        return postWithDegradedFallback("/api/v1/forecast", requestBody, "FORECAST_RESPONSE");
+    }
+
+    public Map<String, Object> detectAnomalies(Map<String, Object> requestBody) {
+        return postWithDegradedFallback("/api/v1/anomalies", requestBody, "ANOMALY_RESPONSE");
+    }
+
+    public Map<String, Object> optimize(Map<String, Object> requestBody) {
+        return postWithDegradedFallback("/api/v1/optimize", requestBody, "OPTIMIZATION_RESPONSE");
+    }
+
+    public Map<String, Object> advisorChat(Map<String, Object> requestBody) {
+        String correlationId = MDC.get(CorrelationIdFilter.MDC_KEY);
+        try {
+            RestClient.RequestBodySpec req = restClient.post()
+                    .uri("/api/v1/advisor/chat")
+                    .contentType(MediaType.APPLICATION_JSON);
+            if (correlationId != null && !correlationId.isBlank()) {
+                req = req.header(CorrelationIdFilter.HEADER, correlationId);
+            }
+            Map<String, Object> body = req.body(requestBody)
+                    .retrieve()
+                    .body(new ParameterizedTypeReference<>() {});
+            if (body != null) {
+                return body;
+            }
+        } catch (RestClientException ex) {
+            log.warn("AI engine /api/v1/advisor/chat call failed type={} (returning DEGRADED fallback)", ex.getClass().getSimpleName());
+        }
+        Map<String, Object> degraded = new LinkedHashMap<>();
+        degraded.put("schemaVersion", "1.0.0");
+        degraded.put("kind", "ADVISOR_RESPONSE");
+        degraded.put("mode", "DETERMINISTIC_FALLBACK");
+        degraded.put("model", "core-api-degraded-v1");
+        degraded.put("fallbackReason", "AI_ENGINE_UNAVAILABLE");
+        degraded.put("answer", "The AI Advisor service is currently unavailable. Live campus simulation, Assets, and Monitor telemetry remain operational.");
+        degraded.put("citations", java.util.List.of());
+        degraded.put("toolCalls", java.util.List.of());
+        degraded.put("latencyMs", 0);
+        degraded.put("checkedAt", Instant.now().toString());
+        return degraded;
+    }
+
+    public Map<String, Object> getMcpTools() {
+        String correlationId = MDC.get(CorrelationIdFilter.MDC_KEY);
+        try {
+            RestClient.RequestHeadersSpec<?> req = restClient.get().uri("/api/v1/mcp/tools");
+            if (correlationId != null && !correlationId.isBlank()) {
+                req = req.header(CorrelationIdFilter.HEADER, correlationId);
+            }
+            Map<String, Object> body = req.retrieve()
+                    .body(new ParameterizedTypeReference<>() {});
+            if (body != null) {
+                return body;
+            }
+        } catch (RestClientException ex) {
+            log.warn("AI engine /api/v1/mcp/tools call failed type={}", ex.getClass().getSimpleName());
+        }
+        Map<String, Object> empty = new LinkedHashMap<>();
+        empty.put("schemaVersion", "1.0.0");
+        empty.put("provenanceDefault", "SIMULATED");
+        empty.put("unitSystem", "SI");
+        empty.put("tools", java.util.List.of());
+        return empty;
+    }
+
+    private Map<String, Object> postWithDegradedFallback(
+            String uri,
+            Map<String, Object> requestBody,
+            String kind
+    ) {
+        String correlationId = MDC.get(CorrelationIdFilter.MDC_KEY);
+        try {
+            RestClient.RequestBodySpec req = restClient.post()
+                    .uri(uri)
+                    .contentType(MediaType.APPLICATION_JSON);
+            if (correlationId != null && !correlationId.isBlank()) {
+                req = req.header(CorrelationIdFilter.HEADER, correlationId);
+            }
+            Map<String, Object> body = req.body(requestBody)
+                    .retrieve()
+                    .body(new ParameterizedTypeReference<>() {});
+            if (body != null) {
+                return body;
+            }
+        } catch (RestClientException ex) {
+            log.warn("AI engine {} call failed type={} (returning DEGRADED fallback)", uri, ex.getClass().getSimpleName());
+        }
+        Map<String, Object> degraded = new LinkedHashMap<>();
+        degraded.put("schemaVersion", "1.0.0");
+        degraded.put("status", "DEGRADED");
+        degraded.put("kind", kind);
+        degraded.put("provenance", "OPTIMIZATION_RESPONSE".equals(kind) ? "OPTIMIZED_RECOMMENDATION" : "PREDICTED");
+        degraded.put("unitSystem", "SI");
+        degraded.put("message", "AI service unavailable; simulation and core campus operations remain active.");
+        degraded.put("checkedAt", Instant.now().toString());
+        return degraded;
     }
 }

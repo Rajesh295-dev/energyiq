@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: EnergyIQ Core API
-  version: 1.6.0
+  version: 1.9.0
   description: |
     Public REST API for EnergyIQ — Gautam University Energy Digital Twin.
     Phase 1 foundation, Phase 2 14-asset / 20-zone lighting & weather simulation (V5),
@@ -177,6 +177,54 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ObservabilityDashboardsResponse"
+  /api/v1/ai/forecast:
+    post:
+      operationId: getAiForecast
+      tags: [AI]
+      summary: Proxy campus demand or solar forecast via ai-engine with graceful DEGRADED fallback
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: Forecast returned (or degraded-mode status when ai-engine is unavailable)
+  /api/v1/ai/anomalies:
+    post:
+      operationId: detectAiAnomalies
+      tags: [AI]
+      summary: Proxy residual anomaly detection via ai-engine with graceful DEGRADED fallback
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: Anomaly findings returned (or degraded-mode status when ai-engine is unavailable)
+  /api/v1/ai/optimize:
+    post:
+      operationId: optimizeAiDispatch
+      tags: [AI]
+      summary: Proxy 24h OR-Tools optimization via ai-engine with graceful DEGRADED fallback
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: Optimization schedule returned (or degraded-mode status when ai-engine is unavailable)
   /api/v1/lighting/zones:
     get:
       operationId: listLightingZones
@@ -447,6 +495,50 @@ paths:
                 $ref: "#/components/schemas/CampusSimulationResponse"
         "400":
           $ref: "#/components/responses/ValidationError"
+  /api/v1/ai/tools:
+    get:
+      operationId: listAiTools
+      tags: [Advisor]
+      summary: List bounded MCP-compatible EnergyIQ tools proxied from internal ai-engine
+      responses:
+        "200":
+          description: Bounded MCP tool manifest
+          content:
+            application/json:
+              schema:
+                type: object
+  /api/v1/ai/advisor/chat:
+    post:
+      operationId: aiAdvisorChat
+      tags: [Advisor]
+      summary: Chat with grounded EnergyIQ Advisor scoped to the visitor session
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - name: X-Session-Id
+          in: header
+          required: false
+          schema:
+            type: string
+            pattern: "^[a-zA-Z0-9_-]{8,64}$"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message]
+              properties:
+                message:
+                  type: string
+                context:
+                  type: object
+      responses:
+        "200":
+          description: Grounded advisor response or deterministic fallback
+          content:
+            application/json:
+              schema:
+                type: object
 components:
   parameters:
     CorrelationIdHeader:

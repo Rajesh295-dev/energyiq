@@ -1,12 +1,12 @@
 openapi: 3.1.0
 info:
   title: EnergyIQ AI Engine API (Internal)
-  version: 1.0.0
+  version: 1.3.0
   description: |
     Internal HTTP API served by `services/ai-engine` (Python 3.12 + FastAPI).
     Called exclusively by `services/core-api` over private networking.
-    Phase 1 exposes operational health and declared capability metadata only;
-    forecasting, optimization, and bounded MCP runtimes arrive in Phases 4-5.
+    Phase 4 exposes demand/solar forecasting (`POST /api/v1/forecast`) and
+    residual-based anomaly detection (`POST /api/v1/anomalies`) alongside health.
 servers:
   - url: http://127.0.0.1:8000
     description: Local internal development server
@@ -50,6 +50,100 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CapabilitiesResponse"
+  /api/v1/forecast:
+    post:
+      operationId: generateForecast
+      tags: [Forecasting]
+      summary: Generate deterministic campus demand or solar PV forecast with P10-P90 intervals
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ForecastRequest"
+      responses:
+        "200":
+          description: Forecast generated with PREDICTED provenance and baseline metrics
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ForecastResponse"
+  /api/v1/anomalies:
+    post:
+      operationId: detectAnomalies
+      tags: [Anomalies]
+      summary: Evaluate observed campus demand residuals for anomalies via Isolation Forest
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AnomalyRequest"
+      responses:
+        "200":
+          description: Anomaly evaluation completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnomalyResponse"
+  /api/v1/optimize:
+    post:
+      operationId: optimizeDispatch
+      tags: [Optimization]
+      summary: Solve 24h constrained BESS + EV + grid dispatch via Google OR-Tools MILP
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OptimizationRequest"
+      responses:
+        "200":
+          description: Optimization schedule or explicit INFEASIBLE diagnostics returned
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OptimizationResponse"
+  /api/v1/mcp/tools:
+    get:
+      operationId: listMcpTools
+      tags: [Advisor]
+      summary: List bounded MCP-compatible EnergyIQ tools (all mutatesState=false)
+      responses:
+        "200":
+          description: Bounded MCP tool manifest
+          content:
+            application/json:
+              schema:
+                type: object
+  /api/v1/advisor/chat:
+    post:
+      operationId: advisorChat
+      tags: [Advisor]
+      summary: Run grounded EnergyIQ Advisor with GroqCloud, Ollama, or deterministic fallback
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message]
+              properties:
+                message:
+                  type: string
+                  minLength: 1
+                  maxLength: 1000
+                sessionId:
+                  type: string
+                context:
+                  type: object
+      responses:
+        "200":
+          description: Grounded advisor response with citations, toolCalls, and optional confirmation-gated proposal
+          content:
+            application/json:
+              schema:
+                type: object
 components:
   schemas:
     HealthResponse:
@@ -135,3 +229,271 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/CapabilityItem"
+    ForecastRequest:
+      type: object
+      required: [target, horizonHours, timestepMinutes, season, weatherCondition, startTimestamp]
+      properties:
+        target:
+          type: string
+          enum: [DEMAND, SOLAR]
+        horizonHours:
+          type: integer
+          minimum: 1
+          maximum: 48
+        timestepMinutes:
+          type: integer
+          enum: [15, 60]
+        season:
+          type: string
+          enum: [SPRING, SUMMER, FALL, WINTER]
+        weatherCondition:
+          type: string
+          enum: [CLEAR, PARTLY_CLOUDY, OVERCAST, FOG, RAIN, SNOW]
+        startTimestamp:
+          type: string
+          format: date-time
+        outdoorTempC:
+          type: number
+        recentDemandKw:
+          type: array
+          items:
+            type: number
+    ForecastPoint:
+      type: object
+      required: [timestamp, valueKw, lowerKw, upperKw, baselineKw]
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+        valueKw:
+          type: number
+          minimum: 0
+        lowerKw:
+          type: number
+          minimum: 0
+        upperKw:
+          type: number
+          minimum: 0
+        baselineKw:
+          type: number
+          minimum: 0
+    ForecastResponse:
+      type: object
+      required: [schemaVersion, provenance, unitSystem, kind, target, modelVersion, horizonHours, timestepMinutes, generatedAt, metrics, points]
+      properties:
+        schemaVersion:
+          type: string
+        provenance:
+          type: string
+          const: PREDICTED
+        unitSystem:
+          type: string
+          const: SI
+        kind:
+          type: string
+          const: FORECAST_RESPONSE
+        target:
+          type: string
+          enum: [DEMAND, SOLAR]
+        modelVersion:
+          type: string
+        baselineReference:
+          type: string
+        horizonHours:
+          type: integer
+        timestepMinutes:
+          type: integer
+        generatedAt:
+          type: string
+          format: date-time
+        inferenceLatencyMs:
+          type: number
+          minimum: 0
+        metrics:
+          type: object
+          properties:
+            maeKw:
+              type: number
+            rmseKw:
+              type: number
+            baselineMaeKw:
+              type: number
+            baselineRmseKw:
+              type: number
+            intervalCoveragePct:
+              type: number
+        points:
+          type: array
+          items:
+            $ref: "#/components/schemas/ForecastPoint"
+    AnomalyObservation:
+      type: object
+      required: [timestamp, observedDemandKw, season, weatherCondition, outdoorTempC]
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+        observedDemandKw:
+          type: number
+          minimum: 0
+        season:
+          type: string
+          enum: [SPRING, SUMMER, FALL, WINTER]
+        weatherCondition:
+          type: string
+          enum: [CLEAR, PARTLY_CLOUDY, OVERCAST, FOG, RAIN, SNOW]
+        outdoorTempC:
+          type: number
+        lag1hDemandKw:
+          type: number
+        lag24hDemandKw:
+          type: number
+    AnomalyRequest:
+      type: object
+      required: [observations]
+      properties:
+        observations:
+          type: array
+          minItems: 1
+          maxItems: 192
+          items:
+            $ref: "#/components/schemas/AnomalyObservation"
+    AnomalyFinding:
+      type: object
+      required: [timestamp, observedDemandKw, expectedDemandKw, residualKw, anomalyScore, isAnomaly, severity, explanation]
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+        observedDemandKw:
+          type: number
+        expectedDemandKw:
+          type: number
+        residualKw:
+          type: number
+        anomalyScore:
+          type: number
+        isAnomaly:
+          type: boolean
+        severity:
+          type: string
+          enum: [NORMAL, LOW, MEDIUM, HIGH]
+        explanation:
+          type: string
+    AnomalyResponse:
+      type: object
+      required: [schemaVersion, provenance, unitSystem, kind, modelVersion, generatedAt, anomalyCount, findings]
+      properties:
+        schemaVersion:
+          type: string
+        provenance:
+          type: string
+          const: PREDICTED
+        unitSystem:
+          type: string
+          const: SI
+        kind:
+          type: string
+          const: ANOMALY_RESPONSE
+        modelVersion:
+          type: string
+        generatedAt:
+          type: string
+          format: date-time
+        inferenceLatencyMs:
+          type: number
+          minimum: 0
+        anomalyCount:
+          type: integer
+          minimum: 0
+        findings:
+          type: array
+          items:
+            $ref: "#/components/schemas/AnomalyFinding"
+    OptimizationRequest:
+      type: object
+      required: [season, weatherCondition, initialSocPct]
+      properties:
+        season:
+          type: string
+          enum: [SPRING, SUMMER, FALL, WINTER]
+        weatherCondition:
+          type: string
+          enum: [CLEAR, PARTLY_CLOUDY, OVERCAST, FOG, RAIN, SNOW]
+        initialSocPct:
+          type: number
+          minimum: 10
+          maximum: 95
+        evHubATargetKwh:
+          type: number
+          minimum: 0
+        evHubBTargetKwh:
+          type: number
+          minimum: 0
+        gridCapacityKw:
+          type: number
+          minimum: 500
+    OptimizationStep:
+      type: object
+      required: [hour, timestamp, baseDemandKw, solarKw, evHubAKw, evHubBKw, batteryChargeKw, batteryDischargeKw, batterySocPct, gridImportKw, gridExportKw, tariffRateCurrencyPerKwh]
+      properties:
+        hour:
+          type: integer
+        timestamp:
+          type: string
+        baseDemandKw:
+          type: number
+        solarKw:
+          type: number
+        evHubAKw:
+          type: number
+        evHubBKw:
+          type: number
+        batteryChargeKw:
+          type: number
+        batteryDischargeKw:
+          type: number
+        batterySocPct:
+          type: number
+        gridImportKw:
+          type: number
+        gridExportKw:
+          type: number
+        tariffRateCurrencyPerKwh:
+          type: number
+    OptimizationResponse:
+      type: object
+      required: [schemaVersion, provenance, unitSystem, kind, status, solver, solveTimeMs, constraintViolations, tariffAssumptions, metrics, schedule]
+      properties:
+        schemaVersion:
+          type: string
+        provenance:
+          type: string
+          const: OPTIMIZED_RECOMMENDATION
+        unitSystem:
+          type: string
+          const: SI
+        kind:
+          type: string
+          const: OPTIMIZATION_RESPONSE
+        status:
+          type: string
+          enum: [OPTIMAL, FEASIBLE, INFEASIBLE]
+        solver:
+          type: string
+        solveTimeMs:
+          type: integer
+          minimum: 0
+        constraintViolations:
+          type: integer
+          minimum: 0
+        infeasibilityReason:
+          type: string
+        tariffAssumptions:
+          type: object
+        metrics:
+          type: object
+        schedule:
+          type: array
+          items:
+            $ref: "#/components/schemas/OptimizationStep"

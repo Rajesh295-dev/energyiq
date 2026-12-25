@@ -9,6 +9,7 @@ import { useCampusTelemetryStream } from '../features/campus-twin/lib/useCampusT
 import { buildDefaultSyncPayload, currentMinutesInTimezone } from '../features/campus-twin/lib/visitorEnv';
 import { EvFixtureBanner } from '../features/campus-twin/controls/EvFixtureBanner';
 import { WeatherIcon } from '../features/campus-twin/controls/WeatherIcon';
+import { AdvisorDrawer } from '../features/advisor/AdvisorDrawer';
 import { CampusPage } from '../pages/CampusPage';
 import { AssetsPage } from '../pages/AssetsPage';
 import { MonitorPage } from '../pages/MonitorPage';
@@ -96,6 +97,7 @@ export function App() {
   const queryClient = useQueryClient();
   const [tempUnit] = useTemperatureUnit();
   const [focusedVehicleId, setFocusedVehicleId] = useState<string | null>(null);
+  const [advisorOpen, setAdvisorOpen] = useState(false);
 
   // Single shared plain RFC 6455 WebSocket telemetry stream across Campus and Monitor routes
   const { status: telemetryStatus } = useCampusTelemetryStream(true);
@@ -466,6 +468,27 @@ export function App() {
           </div>
         </footer>
       )}
+
+      {!advisorOpen && (
+        <button
+          type="button"
+          onClick={() => setAdvisorOpen(true)}
+          aria-label="Open EnergyIQ Advisor"
+          data-testid="advisor-toggle-button"
+          className="fixed bottom-4 right-4 z-40 inline-flex cursor-pointer items-center gap-2 rounded-full border border-[#174623] bg-[#1a5229] px-4 py-2 text-xs font-semibold text-white shadow-lg transition-colors hover:bg-[#144120]"
+        >
+          <span className="inline-block h-2 w-2 rounded-full bg-[#7ee787]" aria-hidden="true" />
+          <span>Advisor</span>
+        </button>
+      )}
+
+      <AdvisorDrawer
+        open={advisorOpen}
+        onClose={() => setAdvisorOpen(false)}
+        sim={sim}
+        applyingProposal={updateMutation.isPending}
+        onApplyProposal={(payload) => updateMutation.mutate(payload)}
+      />
     </div>
   );
 }

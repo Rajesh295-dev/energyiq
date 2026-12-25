@@ -15,7 +15,9 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
+from app.api.advisor import router as advisor_router
 from app.api.health import router as health_router
+from app.api.intelligence import router as intelligence_router
 from app.core.config import get_settings
 from app.core.metrics import (
     AI_HTTP_DURATION,
@@ -101,6 +103,8 @@ def create_app() -> FastAPI:
     )
     app.add_middleware(CorrelationIdMiddleware)
     app.include_router(health_router)
+    app.include_router(intelligence_router)
+    app.include_router(advisor_router)
 
     @app.get("/metrics", include_in_schema=False)
     def prometheus_metrics() -> Response:

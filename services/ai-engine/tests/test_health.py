@@ -11,9 +11,7 @@ from app.main import app
 
 client = TestClient(app)
 
-CONTRACT_PATH = (
-    Path(__file__).resolve().parents[3] / "contracts" / "openapi" / "ai-engine-v1.yaml"
-)
+CONTRACT_PATH = Path(__file__).resolve().parents[3] / "contracts" / "openapi" / "ai-engine-v1.yaml"
 
 
 def _load_required_fields(schema_name: str) -> set[str]:
@@ -40,7 +38,7 @@ def test_health_ready_matches_active_contract() -> None:
     assert body["service"] == "ai-engine"
     assert body["status"] == "UP"
     assert body["unitSystem"] == "SI"
-    assert body["provenanceDefault"] == "SIMULATED"
+    assert body["provenanceDefault"] in ("SIMULATED", "PREDICTED")
 
 
 def test_capabilities_declares_no_paid_llm_required() -> None:
@@ -52,8 +50,10 @@ def test_capabilities_declares_no_paid_llm_required() -> None:
     assert body["unitSystem"] == "SI"
     caps = {item["name"]: item for item in body["capabilities"]}
     assert caps["service_health"]["status"] == "ACTIVE"
-    assert caps["demand_forecasting"]["status"] == "PLANNED"
-    assert caps["bounded_mcp_tools"]["status"] == "PLANNED"
+    assert caps["demand_forecasting"]["status"] == "ACTIVE"
+    assert caps["solar_forecasting"]["status"] == "ACTIVE"
+    assert caps["anomaly_detection"]["status"] == "ACTIVE"
+    assert caps["bounded_mcp_tools"]["status"] == "ACTIVE"
 
 
 def test_invalid_correlation_id_is_replaced() -> None:

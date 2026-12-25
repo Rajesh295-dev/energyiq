@@ -8,16 +8,19 @@ RUN groupadd --system energyiq && useradd --system --gid energyiq --home /app en
 WORKDIR /app
 
 COPY pyproject.toml uv.lock ./
-# Install strictly locked runtime dependencies (Phase 4-5 ML/OR-Tools extras stay excluded)
+# Install locked runtime + Phase 4-5 ML & OR-Tools dependencies
 RUN python -m pip install --upgrade pip \
     && python -m pip install uv \
-    && uv export --frozen --no-dev --no-hashes --format requirements-txt -o /tmp/requirements.txt \
+    && uv export --frozen --no-dev --extra forecasting --extra optimization --no-hashes --format requirements-txt -o /tmp/requirements.txt \
     && python -m pip install --no-cache-dir -r /tmp/requirements.txt \
     && python -m pip uninstall -y uv \
     && rm -f /tmp/requirements.txt
 
 COPY --chown=energyiq:energyiq app ./app
+COPY --chown=energyiq:energyiq models ./models
 USER energyiq
+# Build-time import smoke validation (must succeed without GROQ_API_KEY)
+RUN python -c "import os; os.environ.pop('GROQ_API_KEY', None); from app.main import app; assert app is not None"
 EXPOSE 8000
 
 HEALTHCHECK --interval=15s --timeout=3s --start-period=10s --retries=3 \

@@ -13,6 +13,7 @@ from app.contracts.schemas import (
     ReadinessResponse,
 )
 from app.core.config import get_settings
+from app.forecasting.service import get_intelligence_service
 
 router = APIRouter(tags=["Health"])
 
@@ -25,22 +26,25 @@ def health_live() -> HealthResponse:
 @router.get("/health/ready", response_model=ReadinessResponse)
 def health_ready() -> ReadinessResponse:
     settings = get_settings()
+    svc = get_intelligence_service()
     return ReadinessResponse(
         service="ai-engine",
-        status="UP",
+        status="UP" if svc.available else "DEGRADED",
         version=settings.version,
-        stage=settings.stage,
+        stage="phase4-ml" if svc.available else settings.stage,
         checkedAt=datetime.now(UTC),
-        provenanceDefault="SIMULATED",
+        provenanceDefault="PREDICTED" if svc.available else "SIMULATED",
         unitSystem="SI",
     )
 
 
 @router.get("/api/v1/capabilities", response_model=CapabilitiesResponse)
 def get_capabilities() -> CapabilitiesResponse:
+    svc = get_intelligence_service()
+    ml_status = "ACTIVE" if svc.available else "PLANNED"
     return CapabilitiesResponse(
         service="ai-engine",
-        schemaVersion="1.0.0",
+        schemaVersion="1.1.0",
         requiresPaidLlm=False,
         unitSystem="SI",
         capabilities=[
@@ -52,25 +56,31 @@ def get_capabilities() -> CapabilitiesResponse:
             ),
             CapabilityItem(
                 name="demand_forecasting",
-                status="PLANNED",
+                status=ml_status,
+                targetPhase="phase-4",
+                provenance="PREDICTED",
+            ),
+            CapabilityItem(
+                name="solar_forecasting",
+                status=ml_status,
                 targetPhase="phase-4",
                 provenance="PREDICTED",
             ),
             CapabilityItem(
                 name="anomaly_detection",
-                status="PLANNED",
+                status=ml_status,
                 targetPhase="phase-4",
                 provenance="PREDICTED",
             ),
             CapabilityItem(
                 name="energy_optimization",
-                status="PLANNED",
+                status="ACTIVE",
                 targetPhase="phase-5",
                 provenance="OPTIMIZED_RECOMMENDATION",
             ),
             CapabilityItem(
                 name="bounded_mcp_tools",
-                status="PLANNED",
+                status="ACTIVE",
                 targetPhase="phase-5",
                 provenance="SIMULATED",
             ),

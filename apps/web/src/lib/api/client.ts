@@ -1,3 +1,4 @@
+import type { AdvisorChatRequest, AdvisorChatResponse } from '../../features/advisor/types';
 import type {
   ApiErrorPayload,
   AssetCategory,
@@ -229,6 +230,13 @@ export const apiClient = {
     }),
   stepEvFixture: (payload: EvFixtureStepRequest, signal?: AbortSignal) =>
     requestJson<CampusSimulationResponse>('/api/v1/simulation/ev/fixture/step', {
+      method: 'POST',
+      body: payload,
+      signal,
+      useSession: true,
+    }),
+  advisorChat: (payload: AdvisorChatRequest, signal?: AbortSignal) =>
+    requestJson<AdvisorChatResponse>('/api/v1/ai/advisor/chat', {
       method: 'POST',
       body: payload,
       signal,
