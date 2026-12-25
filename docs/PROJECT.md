@@ -50,7 +50,7 @@ energyiq/
 
 | Component | Owns | Does NOT Own |
 |---|---|---|
-| `apps/web` | Lazy-loaded 3D campus digital twin (ADR-0004) + accessible 2D SVG fallback, `Assets`/`Operations` views, future ECharts analytics, snapshot interpolation, provenance labels, UX state handling | Simulation physics, database access, direct calls to `ai-engine`, secret keys |
+| `apps/web` | Lazy-loaded 3D campus digital twin (ADR-0004) + accessible 2D SVG fallback, `Assets`/`Monitor` views (`/operations` redirects to `/monitor?tab=system-health`), snapshot interpolation, provenance labels, UX state handling | Simulation physics, database access, direct calls to `ai-engine`, secret keys |
 | `services/core-api` | Campus topology, scenarios, authoritative deterministic simulation (Phases 2–3), PostgreSQL schema & Flyway migrations, REST/OpenAPI, WebSocket broadcast, input validation & rate limits, graceful proxy to `ai-engine` | ML model training/inference, OR-Tools solver internals, LLM orchestration |
 | `services/ai-engine` | Dataset processing, forecasting & anomaly detection (Phase 4), OR-Tools optimization (Phase 5), bounded MCP tool execution, optional provider-independent LLM adapter | Authoritative simulation loop, PostgreSQL DDL/direct DB writes, public browser CORS exposure |
 | `contracts/` | Versioned OpenAPI specs, WebSocket event schemas, AI/optimizer payload schemas, MCP tool JSON schemas | Runtime business logic |
@@ -85,3 +85,21 @@ See [`AGENTS.md`](../AGENTS.md) for full verified paths and host-executed Docker
 - Proposed local ports (pending availability check & owner approval): Web `5173`, `core-api` `8081`,
   `ai-engine` `8000`, PostgreSQL `5432` (host-bound only if required); port `3000` reserved by
   existing `open-webui` container.
+
+## 7. Campus Simulation Assumptions
+
+- **Fictional campus & simulated telemetry**: Gautam University is fictional; all building loads,
+  lighting states, EV charging loads, solar generation, and grid import/export values are
+  `SIMULATED` reference telemetry, never physical hardware measurements.
+- **Solar geometry & location-aware weather**: Solar elevation and sunrise/sunset calculations use
+  synthetic mid-latitude `40.0° N` local solar time (`America/New_York` default), while
+  `LocationCatalog` and `syncCampusEnvironment` (`ADR-0005`) support visitor timezone
+  initialization, 10 global city presets, and optional `Open-Meteo` weather sync (explicitly
+  labeled `EXTERNAL_OPEN_METEO` vs. `SIMULATED_FALLBACK`).
+- **EV fleet & stationary battery (BESS)**: Campus EV demand equals the exact sum of active
+  `CHARGING` vehicles across `EV Hub A` (`16` ports) and `EV Hub B` (`10` ports). Stationary
+  battery `bess-central-01` (`2.0 MWh / 500 kW`) currently reports its seeded initial `50%` SoC
+  (`0.0 kW` dispatch), with active BESS dispatch optimization scheduled for Phase 5.
+- **Degraded-mode independence**: The 3D campus (and accessible 2D SVG fallback) renders on demand
+  and operates independently when `ai-engine` is unavailable; live service readiness (`core-api`,
+  `database`, `ai-engine`) is surfaced under `Monitor → System Health`.
