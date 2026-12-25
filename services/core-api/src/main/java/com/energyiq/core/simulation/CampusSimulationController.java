@@ -1,5 +1,6 @@
 package com.energyiq.core.simulation;
 
+import com.energyiq.core.config.OriginAuthProperties;
 import com.energyiq.core.simulation.CampusSimulationDtos.CampusSimulationResponse;
 import com.energyiq.core.simulation.CampusSimulationDtos.CityPresetDto;
 import com.energyiq.core.simulation.CampusSimulationDtos.SyncEnvironmentRequest;
@@ -9,6 +10,7 @@ import com.energyiq.core.simulation.ev.EvSimulationDtos.EvFixtureRequest;
 import com.energyiq.core.simulation.ev.EvSimulationDtos.EvFixtureStepRequest;
 import jakarta.validation.Valid;
 import java.util.List;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -16,14 +18,17 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api/v1/simulation")
 public class CampusSimulationController {
     private final CampusSimulationService service;
+    private final OriginAuthProperties originAuthProperties;
 
-    public CampusSimulationController(CampusSimulationService service) {
+    public CampusSimulationController(CampusSimulationService service, OriginAuthProperties originAuthProperties) {
         this.service = service;
+        this.originAuthProperties = originAuthProperties;
     }
 
     @GetMapping("/campus")
@@ -76,6 +81,9 @@ public class CampusSimulationController {
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId,
             @Valid @RequestBody EvFixtureRequest request
     ) {
+        if (!originAuthProperties.isEvFixturesEnabled()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "EV fixture endpoints are disabled in cloud staging.");
+        }
         return service.initEvFixture(sessionId, request);
     }
 
@@ -84,6 +92,9 @@ public class CampusSimulationController {
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId,
             @Valid @RequestBody EvFixtureStepRequest request
     ) {
+        if (!originAuthProperties.isEvFixturesEnabled()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "EV fixture endpoints are disabled in cloud staging.");
+        }
         return service.stepEvFixture(sessionId, request);
     }
 }

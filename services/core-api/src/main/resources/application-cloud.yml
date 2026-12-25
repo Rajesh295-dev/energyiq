@@ -1,0 +1,20 @@
+springdoc:
+  swagger-ui:
+    enabled: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+energyiq:
+  security:
+    origin-auth:
+      enabled: ${ORIGIN_AUTH_ENABLED:true}
+      secret: ${ORIGIN_AUTH_SECRET:}
+      header-name: X-EnergyIQ-Origin-Auth
+    ev-fixtures-enabled: ${EV_FIXTURES_ENABLED:false}
+  observability:
+    grafana-internal-url: ${GRAFANA_INTERNAL_URL:}
+    grafana-public-base-url: ${GRAFANA_PUBLIC_BASE_URL:}

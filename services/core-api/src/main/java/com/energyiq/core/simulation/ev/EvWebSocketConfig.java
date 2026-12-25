@@ -1,5 +1,6 @@
 package com.energyiq.core.simulation.ev;
 
+import com.energyiq.core.config.OriginAuthProperties;
 import com.energyiq.core.simulation.CampusSimulationService;
 import java.net.URI;
 import java.util.Arrays;
@@ -7,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.server.ServerHttpRequest;
 import org.springframework.http.server.ServerHttpResponse;
 import org.springframework.web.socket.WebSocketHandler;
@@ -25,13 +27,16 @@ import org.springframework.web.util.UriComponentsBuilder;
 @EnableWebSocket
 public class EvWebSocketConfig implements WebSocketConfigurer {
     private final EvTelemetryWebSocketHandler handler;
+    private final OriginAuthProperties originAuthProperties;
     private final String[] allowedOrigins;
 
     public EvWebSocketConfig(
             EvTelemetryWebSocketHandler handler,
+            OriginAuthProperties originAuthProperties,
             @Value("${energyiq.cors.allowed-origins:}") String originsCsv
     ) {
         this.handler = handler;
+        this.originAuthProperties = originAuthProperties;
         List<String> parsed = Arrays.stream(originsCsv.split(","))
                 .map(String::trim)
                 .filter(s -> !s.isEmpty() && !"*".equals(s))
@@ -42,10 +47,47 @@ public class EvWebSocketConfig implements WebSocketConfigurer {
     @Override
     public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
         var registration = registry.addHandler(handler, "/ws/v1/simulation/campus")
-                .addInterceptors(new SessionIdHandshakeInterceptor());
+                .addInterceptors(
+                        new OriginAuthHandshakeInterceptor(originAuthProperties),
+                        new SessionIdHandshakeInterceptor()
+                );
         if (allowedOrigins.length > 0) {
             registration.setAllowedOrigins(allowedOrigins);
         }
+    }
+
+    static final class OriginAuthHandshakeInterceptor implements HandshakeInterceptor {
+        private final OriginAuthProperties properties;
+
+        OriginAuthHandshakeInterceptor(OriginAuthProperties properties) {
+            this.properties = properties;
+        }
+
+        @Override
+        public boolean beforeHandshake(
+                ServerHttpRequest request,
+                ServerHttpResponse response,
+                WebSocketHandler wsHandler,
+                Map<String, Object> attributes
+        ) {
+            if (!properties.getOriginAuth().isEnabled()) {
+                return true;
+            }
+            String provided = request.getHeaders().getFirst(properties.getOriginAuth().getHeaderName());
+            if (!properties.matchesSecret(provided)) {
+                response.setStatusCode(HttpStatus.UNAUTHORIZED);
+                return false;
+            }
+            return true;
+        }
+
+        @Override
+        public void afterHandshake(
+                ServerHttpRequest request,
+                ServerHttpResponse response,
+                WebSocketHandler wsHandler,
+                Exception exception
+        ) {}
     }
 
     static final class SessionIdHandshakeInterceptor implements HandshakeInterceptor {

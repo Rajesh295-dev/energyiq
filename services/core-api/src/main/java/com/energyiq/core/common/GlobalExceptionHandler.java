@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.server.ResponseStatusException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -61,6 +62,18 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(HandlerMethodValidationException.class)
     public ResponseEntity<ErrorResponse> handleMethodValidation(HandlerMethodValidationException ex) {
         return build(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "Invalid request parameter format.", List.of());
+    }
+
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<ErrorResponse> handleResponseStatus(ResponseStatusException ex) {
+        HttpStatus status = HttpStatus.resolve(ex.getStatusCode().value());
+        HttpStatus effective = status != null ? status : HttpStatus.BAD_REQUEST;
+        return build(
+                effective,
+                effective.name(),
+                ex.getReason() != null ? ex.getReason() : effective.getReasonPhrase(),
+                List.of()
+        );
     }
 
     @ExceptionHandler(Exception.class)

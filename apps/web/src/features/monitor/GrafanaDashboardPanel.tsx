@@ -14,6 +14,15 @@ const PRIVATE_DASHBOARDS = [
   'WebSocket & Simulation Performance',
 ];
 
+function isLocalhostUrl(url: string): boolean {
+  return /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(\/|$)/i.test(url.trim());
+}
+
+function isCloudHttpsOrigin(): boolean {
+  if (typeof window === 'undefined' || !window.location) return false;
+  return window.location.protocol === 'https:' && !isLocalhostUrl(window.location.origin);
+}
+
 /**
  * Renders a curated, public-safe Grafana OSS Light-Theme dashboard (`/public-dashboards/:token`)
  * inside Monitor navigation, while keeping administrative Grafana UI and Explore queries private.
@@ -24,11 +33,13 @@ export function GrafanaDashboardPanel({
   isLoading,
   onRetry,
 }: GrafanaDashboardPanelProps) {
-  const baseUrl =
+  const rawBaseUrl =
     catalog?.publicBaseUrl ??
     ((import.meta.env.VITE_GRAFANA_PUBLIC_BASE_URL as string | undefined)?.replace(/\/+$/, '') ?? '');
-  const embedUrl = `${baseUrl}${descriptor.publicPath}`;
-  const available = Boolean(catalog?.grafanaReachable);
+  const blockedLocalhostInCloud = Boolean(rawBaseUrl && isCloudHttpsOrigin() && isLocalhostUrl(rawBaseUrl));
+  const baseUrl = blockedLocalhostInCloud ? '' : rawBaseUrl;
+  const embedUrl = baseUrl ? `${baseUrl}${descriptor.publicPath}` : '';
+  const available = Boolean(catalog?.grafanaReachable && baseUrl && !blockedLocalhostInCloud);
 
   return (
     <section

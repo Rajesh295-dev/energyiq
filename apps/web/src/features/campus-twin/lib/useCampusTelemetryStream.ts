@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { apiClient, resolveWsUrl } from '../../../lib/api/client';
+import { apiClient, isSameOriginApiMode, resolveWsUrl } from '../../../lib/api/client';
 import type { CampusSimulationResponse, WsTelemetryEnvelope } from '../../../types/api';
 
 export type TelemetryStreamStatus =
@@ -180,7 +180,15 @@ export function useCampusTelemetryStream(enabled = true): {
       const delay = Math.min(MAX_BACKOFF_MS, 700 * 2 ** Math.min(attempt, 4));
       reconnectTimer = window.setTimeout(() => {
         reconnectTimer = null;
-        connect();
+        const usePollingOnly =
+      isSameOriginApiMode() ||
+      import.meta.env.VITE_TELEMETRY_TRANSPORT?.trim().toLowerCase() === 'polling';
+
+    if (usePollingOnly) {
+      startPollingFallback();
+    } else {
+      connect();
+    }
       }, delay);
     };
 
@@ -191,7 +199,15 @@ export function useCampusTelemetryStream(enabled = true): {
       }
     }, 1500);
 
-    connect();
+    const usePollingOnly =
+      isSameOriginApiMode() ||
+      import.meta.env.VITE_TELEMETRY_TRANSPORT?.trim().toLowerCase() === 'polling';
+
+    if (usePollingOnly) {
+      startPollingFallback();
+    } else {
+      connect();
+    }
 
     return () => {
       cancelled = true;
