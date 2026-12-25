@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { apiClient } from '../../lib/api/client';
+import { ApiRequestError, apiClient } from '../../lib/api/client';
 import { parseBatterySocPct } from '../campus-twin/lib/simMetrics';
-import type { CampusSimulationResponse, UpdateCampusSimulationRequest } from '../../types/api';
+import type { CampusSimulationResponse } from '../../types/api';
 import { AnomalySummaryCard, ForecastBandChart, OptimizationSummaryCard } from './AdvisorCharts';
 import { SafeMarkdown } from './SafeMarkdown';
 import type { ActionProposalDto, AdvisorCampusContext, AdvisorChatResponse } from './types';
@@ -12,7 +12,8 @@ interface AdvisorMessage {
   text: string;
   response?: AdvisorChatResponse;
   error?: boolean;
-  proposalState?: 'pending' | 'applied' | 'dismissed';
+  proposalState?: 'pending' | 'applying' | 'applied' | 'dismissed' | 'expired' | 'rejected';
+  proposalNote?: string;
 }
 
 const QUICK_PROMPTS = [
@@ -95,14 +96,12 @@ export function AdvisorDrawer({
   open,
   onClose,
   sim,
-  onApplyProposal,
-  applyingProposal,
+  onProposalApplied,
 }: {
   open: boolean;
   onClose: () => void;
   sim?: CampusSimulationResponse;
-  onApplyProposal: (payload: UpdateCampusSimulationRequest) => void;
-  applyingProposal: boolean;
+  onProposalApplied?: (updated: CampusSimulationResponse) => void;
 }) {
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
@@ -166,17 +165,57 @@ export function AdvisorDrawer({
     }
   }
 
-  function handleApprove(msgId: string, proposal: ActionProposalDto) {
-    onApplyProposal(proposal.payload);
+  async function handleApprove(msgId: string, proposal: ActionProposalDto) {
     setMessages((prev) =>
-      prev.map((m) => (m.id === msgId ? { ...m, proposalState: 'applied' } : m)),
+      prev.map((m) => (m.id === msgId ? { ...m, proposalState: 'applying', proposalNote: undefined } : m)),
     );
+    try {
+      const res = await apiClient.approveProposal(proposal.proposalId, proposal.payload);
+      if (res.simulation && onProposalApplied) {
+        onProposalApplied(res.simulation);
+      }
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === msgId
+            ? { ...m, proposalState: 'applied', proposalNote: 'Verified and applied by server.' }
+            : m,
+        ),
+      );
+    } catch (err) {
+      const isExpired = err instanceof ApiRequestError && err.status === 410;
+      const note =
+        err instanceof Error ? err.message : 'Server rejected this proposal.';
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === msgId
+            ? { ...m, proposalState: isExpired ? 'expired' : 'rejected', proposalNote: note }
+            : m,
+        ),
+      );
+    }
   }
 
-  function handleDismiss(msgId: string) {
-    setMessages((prev) =>
-      prev.map((m) => (m.id === msgId ? { ...m, proposalState: 'dismissed' } : m)),
-    );
+  async function handleDismiss(msgId: string, proposal: ActionProposalDto) {
+    try {
+      await apiClient.dismissProposal(proposal.proposalId);
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === msgId
+            ? { ...m, proposalState: 'dismissed', proposalNote: 'Dismissed on server — simulation unchanged.' }
+            : m,
+        ),
+      );
+    } catch (err) {
+      const isExpired = err instanceof ApiRequestError && err.status === 410;
+      const note = err instanceof Error ? err.message : 'Unable to dismiss proposal.';
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === msgId
+            ? { ...m, proposalState: isExpired ? 'expired' : 'rejected', proposalNote: note }
+            : m,
+        ),
+      );
+    }
   }
 
   return (
@@ -291,7 +330,9 @@ export function AdvisorDrawer({
                         ? 'border-[#b7d8bc] bg-[#f2f8f1]'
                         : msg.proposalState === 'dismissed'
                           ? 'border-[#d3d5ca] bg-[#f6f5ee]'
-                          : 'border-[#c7b377] bg-[#fffaf0]'
+                          : msg.proposalState === 'expired' || msg.proposalState === 'rejected'
+                            ? 'border-[#e0a29a] bg-[#fdf1ef]'
+                            : 'border-[#c7b377] bg-[#fffaf0]'
                     }`}
                     data-testid="advisor-action-proposal"
                   >
@@ -301,14 +342,22 @@ export function AdvisorDrawer({
                           ? 'text-[#1b6530]'
                           : msg.proposalState === 'dismissed'
                             ? 'text-[#4e584f]'
-                            : 'text-[#5b4300]'
+                            : msg.proposalState === 'expired' || msg.proposalState === 'rejected'
+                              ? 'text-[#8c2d19]'
+                              : 'text-[#5b4300]'
                       }`}
                     >
                       {msg.proposalState === 'applied'
                         ? 'Action Applied'
                         : msg.proposalState === 'dismissed'
                           ? 'Action Dismissed'
-                          : 'Confirmation Required'}
+                          : msg.proposalState === 'expired'
+                            ? 'Proposal Expired'
+                            : msg.proposalState === 'rejected'
+                              ? 'Action Rejected'
+                              : msg.proposalState === 'applying'
+                                ? 'Verifying Approval…'
+                                : 'Confirmation Required'}
                     </p>
                     <p className="mt-0.5 text-[11px] text-[#3f443d]">
                       {msg.response.actionProposal.summary}
@@ -317,15 +366,14 @@ export function AdvisorDrawer({
                       <div className="mt-2 flex gap-2">
                         <button
                           type="button"
-                          disabled={applyingProposal}
-                          onClick={() => handleApprove(msg.id, msg.response!.actionProposal!)}
-                          className="cursor-pointer rounded-md bg-[#1a5229] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#144120] disabled:opacity-50"
+                          onClick={() => void handleApprove(msg.id, msg.response!.actionProposal!)}
+                          className="cursor-pointer rounded-md bg-[#1a5229] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#144120]"
                         >
                           Approve &amp; Apply
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleDismiss(msg.id)}
+                          onClick={() => void handleDismiss(msg.id, msg.response!.actionProposal!)}
                           className="cursor-pointer rounded-md border border-[#c9cabf] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#3f4a40] hover:bg-[#ecebe1]"
                         >
                           Dismiss
@@ -334,12 +382,17 @@ export function AdvisorDrawer({
                     )}
                     {msg.proposalState === 'applied' && (
                       <p className="mt-1.5 text-[11px] font-semibold text-[#1b7f37]">
-                        Applied to your isolated simulation session.
+                        {msg.proposalNote ?? 'Applied to your isolated simulation session.'}
                       </p>
                     )}
                     {msg.proposalState === 'dismissed' && (
                       <p className="mt-1.5 text-[11px] text-[#5e665f]">
-                        Proposal dismissed — simulation unchanged.
+                        {msg.proposalNote ?? 'Proposal dismissed — simulation unchanged.'}
+                      </p>
+                    )}
+                    {(msg.proposalState === 'expired' || msg.proposalState === 'rejected') && (
+                      <p className="mt-1.5 text-[11px] font-medium text-[#8c2d19]">
+                        {msg.proposalNote ?? 'Proposal could not be applied.'}
                       </p>
                     )}
                   </div>

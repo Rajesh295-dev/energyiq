@@ -70,8 +70,12 @@ export interface ActionProposalDto {
   actionType: 'UPDATE_SIMULATION';
   requiresConfirmation: true;
   mutatesState: false;
+  status?: 'PENDING' | 'APPLIED' | 'DISMISSED' | 'EXPIRED' | 'REJECTED';
   summary: string;
   payload: UpdateCampusSimulationRequest;
+  payloadSha256?: string;
+  expectedSequence?: number;
+  expiresAt?: string;
   provenance: Provenance;
 }
 

@@ -90,9 +90,68 @@ export function getOrCreateVisitorSessionId(): string {
 }
 
 const EPHEMERAL_SESSION_ID = getOrCreateVisitorSessionId();
+const SESSION_TOKEN_KEY = 'energyiq.session.token';
+let inMemorySessionToken: string | null = (() => {
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      return window.sessionStorage.getItem(SESSION_TOKEN_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+})();
+let sessionInitPromise: Promise<string | null> | null = null;
 
 function getSessionHeader(): Record<string, string> {
-  return { 'X-Session-Id': EPHEMERAL_SESSION_ID };
+  const headers: Record<string, string> = { 'X-Session-Id': EPHEMERAL_SESSION_ID };
+  if (inMemorySessionToken) {
+    headers['X-Session-Token'] = inMemorySessionToken;
+  }
+  return headers;
+}
+
+export function getCurrentSessionToken(): string | null {
+  return inMemorySessionToken;
+}
+
+export async function ensureSessionCredential(): Promise<string | null> {
+  if (inMemorySessionToken) {
+    return inMemorySessionToken;
+  }
+  if (!sessionInitPromise) {
+    sessionInitPromise = (async () => {
+      try {
+        const res = await fetch(`${resolveApiBaseUrl()}/api/v1/sessions`, {
+          method: 'POST',
+          headers: {
+            Accept: 'application/json',
+            'X-Correlation-Id': createCorrelationId(),
+            'X-Session-Id': EPHEMERAL_SESSION_ID,
+          },
+        });
+        if (!res.ok) return null;
+        const data = (await res.json()) as { sessionToken?: string };
+        if (typeof data.sessionToken === 'string' && data.sessionToken.length > 0) {
+          inMemorySessionToken = data.sessionToken;
+          try {
+            if (typeof window !== 'undefined' && window.sessionStorage) {
+              window.sessionStorage.setItem(SESSION_TOKEN_KEY, data.sessionToken);
+            }
+          } catch {
+            // ignore storage errors
+          }
+          return data.sessionToken;
+        }
+      } catch {
+        // Offline / degraded: proceed without server-issued token
+      } finally {
+        sessionInitPromise = null;
+      }
+      return null;
+    })();
+  }
+  return sessionInitPromise;
 }
 
 async function requestJson<T>(
@@ -107,6 +166,9 @@ async function requestJson<T>(
   const baseUrl = resolveApiBaseUrl();
   const correlationId = createCorrelationId();
   const method = options.method ?? 'GET';
+  if (options.useSession) {
+    await ensureSessionCredential();
+  }
   const headers: Record<string, string> = {
     Accept: 'application/json',
     'X-Correlation-Id': correlationId,
@@ -235,11 +297,40 @@ export const apiClient = {
       signal,
       useSession: true,
     }),
-  advisorChat: (payload: AdvisorChatRequest, signal?: AbortSignal) =>
-    requestJson<AdvisorChatResponse>('/api/v1/ai/advisor/chat', {
+  advisorChat: async (payload: AdvisorChatRequest, signal?: AbortSignal) => {
+    await ensureSessionCredential();
+    return requestJson<AdvisorChatResponse>('/api/v1/ai/advisor/chat', {
       method: 'POST',
       body: payload,
       signal,
       useSession: true,
-    }),
+    });
+  },
+  approveProposal: async (proposalId: string, payload?: UpdateCampusSimulationRequest, signal?: AbortSignal) => {
+    await ensureSessionCredential();
+    return requestJson<{
+      proposalId: string;
+      status: 'APPLIED';
+      decidedAt: string;
+      payload: UpdateCampusSimulationRequest;
+      simulation: CampusSimulationResponse;
+    }>(`/api/v1/ai/proposals/${encodeURIComponent(proposalId)}/approve`, {
+      method: 'POST',
+      body: payload ? { payload } : {},
+      signal,
+      useSession: true,
+    });
+  },
+  dismissProposal: async (proposalId: string, signal?: AbortSignal) => {
+    await ensureSessionCredential();
+    return requestJson<{
+      proposalId: string;
+      status: 'DISMISSED';
+      decidedAt: string;
+    }>(`/api/v1/ai/proposals/${encodeURIComponent(proposalId)}/dismiss`, {
+      method: 'POST',
+      signal,
+      useSession: true,
+    });
+  },
 };

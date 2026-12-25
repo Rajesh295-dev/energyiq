@@ -225,6 +225,45 @@ All campus energy values and telemetry are **SIMULATED** reference data for fict
   - **Cross-session action isolation**: **`PASS`** (`X-Session-Id` scopes simulation state/updates and SHA-256 hashed session keys scope Advisor rate limits & context).
   - **Server-side proposal replay/expiry rejection**: **`UNVERIFIED` / public-deployment blocker** — single-use server-side proposal-token persistence/expiry is not yet enforced in `core-api` (currently client-side proposal state transitions + manual `PUT /api/v1/simulation/campus`).
   - **Local checkpoint vs. public deployment**: Local checkpoint **`READY`**; public deployment **`HOLD`** pending single-use proposal tokens (if desired), Railway `GROQ_API_KEY` env injection, and live cloud staging re-verification.
+
+---
+
+## Milestone 008 — Phase 8A: Security & MCP Interoperability (`2026-12-25`, baseline `9efe19b`)
+- **G0 Threat Model & ADR**: Authored `specs/008-security-interoperability/` (`spec.md`, `plan.md`, `tasks.md`) and `docs/adr/0009-server-enforced-proposals-and-mcp.md`.
+- **G1 Server-Enforced Proposal Lifecycle (`core-api` + Flyway `V6`)**:
+  - Added `V6__advisor_action_proposals.sql` (`VARCHAR(64)` hashes for H2/PostgreSQL Hibernate validation parity), `AdvisorProposalEntity`, `AdvisorProposalRepository` (atomic conditional `UPDATE ... WHERE status = 'PENDING' AND expires_at > :now`), and `AdvisorProposalService` (`noRollbackFor = ResponseStatusException.class` so `EXPIRED`/`REJECTED` transitions commit durably).
+  - Endpoints: `GET /api/v1/ai/proposals/{id}`, `POST /api/v1/ai/proposals/{id}/approve`, `POST /api/v1/ai/proposals/{id}/dismiss`.
+- **G2 Visitor Session Authorization (`VisitorSessionAuthService`)**:
+  - `POST /api/v1/sessions` issues opaque CSPRNG `X-Session-Token` (only SHA-256 hash stored, `2h` sliding TTL, max `500` sessions).
+  - Enforced across `CampusSimulationController`, `AiIntelligenceController`, and `EvWebSocketConfig` handshake (`X-Session-Token` header, zero token in URL).
+- **G3 Official MCP Stdio Server (`services/ai-engine/app/mcp/server.py`)**:
+  - Reuses `BoundedToolExecutor` (`7` tools, all `mutatesState=false`, session identity sourced from `AI_ENGINE_MCP_SESSION_ID` env var outside model args, stdio transport only — no public HTTP MCP).
+  - Added independent official MCP SDK client test `tests/test_mcp_interop.py`. **Honest offline status (`UNVERIFIED`)**: `uv sync --offline --extra mcp` requires `httpx-sse` (not cached offline); run `cd services/ai-engine && uv sync --extra forecasting --extra optimization --extra mcp && uv run pytest tests/test_mcp_interop.py` on host.
+- **G4 Security Regressions & Full Suites**:
+  - `AdvisorProposalSecurityTest`: **`5/5 PASS`** (lifecycle, tamper `422→REJECTED`, unsupported action/field `400`, dismissed replay `409`, applied replay `409`, concurrent double approval `1 APPLIED / 1 409`, stale precondition `409`, missing/forged token `401`, cross-session non-disclosing `404`, WS auth, expired session `401`).
+  - Python: `ruff check .` clean, **`23 passed, 1 skipped` (`test_mcp_interop.py` awaiting host online `mcp` wheel)**.
+  - Frontend: `eslint .` clean, **`16/16` files / `58/58` Vitest PASS**, `tsc -b && vite build` **`1.14s`**.
+  - Contracts: **`6/6 PASS`**. Secret hygiene & `git diff --check`: **`HYGIENE_AND_WHITESPACE=PASS`**.
+  - Core API full suite: `51/52` passed inside sandbox after `V6` + `noRollbackFor` fixes (`OriginAuthSecurityTest:113` loopback WS socket error inside sandbox only).
+- **Browser Session Init & WebSocket Auth Fix (`2026-12-25`)**:
+  - **Root cause**: `ensureSessionCredential()` (`POST /api/v1/sessions`) was previously called lazily only inside Advisor methods (`advisorChat`/`approveProposal`/`dismissProposal`), so fresh incognito page loads never issued a server credential; native browser `WebSocket` also cannot attach custom `X-Session-Token` HTTP headers.
+  - **Fix**:
+    1. `apps/web/src/lib/api/client.ts`: call `await ensureSessionCredential()` eagerly inside `requestJson(..., { useSession: true })` so `POST /api/v1/sessions` runs once before any session-scoped REST call and attaches `X-Session-Token`.
+    2. `EvWebSocketConfig.java` + `EvTelemetryWebSocketHandler.java` + `useCampusTelemetryStream.ts`: added RFC 6455 **first-frame `AUTH`** (`{"type":"AUTH","sessionToken":"..."}`, `5s` timeout, zero token in URL). Unauthenticated connections receive **zero telemetry** and close with `1008 POLICY_VIOLATION` on invalid/missing/expired token; pre-authenticated `X-Session-Token` headers remain supported.
+    3. Reconciled `contracts/openapi/core-api-v1.yaml` (`1.10.0`) with `POST /api/v1/sessions` and `/api/v1/ai/proposals/{proposalId}/{approve,dismiss}`.
+  - **Verification**: `AdvisorProposalSecurityTest` **`6/6 PASS`** (incl. `firstFrameWebSocketAuthSendsZeroTelemetryUntilValidToken`), `validate_contracts.py` `6/6 PASS`, `git diff --check` clean; owner host rebuild of `core-api` & `web` required for final incognito DevTools check (`POST /api/v1/sessions` visible on load).
+- **Phase 8A Final Acceptance Closeout (`2026-12-25`)**:
+  - **Owner-Verified Browser Incognito Evidence**: Fresh Incognito load (cache disabled) issued `POST /api/v1/sessions` (`HTTP 200`), upgraded WebSocket (`HTTP 101`, zero credential in URL), exchanged first-frame `AUTH` → `AUTH_OK`, and streamed continuous 1 Hz `SNAPSHOT` + `HEARTBEAT` frames.
+  - **Two Runtime Defects Discovered & Fixed**:
+    1. *Lazy session initialization*: `ensureSessionCredential()` ran only inside Advisor methods; moved to eager single-issuance inside `requestJson(..., { useSession: true })` and before WS connect.
+    2. *Browser WebSocket header restriction*: native `WebSocket` cannot send `X-Session-Token` headers; implemented RFC 6455 first-frame `AUTH` (`5s` timeout, zero telemetry before auth, `1008` close on invalid/expired token).
+  - **Full Regressions**: Python `24/24` pytest (incl. official MCP SDK `test_mcp_interop.py` **`PASS`**) + `ruff` clean; Frontend `58/58` Vitest + `eslint` + `vite build` (`1.13s`); `validate_contracts.py` `6/6 PASS` (`core-api-v1.yaml` `1.10.0`); `HYGIENE_AND_WHITESPACE=PASS`; owner host PostgreSQL `V6` migration `PASS` & prior full Java `52/52` `PASS` (`AdvisorProposalSecurityTest` `6/6 PASS` post-WS-fix).
+  - **Remaining Limitations**: In-memory `VisitorSessionAuthService` (resets on container restart, max `500` active sessions); `SESSION_AUTH_REQUIRED` strict mode for brand-new unregistered IDs remains deferred for public-cloud hardening (Phase 8B); `mcp` remains stdio-only (no public HTTP MCP).
+- **Final Strict-Mode & WS-Expiry Reconciliation (`2026-12-25`)**:
+  - Set `energyiq.security.require-session-token: ${REQUIRE_SESSION_TOKEN:true}` as the **default** in `application.yml` (`false` only in `application-test.yml` for legacy test backward compatibility), closing unregistered/arbitrary `X-Session-Id` bypasses on protected REST, Advisor, proposal, and WebSocket endpoints (`SECURITY_EVENT=SESSION_ID_MISSING`, `SESSION_UNREGISTERED_REJECTED`, `WS_SESSION_UNREGISTERED_REJECTED`).
+  - Added `VisitorSessionAuthService.isSessionActive(sessionId)` check inside `EvTelemetryWebSocketHandler.tickAndBroadcast` so expired sessions are closed with `1008 POLICY_VIOLATION` (`"Session expired"`) and their 1 Hz ticker stops immediately.
+  - Confirmed `mcp==1.30.0` is already declared & locked in `pyproject.toml` and `uv.lock` (committed at `9efe19b`).
+  - Verified `AdvisorProposalSecurityTest` **`7/7 PASS`**, Core API `53/54` inside sandbox (`OriginAuthSecurityTest:113` loopback WS error only), Python `24/24` pytest + `ruff`, Frontend `58/58` Vitest + `vite build` (`1.13s`).
 - **Validation & Results**:
   - `56/56` Vitest (`15` files), `tsc --noEmit`, `eslint .`, `vite build` (`1.13 s`), `ObservabilityDashboardsControllerTest` + `SystemStatusControllerTest` (`PASS`), and `system-health.json` schema/gridPos/security query validation (`20` panels, zero overlaps or leaked hostnames/ports).
   - Live host Docker Compose Grafana/Prometheus/Loki runtime acceptance and browser screenshots remain `PENDING` owner terminal execution (`./scripts/observability-runtime-acceptance.sh`).

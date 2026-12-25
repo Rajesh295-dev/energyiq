@@ -1,6 +1,7 @@
 package com.energyiq.core.simulation.ev;
 
 import com.energyiq.core.config.OriginAuthProperties;
+import com.energyiq.core.security.VisitorSessionAuthService;
 import com.energyiq.core.simulation.CampusSimulationService;
 import java.net.URI;
 import java.util.Arrays;
@@ -28,15 +29,18 @@ import org.springframework.web.util.UriComponentsBuilder;
 public class EvWebSocketConfig implements WebSocketConfigurer {
     private final EvTelemetryWebSocketHandler handler;
     private final OriginAuthProperties originAuthProperties;
+    private final VisitorSessionAuthService sessionAuthService;
     private final String[] allowedOrigins;
 
     public EvWebSocketConfig(
             EvTelemetryWebSocketHandler handler,
             OriginAuthProperties originAuthProperties,
+            VisitorSessionAuthService sessionAuthService,
             @Value("${energyiq.cors.allowed-origins:}") String originsCsv
     ) {
         this.handler = handler;
         this.originAuthProperties = originAuthProperties;
+        this.sessionAuthService = sessionAuthService;
         List<String> parsed = Arrays.stream(originsCsv.split(","))
                 .map(String::trim)
                 .filter(s -> !s.isEmpty() && !"*".equals(s))
@@ -49,7 +53,7 @@ public class EvWebSocketConfig implements WebSocketConfigurer {
         var registration = registry.addHandler(handler, "/ws/v1/simulation/campus")
                 .addInterceptors(
                         new OriginAuthHandshakeInterceptor(originAuthProperties),
-                        new SessionIdHandshakeInterceptor()
+                        new SessionIdHandshakeInterceptor(sessionAuthService)
                 );
         if (allowedOrigins.length > 0) {
             registration.setAllowedOrigins(allowedOrigins);
@@ -91,6 +95,12 @@ public class EvWebSocketConfig implements WebSocketConfigurer {
     }
 
     static final class SessionIdHandshakeInterceptor implements HandshakeInterceptor {
+        private final VisitorSessionAuthService sessionAuthService;
+
+        SessionIdHandshakeInterceptor(VisitorSessionAuthService sessionAuthService) {
+            this.sessionAuthService = sessionAuthService;
+        }
+
         @Override
         public boolean beforeHandshake(
                 ServerHttpRequest request,
@@ -107,6 +117,18 @@ public class EvWebSocketConfig implements WebSocketConfigurer {
                 String normalized = CampusSimulationService.normalizeSessionId(raw);
                 if (normalized == null) {
                     return false;
+                }
+                String token = request.getHeaders().getFirst(VisitorSessionAuthService.SESSION_TOKEN_HEADER);
+                if (token != null && !token.isBlank()) {
+                    if (!sessionAuthService.isWebSocketAuthorized(normalized, token)) {
+                        response.setStatusCode(HttpStatus.UNAUTHORIZED);
+                        return false;
+                    }
+                    attributes.put(EvTelemetryWebSocketHandler.WS_AUTH_ATTR, Boolean.TRUE);
+                } else {
+                    // Native browser WebSocket cannot attach custom HTTP headers;
+                    // defer to first-frame AUTH before sending any telemetry.
+                    attributes.put(EvTelemetryWebSocketHandler.WS_AUTH_ATTR, Boolean.FALSE);
                 }
                 attributes.put(EvTelemetryWebSocketHandler.SESSION_ID_ATTR, normalized);
                 return true;

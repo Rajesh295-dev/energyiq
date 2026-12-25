@@ -21,12 +21,19 @@ describe('Cloud same-origin API, polling fallback, and Grafana guard', () => {
     expect(isSameOriginApiMode()).toBe(true);
     expect(resolveApiBaseUrl()).toBe(window.location.origin);
 
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
-      new Response(JSON.stringify({ ok: true }), {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/api/v1/sessions')) {
+        return new Response(
+          JSON.stringify({ sessionId: 's-test', sessionToken: 'st_test_token_001', expiresAt: '2026-12-25T20:00:00Z' }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(JSON.stringify({ ok: true }), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
-      }),
-    );
+      });
+    });
 
     await apiClient.getCampus();
     await apiClient.getAssets('SOLAR_PV');
@@ -43,6 +50,7 @@ describe('Cloud same-origin API, polling fallback, and Grafana guard', () => {
       `${window.location.origin}/api/v1/campus`,
       `${window.location.origin}/api/v1/assets?category=SOLAR_PV`,
       `${window.location.origin}/api/v1/lighting/zones?assetId=bld-library&scope=all`,
+      `${window.location.origin}/api/v1/sessions`,
       `${window.location.origin}/api/v1/simulation/campus`,
       `${window.location.origin}/api/v1/simulation/campus`,
       `${window.location.origin}/api/v1/simulation/campus/sync`,
@@ -56,8 +64,9 @@ describe('Cloud same-origin API, polling fallback, and Grafana guard', () => {
     const headers = firstInit.headers as Record<string, string>;
     expect(headers['X-Correlation-Id']).toBeTruthy();
 
-    const simInit = fetchSpy.mock.calls[3][1] as RequestInit;
+    const simInit = fetchSpy.mock.calls[4][1] as RequestInit;
     const simHeaders = simInit.headers as Record<string, string>;
+    expect(simHeaders['X-Session-Token']).toBe('st_test_token_001');
     expect(simHeaders['X-Session-Id']).toMatch(/^[a-zA-Z0-9_-]{8,64}$/);
   });
 

@@ -486,8 +486,7 @@ export function App() {
         open={advisorOpen}
         onClose={() => setAdvisorOpen(false)}
         sim={sim}
-        applyingProposal={updateMutation.isPending}
-        onApplyProposal={(payload) => updateMutation.mutate(payload)}
+        onProposalApplied={(updated) => queryClient.setQueryData(['campus-simulation'], updated)}
       />
     </div>
   );

@@ -1,8 +1,10 @@
 package com.energyiq.core.simulation.ev;
 
 import com.energyiq.core.common.Provenance;
+import com.energyiq.core.security.VisitorSessionAuthService;
 import com.energyiq.core.simulation.CampusSimulationDtos.CampusSimulationResponse;
 import com.energyiq.core.simulation.CampusSimulationService;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.time.Instant;
@@ -10,6 +12,10 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.CloseStatus;
@@ -18,32 +24,44 @@ import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.TextWebSocketHandler;
 
 /**
- * Plain RFC 6455 JSON WebSocket handler implementing ADR-0003.
- * Enforces per-session isolation, MAX_WS_CONNECTIONS_PER_SESSION = 4, 15s heartbeats,
- * and stops the session ticker immediately when the last client disconnects.
+ * Plain RFC 6455 JSON WebSocket handler implementing ADR-0003 + Phase 8A browser auth.
+ * Supports both pre-authenticated handshake headers (X-Session-Token) and native browser
+ * first-frame AUTH ({"type":"AUTH","sessionToken":"..."}). No telemetry is sent and no
+ * ticker starts until the session credential is verified.
  */
 @Component
 public class EvTelemetryWebSocketHandler extends TextWebSocketHandler {
     public static final String SESSION_ID_ATTR = "energyiq.sessionId";
+    public static final String WS_AUTH_ATTR = "energyiq.wsAuthenticated";
     public static final int MAX_CONNECTIONS_PER_SESSION = 4;
     private static final long HEARTBEAT_INTERVAL_TICKS = 15L;
+    private static final long AUTH_TIMEOUT_SECONDS = 5L;
 
     private final CampusSimulationService simulationService;
     private final EvSessionTicker ticker;
     private final EvTelemetryMetrics metrics;
+    private final VisitorSessionAuthService sessionAuthService;
     private final ObjectMapper objectMapper;
     private final ConcurrentHashMap<String, Set<WebSocketSession>> clientsBySession = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, AtomicInteger> tickCounters = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, ScheduledFuture<?>> pendingAuthTimers = new ConcurrentHashMap<>();
+    private final ScheduledExecutorService authTimeoutScheduler = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "energyiq-ws-auth-timeout");
+        t.setDaemon(true);
+        return t;
+    });
 
     public EvTelemetryWebSocketHandler(
             CampusSimulationService simulationService,
             EvSessionTicker ticker,
             EvTelemetryMetrics metrics,
+            VisitorSessionAuthService sessionAuthService,
             ObjectMapper objectMapper
     ) {
         this.simulationService = simulationService;
         this.ticker = ticker;
         this.metrics = metrics;
+        this.sessionAuthService = sessionAuthService;
         this.objectMapper = objectMapper;
     }
 
@@ -54,6 +72,62 @@ public class EvTelemetryWebSocketHandler extends TextWebSocketHandler {
             session.close(CloseStatus.POLICY_VIOLATION.withReason("Missing sessionId"));
             return;
         }
+        boolean preAuth = Boolean.TRUE.equals(session.getAttributes().get(WS_AUTH_ATTR));
+        if (preAuth || sessionAuthService.isWebSocketAuthorized(sessionId, null)) {
+            activateAuthenticatedSession(session, sessionId);
+            return;
+        }
+        // Session is registered with a server-issued credential: wait up to 5s for first-frame AUTH.
+        // Zero telemetry is emitted until authenticated.
+        ScheduledFuture<?> timeout = authTimeoutScheduler.schedule(() -> {
+            pendingAuthTimers.remove(session.getId());
+            if (!Boolean.TRUE.equals(session.getAttributes().get(WS_AUTH_ATTR)) && session.isOpen()) {
+                try {
+                    session.close(CloseStatus.POLICY_VIOLATION.withReason("Session authentication timeout"));
+                } catch (IOException ignored) {
+                    // socket already closed
+                }
+            }
+        }, AUTH_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        pendingAuthTimers.put(session.getId(), timeout);
+    }
+
+    @Override
+    protected void handleTextMessage(WebSocketSession session, TextMessage message) throws Exception {
+        if (Boolean.TRUE.equals(session.getAttributes().get(WS_AUTH_ATTR))) {
+            return;
+        }
+        String sessionId = (String) session.getAttributes().get(SESSION_ID_ATTR);
+        if (sessionId == null) {
+            session.close(CloseStatus.POLICY_VIOLATION.withReason("Missing sessionId"));
+            return;
+        }
+        String token = null;
+        try {
+            JsonNode node = objectMapper.readTree(message.getPayload());
+            if (node != null && "AUTH".equals(node.path("type").asText())) {
+                token = node.path("sessionToken").asText(null);
+            }
+        } catch (IOException ex) {
+            session.close(CloseStatus.POLICY_VIOLATION.withReason("Invalid AUTH frame"));
+            return;
+        }
+        if (token == null || token.isBlank() || !sessionAuthService.isWebSocketAuthorized(sessionId, token)) {
+            cancelAuthTimer(session.getId());
+            session.close(CloseStatus.POLICY_VIOLATION.withReason("Unauthorized session credential"));
+            return;
+        }
+        cancelAuthTimer(session.getId());
+        session.getAttributes().put(WS_AUTH_ATTR, Boolean.TRUE);
+        synchronized (session) {
+            if (session.isOpen()) {
+                session.sendMessage(new TextMessage("{\"type\":\"AUTH_OK\"}"));
+            }
+        }
+        activateAuthenticatedSession(session, sessionId);
+    }
+
+    private void activateAuthenticatedSession(WebSocketSession session, String sessionId) throws IOException {
         Set<WebSocketSession> group = clientsBySession.computeIfAbsent(sessionId, k -> ConcurrentHashMap.newKeySet());
         if (group.size() >= MAX_CONNECTIONS_PER_SESSION) {
             session.close(CloseStatus.POLICY_VIOLATION.withReason("Session connection limit exceeded"));
@@ -62,17 +136,16 @@ public class EvTelemetryWebSocketHandler extends TextWebSocketHandler {
         group.add(session);
         updateTotalConnections();
 
-        // Send initial authoritative SNAPSHOT immediately on connect
         CampusSimulationResponse initial = simulationService.getCurrentState(sessionId);
         sendEnvelope(session, "SNAPSHOT", initial);
 
-        // Start 1 Hz idle-zero ticker for this session
         tickCounters.computeIfAbsent(sessionId, k -> new AtomicInteger(0));
         ticker.ensureRunning(sessionId, this::tickAndBroadcast);
     }
 
     @Override
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
+        cancelAuthTimer(session.getId());
         String sessionId = (String) session.getAttributes().get(SESSION_ID_ATTR);
         if (sessionId == null) {
             return;
@@ -99,10 +172,33 @@ public class EvTelemetryWebSocketHandler extends TextWebSocketHandler {
         return clientsBySession.values().stream().mapToInt(Set::size).sum();
     }
 
+    private void cancelAuthTimer(String wsSessionId) {
+        ScheduledFuture<?> future = pendingAuthTimers.remove(wsSessionId);
+        if (future != null) {
+            future.cancel(false);
+        }
+    }
+
     private void tickAndBroadcast(String sessionId) {
         Set<WebSocketSession> group = clientsBySession.get(sessionId);
         if (group == null || group.isEmpty()) {
             ticker.stop(sessionId);
+            return;
+        }
+        if (!sessionAuthService.isSessionActive(sessionId)) {
+            for (WebSocketSession ws : group) {
+                try {
+                    if (ws.isOpen()) {
+                        ws.close(CloseStatus.POLICY_VIOLATION.withReason("Session expired"));
+                    }
+                } catch (IOException ignored) {
+                    // socket already closed
+                }
+            }
+            clientsBySession.remove(sessionId);
+            tickCounters.remove(sessionId);
+            ticker.stop(sessionId);
+            updateTotalConnections();
             return;
         }
         CampusSimulationResponse updated = simulationService.stepSessionLive(sessionId, 1.0);

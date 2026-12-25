@@ -2,7 +2,7 @@
 
 ## Current Status Summary
 
-- **Current Phase**: **Phase 4 + 5A + 5B + 5C (`specs/007-ai-intelligence/`) — LOCAL CHECKPOINT `READY` | PUBLIC DEPLOYMENT `HOLD`** *(no push or deploy performed; GroqCloud budget `10 RPM / 100 RPD / 7,200 TPM / 190,000 TPD`)*
+- **Current Phase**: **Phase 8A (`specs/008-security-interoperability/`, `ADR-0009`) on baseline `9efe19b` — ACCEPTED (`READY` for local Git checkpoint)** *(no push, deploy, or Phase 8B started)*
 - **Initial Git Checkpoint**: `7cc2248` (`chore: establish EnergyIQ product specification and engineering foundation`)
 - **Constitution**: `.specify/memory/constitution.md` **`v2.0.1`**
 - **Phase 2–3 Specification**: [`specs/002-campus-twin-lighting/`](../specs/002-campus-twin-lighting/spec.md) (`Three.js` + `React Three Fiber v9`, `ADR-0004` superseding `ADR-0002`; Phase 2B+2C implemented in working tree on top of `eeb7bd6`).

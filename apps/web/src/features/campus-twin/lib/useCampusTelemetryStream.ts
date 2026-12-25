@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { apiClient, isSameOriginApiMode, resolveWsUrl } from '../../../lib/api/client';
+import {
+  apiClient,
+  ensureSessionCredential,
+  getCurrentSessionToken,
+  isSameOriginApiMode,
+  resolveWsUrl,
+} from '../../../lib/api/client';
 import type { CampusSimulationResponse, WsTelemetryEnvelope } from '../../../types/api';
 
 export type TelemetryStreamStatus =
@@ -90,12 +96,16 @@ export function useCampusTelemetryStream(enabled = true): {
       }, POLL_INTERVAL_MS);
     };
 
-    const connect = () => {
+    const connect = async () => {
       if (cancelled) return;
       if (typeof WebSocket !== 'function') {
         startPollingFallback();
         return;
       }
+
+      // Acquire server-issued session credential before opening WS (zero token in URL)
+      await ensureSessionCredential();
+      if (cancelled) return;
 
       let wsUrl: string;
       try {
@@ -120,6 +130,10 @@ export function useCampusTelemetryStream(enabled = true): {
 
       ws.onopen = () => {
         if (cancelled) return;
+        const token = getCurrentSessionToken();
+        if (token && ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: 'AUTH', sessionToken: token }));
+        }
         attempt = 0;
         consecutiveFailures = 0;
         stopPolling();
@@ -187,7 +201,7 @@ export function useCampusTelemetryStream(enabled = true): {
     if (usePollingOnly) {
       startPollingFallback();
     } else {
-      connect();
+      void connect();
     }
       }, delay);
     };
@@ -206,7 +220,7 @@ export function useCampusTelemetryStream(enabled = true): {
     if (usePollingOnly) {
       startPollingFallback();
     } else {
-      connect();
+      void connect();
     }
 
     return () => {

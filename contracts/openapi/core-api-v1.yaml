@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: EnergyIQ Core API
-  version: 1.9.0
+  version: 1.10.0
   description: |
     Public REST API for EnergyIQ — Gautam University Energy Digital Twin.
     Phase 1 foundation, Phase 2 14-asset / 20-zone lighting & weather simulation (V5),
@@ -539,6 +539,115 @@ paths:
             application/json:
               schema:
                 type: object
+  /api/v1/sessions:
+    post:
+      operationId: createVisitorSession
+      tags: [Sessions]
+      summary: Issue an opaque CSPRNG visitor session credential (X-Session-Token) distinct from public X-Session-Id
+      parameters:
+        - name: X-Session-Id
+          in: header
+          required: false
+          schema:
+            type: string
+            pattern: "^[a-zA-Z0-9_-]{8,64}$"
+      responses:
+        "200":
+          description: Issued session credential (Cache-Control no-store)
+          content:
+            application/json:
+              schema:
+                type: object
+  /api/v1/ai/proposals/{proposalId}:
+    get:
+      operationId: getAdvisorProposal
+      tags: [Advisor]
+      summary: Read status of an authorized visitor's Advisor action proposal
+      parameters:
+        - name: proposalId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: X-Session-Id
+          in: header
+          required: true
+          schema:
+            type: string
+        - name: X-Session-Token
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Authoritative proposal state
+        "401":
+          description: Missing or invalid session credential
+        "404":
+          description: Proposal not found or owned by another session
+  /api/v1/ai/proposals/{proposalId}/approve:
+    post:
+      operationId: approveAdvisorProposal
+      tags: [Advisor]
+      summary: Single-use atomic approval and execution of a PENDING Advisor proposal
+      parameters:
+        - name: proposalId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: X-Session-Id
+          in: header
+          required: true
+          schema:
+            type: string
+        - name: X-Session-Token
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Proposal APPLIED and simulation updated
+        "401":
+          description: Missing or invalid session credential
+        "404":
+          description: Proposal not found or owned by another session
+        "409":
+          description: Proposal already processed, dismissed, or stale
+        "410":
+          description: Proposal expired
+        "422":
+          description: Payload integrity mismatch (marked REJECTED)
+  /api/v1/ai/proposals/{proposalId}/dismiss:
+    post:
+      operationId: dismissAdvisorProposal
+      tags: [Advisor]
+      summary: Dismiss a PENDING Advisor action proposal
+      parameters:
+        - name: proposalId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: X-Session-Id
+          in: header
+          required: true
+          schema:
+            type: string
+        - name: X-Session-Token
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Proposal DISMISSED
+        "409":
+          description: Proposal already processed
+        "410":
+          description: Proposal expired
 components:
   parameters:
     CorrelationIdHeader:

@@ -6,7 +6,14 @@ import { apiClient } from '../../../lib/api/client';
 
 describe('AdvisorDrawer', () => {
   it('renders grounded forecast chart, optimization card, and confirmation-gated proposal', async () => {
-    const applySpy = vi.fn();
+    const appliedSpy = vi.fn();
+    vi.spyOn(apiClient, 'approveProposal').mockResolvedValueOnce({
+      proposalId: 'prop-1',
+      status: 'APPLIED',
+      decidedAt: '2026-12-25T12:01:00Z',
+      payload: { season: 'WINTER', weatherCondition: 'SNOW' },
+      simulation: {} as never,
+    });
     vi.spyOn(apiClient, 'advisorChat').mockResolvedValueOnce({
       schemaVersion: '1.0.0',
       kind: 'ADVISOR_RESPONSE',
@@ -78,8 +85,7 @@ describe('AdvisorDrawer', () => {
       <AdvisorDrawer
         open
         onClose={() => {}}
-        applyingProposal={false}
-        onApplyProposal={applySpy}
+        onProposalApplied={appliedSpy}
       />,
     );
 
@@ -94,9 +100,12 @@ describe('AdvisorDrawer', () => {
       expect(screen.getByTestId('advisor-action-proposal')).toBeInTheDocument();
     });
 
-    expect(applySpy).not.toHaveBeenCalled();
+    expect(appliedSpy).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: /Approve & Apply/i }));
-    expect(applySpy).toHaveBeenCalledWith({ season: 'WINTER', weatherCondition: 'SNOW' });
+    await waitFor(() => {
+      expect(apiClient.approveProposal).toHaveBeenCalledWith('prop-1', { season: 'WINTER', weatherCondition: 'SNOW' });
+      expect(screen.getByText('Action Applied')).toBeInTheDocument();
+    });
   });
 
   it('renders anomaly card, non-comparable optimization warning, and degraded error state', async () => {
@@ -154,8 +163,6 @@ describe('AdvisorDrawer', () => {
       <AdvisorDrawer
         open
         onClose={() => {}}
-        applyingProposal={false}
-        onApplyProposal={() => {}}
       />,
     );
 

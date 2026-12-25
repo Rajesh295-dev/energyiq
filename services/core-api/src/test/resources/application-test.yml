@@ -20,3 +20,5 @@ energyiq:
     read-timeout-ms: 1000
   weather:
     enabled: false
+  security:
+    require-session-token: false

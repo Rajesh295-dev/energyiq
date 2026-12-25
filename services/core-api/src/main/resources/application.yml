@@ -89,6 +89,7 @@ energyiq:
       secret: ${ORIGIN_AUTH_SECRET:}
       header-name: X-EnergyIQ-Origin-Auth
     ev-fixtures-enabled: ${EV_FIXTURES_ENABLED:true}
+    require-session-token: ${REQUIRE_SESSION_TOKEN:true}
   weather:
     enabled: ${ENERGYIQ_WEATHER_ENABLED:true}
     base-url: ${ENERGYIQ_WEATHER_BASE_URL:https://api.open-meteo.com/v1/forecast}
