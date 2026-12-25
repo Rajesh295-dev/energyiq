@@ -443,4 +443,69 @@ describe('Cloudflare Worker API Gateway', () => {
     }
     expect(env.UPSTREAM_FETCHER).not.toHaveBeenCalled();
   });
+
+  it('allows Phase 8A/8B session, AI, and proposal routes, forwards validated X-Session-Token, sets frame/CSP headers, and blocks internal /api/v1/ai/tools', async () => {
+    const env = makeEnv();
+    const jwt = await signAccessJwt();
+    const upstreamMock = env.UPSTREAM_FETCHER as ReturnType<typeof vi.fn>;
+    const validToken = `st_${'a1b2c3d4'.repeat(8)}`;
+    const propId = `prop-${'01234567'.repeat(4)}`;
+
+    const allowedPostPaths = [
+      '/api/v1/sessions',
+      '/api/v1/ai/forecast',
+      '/api/v1/ai/anomalies',
+      '/api/v1/ai/optimize',
+      '/api/v1/ai/advisor/chat',
+      `/api/v1/ai/proposals/${propId}/approve`,
+      `/api/v1/ai/proposals/${propId}/dismiss`,
+    ];
+
+    for (const path of allowedPostPaths) {
+      const res = await handleWorkerRequest(
+        new Request(`${STAGING_BASE}${path}`, {
+          method: 'POST',
+          headers: {
+            'Cf-Access-Jwt-Assertion': jwt,
+            Origin: STAGING_BASE,
+            'Content-Type': 'application/json',
+            'X-Session-Id': 's-valid_session_1234',
+            'X-Session-Token': validToken,
+          },
+          body: JSON.stringify({}),
+        }),
+        env,
+      );
+      expect(res.status, `Expected 200 for POST ${path}`).toBe(200);
+      expect(res.headers.get('X-Frame-Options')).toBe('DENY');
+      expect(res.headers.get('Content-Security-Policy')).toContain("frame-ancestors 'none'");
+      expect(res.headers.get('Cache-Control')).toBe('no-store');
+    }
+
+    const lastHeaders = upstreamMock.mock.calls.at(-1)?.[1].headers as Headers;
+    expect(lastHeaders.get('X-Session-Token')).toBe(validToken);
+
+    const getProp = await handleWorkerRequest(
+      new Request(`${STAGING_BASE}/api/v1/ai/proposals/${propId}`, {
+        headers: {
+          'Cf-Access-Jwt-Assertion': jwt,
+          'X-Session-Token': 'invalid-token-format',
+        },
+      }),
+      env,
+    );
+    expect(getProp.status).toBe(200);
+    const getPropHeaders = upstreamMock.mock.calls.at(-1)?.[1].headers as Headers;
+    expect(getPropHeaders.has('X-Session-Token')).toBe(false);
+
+    for (const blockedPath of ['/api/v1/ai/tools', '/api/v1/ai/proposals/not-a-valid-id']) {
+      const blocked = await handleWorkerRequest(
+        new Request(`${STAGING_BASE}${blockedPath}`, {
+          headers: { 'Cf-Access-Jwt-Assertion': jwt },
+        }),
+        env,
+      );
+      expect(blocked.status).toBe(403);
+    }
+  });
 });

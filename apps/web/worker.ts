@@ -36,7 +36,7 @@ interface AccessJwtPayload {
 }
 
 const MAX_BODY_BYTES = 16 * 1024;
-const UPSTREAM_TIMEOUT_MS = 8_000;
+const UPSTREAM_TIMEOUT_MS = 15_000;
 const JWKS_CACHE_TTL_MS = 5 * 60_000;
 const JWKS_REFRESH_COOLDOWN_MS = 30_000;
 const RATE_LIMIT_WINDOW_MS = 60_000;
@@ -45,7 +45,10 @@ const MAX_RATE_LIMIT_ENTRIES = 256;
 
 const CORRELATION_ID_RE = /^[A-Za-z0-9._-]{8,64}$/;
 const SESSION_ID_RE = /^[a-zA-Z0-9_-]{8,64}$/;
+const SESSION_TOKEN_RE = /^st_[0-9a-f]{64}$/;
 const ASSET_PATH_RE = /^\/api\/v1\/assets\/[a-z0-9-]+$/;
+const PROPOSAL_PATH_RE = /^\/api\/v1\/ai\/proposals\/prop-[0-9a-f]{32}$/;
+const PROPOSAL_ACTION_PATH_RE = /^\/api\/v1\/ai\/proposals\/prop-[0-9a-f]{32}\/(approve|dismiss)$/;
 const ASSET_CATEGORY_RE = /^[A-Z_]{1,32}$/;
 const ASSET_ID_PARAM_RE = /^[a-z0-9-]{1,64}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -56,6 +59,7 @@ const RESERVED_EXACT = new Set(['/swagger-ui.html']);
 const ROUTE_METHODS = new Map<string, ReadonlySet<string>>([
   ['/api/v1/system/status', new Set(['GET'])],
   ['/api/v1/system/dashboards', new Set(['GET'])],
+  ['/api/v1/sessions', new Set(['POST'])],
   ['/api/v1/campus', new Set(['GET'])],
   ['/api/v1/assets', new Set(['GET'])],
   ['/api/v1/links', new Set(['GET'])],
@@ -66,6 +70,10 @@ const ROUTE_METHODS = new Map<string, ReadonlySet<string>>([
   ['/api/v1/simulation/campus/reset', new Set(['POST'])],
   ['/api/v1/simulation/campus/cities', new Set(['GET'])],
   ['/api/v1/simulation/ev', new Set(['GET'])],
+  ['/api/v1/ai/forecast', new Set(['POST'])],
+  ['/api/v1/ai/anomalies', new Set(['POST'])],
+  ['/api/v1/ai/optimize', new Set(['POST'])],
+  ['/api/v1/ai/advisor/chat', new Set(['POST'])],
 ]);
 
 const STRIPPED_RESPONSE_HEADERS = [
@@ -100,6 +108,8 @@ function jsonError(
     'Cache-Control': 'no-store',
     Pragma: 'no-cache',
     'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'",
     'Referrer-Policy': 'no-referrer',
     'X-Correlation-Id': correlationId,
     ...extraHeaders,
@@ -176,7 +186,13 @@ function isReservedAdminOrDocsPath(pathname: string): boolean {
 }
 
 function matchAllowedRoute(pathname: string, method: string): 'OK' | 'METHOD_NOT_ALLOWED' | 'FORBIDDEN' {
-  const allowedMethods = ROUTE_METHODS.get(pathname) ?? (ASSET_PATH_RE.test(pathname) ? new Set(['GET']) : undefined);
+  const allowedMethods =
+    ROUTE_METHODS.get(pathname) ??
+    (ASSET_PATH_RE.test(pathname) || PROPOSAL_PATH_RE.test(pathname)
+      ? new Set(['GET'])
+      : PROPOSAL_ACTION_PATH_RE.test(pathname)
+        ? new Set(['POST'])
+        : undefined);
   if (!allowedMethods) {
     return 'FORBIDDEN';
   }
@@ -566,6 +582,11 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
     upstreamHeaders.set('X-Session-Id', sessionId);
   }
 
+  const sessionToken = request.headers.get('X-Session-Token')?.trim();
+  if (sessionToken && SESSION_TOKEN_RE.test(sessionToken)) {
+    upstreamHeaders.set('X-Session-Token', sessionToken);
+  }
+
   if (method === 'PUT' || method === 'POST') {
     const contentType = request.headers.get('Content-Type')?.trim();
     if (contentType) {
@@ -609,6 +630,8 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
   responseHeaders.set('Cache-Control', 'no-store');
   responseHeaders.set('Pragma', 'no-cache');
   responseHeaders.set('X-Content-Type-Options', 'nosniff');
+  responseHeaders.set('X-Frame-Options', 'DENY');
+  responseHeaders.set('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'");
   responseHeaders.set('Referrer-Policy', 'no-referrer');
   if (!responseHeaders.has('X-Correlation-Id')) {
     responseHeaders.set('X-Correlation-Id', correlationId);

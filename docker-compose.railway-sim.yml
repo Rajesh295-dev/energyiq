@@ -1,0 +1,43 @@
+# Isolated Railway Free Plan resource-simulation overlay (do NOT alter default docker-compose.yml).
+# Mirrors Railway Free Plan per-service limits: 0.5 GB (512m) RAM cap, 1 replica, cloud profile.
+# Usage (owner host terminal):
+#   docker compose -f docker-compose.yml -f docker-compose.railway-sim.yml up --build -d
+#   docker stats --no-stream
+
+services:
+  postgres:
+    mem_limit: 512m
+    cpus: "1.0"
+    command:
+      - postgres
+      - -c
+      - shared_buffers=64MB
+      - -c
+      - max_connections=25
+      - -c
+      - work_mem=4MB
+
+  ai-engine:
+    mem_limit: 512m
+    cpus: "1.0"
+    environment:
+      AI_ENGINE_ENV: production
+      AI_ENGINE_LOG_LEVEL: ${AI_ENGINE_LOG_LEVEL:-INFO}
+      AI_ENGINE_LLM_PROVIDER: ${AI_ENGINE_LLM_PROVIDER:-groq}
+      AI_ENGINE_GROQ_MODEL: ${AI_ENGINE_GROQ_MODEL:-openai/gpt-oss-20b}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+
+  core-api:
+    mem_limit: 512m
+    cpus: "1.0"
+    environment:
+      SPRING_PROFILES_ACTIVE: cloud
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=62.5 -Xms128m -XX:+ExitOnOutOfMemoryError"
+      ORIGIN_AUTH_ENABLED: "true"
+      ORIGIN_AUTH_SECRET: ${ORIGIN_AUTH_SECRET:?Set 32+ char ORIGIN_AUTH_SECRET in .env}
+      EV_FIXTURES_ENABLED: "false"
+      REQUIRE_SESSION_TOKEN: "true"
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-https://energyiq.rajeshgautam766.workers.dev}
+      LOKI_PUSH_URL: ""
+      GRAFANA_PUBLIC_BASE_URL: ""
+      GRAFANA_INTERNAL_URL: ""

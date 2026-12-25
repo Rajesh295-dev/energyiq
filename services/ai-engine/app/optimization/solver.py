@@ -384,6 +384,7 @@ def solve_dispatch_optimization(req: OptimizationRequest) -> OptimizationRespons
             input_source,
             "OR-Tools CBC solver unavailable.",
         )
+    solver.SetTimeLimit(4000)
 
     min_soc_kwh = BESS_CAPACITY_KWH * (BESS_MIN_SOC_PCT / 100.0)
     max_soc_kwh = BESS_CAPACITY_KWH * (BESS_MAX_SOC_PCT / 100.0)

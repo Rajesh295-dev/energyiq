@@ -1,4 +1,21 @@
+spring:
+  datasource:
+    hikari:
+      maximum-pool-size: 4
+      minimum-idle: 0
+      idle-timeout: 60000
+      max-lifetime: 300000
+      keepalive-time: 0
+
+server:
+  compression:
+    enabled: true
+    mime-types: application/json
+    min-response-size: 1024
+
 springdoc:
+  api-docs:
+    enabled: false
   swagger-ui:
     enabled: false
 
@@ -7,14 +24,21 @@ management:
     web:
       exposure:
         include: health,info
+  endpoint:
+    prometheus:
+      enabled: false
 
 energyiq:
+  ai-engine:
+    connect-timeout-ms: ${AI_ENGINE_CONNECT_TIMEOUT_MS:1500}
+    read-timeout-ms: ${AI_ENGINE_READ_TIMEOUT_MS:12000}
   security:
     origin-auth:
       enabled: ${ORIGIN_AUTH_ENABLED:true}
       secret: ${ORIGIN_AUTH_SECRET:}
       header-name: X-EnergyIQ-Origin-Auth
     ev-fixtures-enabled: ${EV_FIXTURES_ENABLED:false}
+    require-session-token: ${REQUIRE_SESSION_TOKEN:true}
   observability:
     grafana-internal-url: ${GRAFANA_INTERNAL_URL:}
     grafana-public-base-url: ${GRAFANA_PUBLIC_BASE_URL:}

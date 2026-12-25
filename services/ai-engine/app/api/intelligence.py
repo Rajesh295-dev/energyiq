@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
+from app.core.admission import CpuAdmissionError, get_cpu_admission_guard
 from app.forecasting.service import (
     AnomalyRequest,
     AnomalyResponse,
@@ -23,6 +24,19 @@ from app.optimization.solver import (
 router = APIRouter(prefix="/api/v1", tags=["Forecasting, Anomalies & Optimization"])
 
 
+def _busy_response(request: Request, message: str) -> JSONResponse:
+    return JSONResponse(
+        status_code=429,
+        headers={"Retry-After": "2"},
+        content={
+            "code": "AI_ENGINE_BUSY",
+            "message": message,
+            "timestamp": datetime.now(UTC).isoformat(),
+            "correlationId": getattr(request.state, "correlation_id", None),
+        },
+    )
+
+
 @router.post("/forecast", response_model=ForecastResponse)
 def generate_forecast(req: ForecastRequest, request: Request):
     svc = get_intelligence_service()
@@ -36,7 +50,11 @@ def generate_forecast(req: ForecastRequest, request: Request):
                 "correlationId": getattr(request.state, "correlation_id", None),
             },
         )
-    return svc.forecast(req)
+    try:
+        with get_cpu_admission_guard().acquire():
+            return svc.forecast(req)
+    except CpuAdmissionError as exc:
+        return _busy_response(request, str(exc))
 
 
 @router.post("/anomalies", response_model=AnomalyResponse)
@@ -52,9 +70,17 @@ def detect_anomalies(req: AnomalyRequest, request: Request):
                 "correlationId": getattr(request.state, "correlation_id", None),
             },
         )
-    return svc.detect_anomalies(req)
+    try:
+        with get_cpu_admission_guard().acquire():
+            return svc.detect_anomalies(req)
+    except CpuAdmissionError as exc:
+        return _busy_response(request, str(exc))
 
 
 @router.post("/optimize", response_model=OptimizationResponse)
-def optimize_dispatch(req: OptimizationRequest) -> OptimizationResponse:
-    return solve_dispatch_optimization(req)
+def optimize_dispatch(req: OptimizationRequest, request: Request):
+    try:
+        with get_cpu_admission_guard().acquire():
+            return solve_dispatch_optimization(req)
+    except CpuAdmissionError as exc:
+        return _busy_response(request, str(exc))

@@ -438,19 +438,22 @@ class BoundedToolExecutor:
             second=0,
             microsecond=0,
         )
-        res = solve_dispatch_optimization(
-            OptimizationRequest(
-                season=self.context.season,
-                weatherCondition=self.context.weatherCondition,
-                initialSocPct=soc,
-                evHubATargetKwh=ev_a,
-                evHubBTargetKwh=ev_b,
-                gridCapacityKw=5000.0,
-                useMlForecast=True,
-                startTimestamp=start_ts,
-                outdoorTempC=self.context.outdoorTempC,
+        from app.core.admission import get_cpu_admission_guard
+
+        with get_cpu_admission_guard().acquire():
+            res = solve_dispatch_optimization(
+                OptimizationRequest(
+                    season=self.context.season,
+                    weatherCondition=self.context.weatherCondition,
+                    initialSocPct=soc,
+                    evHubATargetKwh=ev_a,
+                    evHubBTargetKwh=ev_b,
+                    gridCapacityKw=5000.0,
+                    useMlForecast=True,
+                    startTimestamp=start_ts,
+                    outdoorTempC=self.context.outdoorTempC,
+                )
             )
-        )
         data = res.model_dump()
         data["constraintsUsed"] = {
             "evHubATargetKwh": ev_a,

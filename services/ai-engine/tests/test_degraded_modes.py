@@ -202,3 +202,23 @@ def test_max_iterations_completes_missing_optimizer_without_duplicating_tools() 
     assert "5,000 kW / 5 MW" in res.answer
     assert any(c.toolName == "energyiq_run_optimization" for c in res.citations)
     assert any(c.toolName == "energyiq_get_ev_status" for c in res.citations)
+
+
+def test_cpu_admission_guard_returns_429_when_saturated() -> None:
+    from fastapi.testclient import TestClient
+
+    from app.core.admission import CpuAdmissionGuard
+    from app.main import app
+
+    saturated = CpuAdmissionGuard(max_concurrent=1)
+    with saturated.acquire(), patch(
+        "app.api.intelligence.get_cpu_admission_guard", return_value=saturated
+    ):
+        client = TestClient(app)
+        resp = client.post(
+            "/api/v1/optimize",
+            json={"season": "SUMMER", "weatherCondition": "CLEAR"},
+        )
+    assert resp.status_code == 429
+    assert resp.headers.get("Retry-After") == "2"
+    assert resp.json()["code"] == "AI_ENGINE_BUSY"

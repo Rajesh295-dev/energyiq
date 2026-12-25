@@ -232,8 +232,8 @@ public class EvTelemetryWebSocketHandler extends TextWebSocketHandler {
             payload.put("batterySocPct", 50.0);
             payload.put("energyBalanceErrorKw", sim.campusDoubleCountErrorKw());
             if ("SNAPSHOT".equals(eventType)) {
+                // campusSimulation already embeds evSimulation; omit redundant top-level duplicate to ~halve egress.
                 payload.put("campusSimulation", sim);
-                payload.put("evSimulation", sim.evSimulation());
             }
 
             Map<String, Object> frame = new LinkedHashMap<>();
