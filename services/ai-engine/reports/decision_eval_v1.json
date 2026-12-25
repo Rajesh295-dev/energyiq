@@ -1,0 +1,449 @@
+{
+  "schemaVersion": "2.0.0",
+  "generatedAt": "2026-12-25T19:42:00.016129+00:00",
+  "provenance": "SIMULATED_HELDOUT_REPLAY",
+  "methodology": "All four strategies run independently using only information available at issuance time t_0 (ML uses strictly causal 168h demand history; Det uses seasonal/weather profile; Oracle sees actual held-out demand/solar). All schedules are replayed against identical held-out actual profiles with identical initial SoC (50%), terminal SoC >= 50%, TOU tariffs, and EV targets. Note: holdout split covers late Fall & Winter (Days 305-365); Summer/Spring held-out replay is unavailable without altering the chronological split.",
+  "scenarios": [
+    {
+      "scenarioId": "heldout_fall_clear",
+      "issuedAtUtc": "2026-11-10T00:00:00+00:00",
+      "season": "FALL",
+      "weatherCondition": "CLEAR",
+      "evHubATargetKwh": 1800.0,
+      "evHubBTargetKwh": 1100.0,
+      "gridCapacityKw": 5000.0,
+      "causalHistorySteps": 168,
+      "isColdStart": false,
+      "oracleLowerBoundValid": true,
+      "forecastError": {
+        "mlDemandMaeKw": 71.92,
+        "mlSolarMaeKw": 3.15,
+        "detDemandMaeKw": 78.22,
+        "detSolarMaeKw": 52.88
+      },
+      "baselineRealized": {
+        "realizedTotalCostCurrency": 13318.0,
+        "realizedPeakDemandKw": 3799.61,
+        "realizedSolarUtilizationPct": 100.0,
+        "realizedGridViolations": 0.0,
+        "evShortfallKwh": 0.14,
+        "terminalSocPct": 50.0
+      },
+      "deterministicOpt": {
+        "plannedStatus": "OPTIMAL",
+        "plannedViolations": 0,
+        "plannedCostUsd": 12167.44,
+        "solveTimeMs": 18,
+        "realizedTotalCostCurrency": 12788.07,
+        "realizedPeakDemandKw": 3324.96,
+        "realizedSolarUtilizationPct": 100.0,
+        "realizedGridViolations": 0.0,
+        "evShortfallKwh": 0.0,
+        "terminalSocPct": 50.0
+      },
+      "mlForecastOpt": {
+        "plannedStatus": "OPTIMAL",
+        "inputSource": "ML_FORECAST",
+        "forecastModelVersion": "phase4-v1.0.0",
+        "plannedViolations": 0,
+        "plannedCostUsd": 12634.05,
+        "solveTimeMs": 1372,
+        "realizedTotalCostCurrency": 12742.85,
+        "realizedPeakDemandKw": 3204.89,
+        "realizedSolarUtilizationPct": 100.0,
+        "realizedGridViolations": 0.0,
+        "evShortfallKwh": 0.0,
+        "terminalSocPct": 50.0
+      },
+      "perfectInfoOracle": {
+        "plannedStatus": "OPTIMAL",
+        "plannedViolations": 0,
+        "solveTimeMs": 6,
+        "realizedTotalCostCurrency": 12726.88,
+        "realizedPeakDemandKw": 3166.44,
+        "realizedSolarUtilizationPct": 100.0,
+        "realizedGridViolations": 0.0,
+        "evShortfallKwh": 0.01,
+        "terminalSocPct": 50.0
+      }
+    },
+    {
+      "scenarioId": "heldout_rain",
+      "issuedAtUtc": "2026-11-12T00:00:00+00:00",
+      "season": "FALL",
+      "weatherCondition": "RAIN",
+      "evHubATargetKwh": 1800.0,
+      "evHubBTargetKwh": 1100.0,
+      "gridCapacityKw": 5000.0,
+      "causalHistorySteps": 168,
+      "isColdStart": false,
+      "oracleLowerBoundValid": true,
+      "forecastError": {
+        "mlDemandMaeKw": 74.87,
+        "mlSolarMaeKw": 27.21,
+        "detDemandMaeKw": 87.83,
+        "detSolarMaeKw": 17.65
+      },
+      "baselineRealized": {
+        "realizedTotalCostCurrency": 13959.42,
+        "realizedPeakDemandKw": 3905.26,
+        "realizedSolarUtilizationPct": 100.0,
+        "realizedGridViolations": 0.0,
+        "evShortfallKwh": 0.14,
+        "terminalSocPct": 50.0
+      },
+      "deterministicOpt": {
+        "plannedStatus": "OPTIMAL",
+        "plannedViolations": 0,
+        "plannedCostUsd": 13091.12,
+        "solveTimeMs": 6,
+        "realizedTotalCostCurrency": 13443.51,
+        "realizedPeakDemandKw": 3497.04,
+        "realizedSolarUtilizationPct": 100.0,
+        "realizedGridViolations": 0.0,
+        "evShortfallKwh": 0.0,
+        "terminalSocPct": 50.0
+      },
+      "mlForecastOpt": {
+        "plannedStatus": "OPTIMAL",
+        "inputSource": "ML_FORECAST",
+        "forecastModelVersion": "phase4-v1.0.0",
+        "plannedViolations": 0,
+        "plannedCostUsd": 13346.41,
+        "solveTimeMs": 288,
+        "realizedTotalCostCurrency": 13438.87,
+        "realizedPeakDemandKw": 3485.44,
+        "realizedSolarUtilizationPct": 100.0,
+        "realizedGridViolations": 0.0,
+        "evShortfallKwh": 0.0,
+        "terminalSocPct": 50.0
+      },
+      "perfectInfoOracle": {
+        "plannedStatus": "OPTIMAL",
+        "plannedViolations": 0,
+        "solveTimeMs": 6,
+        "realizedTotalCostCurrency": 13400.14,
+        "realizedPeakDemandKw": 3388.62,
+        "realizedSolarUtilizationPct": 100.0,
+        "realizedGridViolations": 0.0,
+        "evShortfallKwh": 0.0,
+        "terminalSocPct": 50.0
+      }
+    },
+    {
+      "scenarioId": "heldout_winter_clear",
+      "issuedAtUtc": "2026-12-22T00:00:00+00:00",
+      "season": "WINTER",
+      "weatherCondition": "CLEAR",
+      "evHubATargetKwh": 1800.0,
+      "evHubBTargetKwh": 1100.0,
+      "gridCapacityKw": 5000.0,
+      "causalHistorySteps": 168,
+      "isColdStart": false,
+      "oracleLowerBoundValid": true,
+      "forecastError": {
+        "mlDemandMaeKw": 166.2,
+        "mlSolarMaeKw": 6.14,
+        "detDemandMaeKw": 128.08,
+        "detSolarMaeKw": 18.04
+      },
+      "baselineRealized": {
+        "realizedTotalCostCurrency": 15098.0,
+        "realizedPeakDemandKw": 4229.48,
+        "realizedSolarUtilizationPct": 100.0,
+        "realizedGridViolations": 0.0,
+        "evShortfallKwh": 0.14,
+        "terminalSocPct": 50.0
+      },
+      "deterministicOpt": {
+        "plannedStatus": "OPTIMAL",
+        "plannedViolations": 0,
+        "plannedCostUsd": 13831.43,
+        "solveTimeMs": 6,
+        "realizedTotalCostCurrency": 14573.06,
+        "realizedPeakDemandKw": 3768.27,
+        "realizedSolarUtilizationPct": 100.0,
+        "realizedGridViolations": 0.0,
+        "evShortfallKwh": 0.0,
+        "terminalSocPct": 50.0
+      },
+      "mlForecastOpt": {
+        "plannedStatus": "OPTIMAL",
+        "inputSource": "ML_FORECAST",
+        "forecastModelVersion": "phase4-v1.0.0",
+        "plannedViolations": 0,
+        "plannedCostUsd": 13730.32,
+        "solveTimeMs": 266,
+        "realizedTotalCostCurrency": 14512.15,
+        "realizedPeakDemandKw": 3619.56,
+        "realizedSolarUtilizationPct": 100.0,
+        "realizedGridViolations": 0.0,
+        "evShortfallKwh": 0.0,
+        "terminalSocPct": 50.0
+      },
+      "perfectInfoOracle": {
+        "plannedStatus": "OPTIMAL",
+        "plannedViolations": 0,
+        "solveTimeMs": 6,
+        "realizedTotalCostCurrency": 14511.11,
+        "realizedPeakDemandKw": 3619.57,
+        "realizedSolarUtilizationPct": 100.0,
+        "realizedGridViolations": 0.0,
+        "evShortfallKwh": 0.01,
+        "terminalSocPct": 50.0
+      }
+    },
+    {
+      "scenarioId": "heldout_winter_snow",
+      "issuedAtUtc": "2026-12-24T00:00:00+00:00",
+      "season": "WINTER",
+      "weatherCondition": "SNOW",
+      "evHubATargetKwh": 1800.0,
+      "evHubBTargetKwh": 1100.0,
+      "gridCapacityKw": 5000.0,
+      "causalHistorySteps": 168,
+      "isColdStart": false,
+      "oracleLowerBoundValid": true,
+      "forecastError": {
+        "mlDemandMaeKw": 87.5,
+        "mlSolarMaeKw": 1.25,
+        "detDemandMaeKw": 104.77,
+        "detSolarMaeKw": 2.45
+      },
+      "baselineRealized": {
+        "realizedTotalCostCurrency": 15653.18,
+        "realizedPeakDemandKw": 4189.92,
+        "realizedSolarUtilizationPct": 100.0,
+        "realizedGridViolations": 0.0,
+        "evShortfallKwh": 0.14,
+        "terminalSocPct": 50.0
+      },
+      "deterministicOpt": {
+        "plannedStatus": "OPTIMAL",
+        "plannedViolations": 0,
+        "plannedCostUsd": 14679.39,
+        "solveTimeMs": 6,
+        "realizedTotalCostCurrency": 15199.46,
+        "realizedPeakDemandKw": 3937.21,
+        "realizedSolarUtilizationPct": 100.0,
+        "realizedGridViolations": 0.0,
+        "evShortfallKwh": 0.02,
+        "terminalSocPct": 50.0
+      },
+      "mlForecastOpt": {
+        "plannedStatus": "OPTIMAL",
+        "inputSource": "ML_FORECAST",
+        "forecastModelVersion": "phase4-v1.0.0",
+        "plannedViolations": 0,
+        "plannedCostUsd": 14825.77,
+        "solveTimeMs": 267,
+        "realizedTotalCostCurrency": 15196.35,
+        "realizedPeakDemandKw": 3929.42,
+        "realizedSolarUtilizationPct": 100.0,
+        "realizedGridViolations": 0.0,
+        "evShortfallKwh": 0.0,
+        "terminalSocPct": 50.0
+      },
+      "perfectInfoOracle": {
+        "plannedStatus": "OPTIMAL",
+        "plannedViolations": 0,
+        "solveTimeMs": 6,
+        "realizedTotalCostCurrency": 15172.1,
+        "realizedPeakDemandKw": 3868.79,
+        "realizedSolarUtilizationPct": 100.0,
+        "realizedGridViolations": 0.0,
+        "evShortfallKwh": 0.0,
+        "terminalSocPct": 50.0
+      }
+    },
+    {
+      "scenarioId": "heldout_high_ev",
+      "issuedAtUtc": "2026-12-22T00:00:00+00:00",
+      "season": "WINTER",
+      "weatherCondition": "CLEAR",
+      "evHubATargetKwh": 3000.0,
+      "evHubBTargetKwh": 2000.0,
+      "gridCapacityKw": 5000.0,
+      "causalHistorySteps": 168,
+      "isColdStart": false,
+      "oracleLowerBoundValid": true,
+      "forecastError": {
+        "mlDemandMaeKw": 166.2,
+        "mlSolarMaeKw": 6.14,
+        "detDemandMaeKw": 128.08,
+        "detSolarMaeKw": 18.04
+      },
+      "baselineRealized": {
+        "realizedTotalCostCurrency": 15501.63,
+        "realizedPeakDemandKw": 4360.02,
+        "realizedSolarUtilizationPct": 100.0,
+        "realizedGridViolations": 0.0,
+        "evShortfallKwh": 3.28,
+        "terminalSocPct": 50.0
+      },
+      "deterministicOpt": {
+        "plannedStatus": "OPTIMAL",
+        "plannedViolations": 0,
+        "plannedCostUsd": 14130.9,
+        "solveTimeMs": 6,
+        "realizedTotalCostCurrency": 14872.52,
+        "realizedPeakDemandKw": 3793.83,
+        "realizedSolarUtilizationPct": 100.0,
+        "realizedGridViolations": 0.0,
+        "evShortfallKwh": 0.0,
+        "terminalSocPct": 50.0
+      },
+      "mlForecastOpt": {
+        "plannedStatus": "OPTIMAL",
+        "inputSource": "ML_FORECAST",
+        "forecastModelVersion": "phase4-v1.0.0",
+        "plannedViolations": 0,
+        "plannedCostUsd": 14055.35,
+        "solveTimeMs": 314,
+        "realizedTotalCostCurrency": 14839.5,
+        "realizedPeakDemandKw": 3712.96,
+        "realizedSolarUtilizationPct": 100.0,
+        "realizedGridViolations": 0.0,
+        "evShortfallKwh": 0.0,
+        "terminalSocPct": 50.0
+      },
+      "perfectInfoOracle": {
+        "plannedStatus": "OPTIMAL",
+        "plannedViolations": 0,
+        "solveTimeMs": 6,
+        "realizedTotalCostCurrency": 14813.49,
+        "realizedPeakDemandKw": 3662.56,
+        "realizedSolarUtilizationPct": 100.0,
+        "realizedGridViolations": 0.0,
+        "evShortfallKwh": 0.0,
+        "terminalSocPct": 50.0
+      }
+    },
+    {
+      "scenarioId": "heldout_grid_stress",
+      "issuedAtUtc": "2026-12-24T00:00:00+00:00",
+      "season": "WINTER",
+      "weatherCondition": "SNOW",
+      "evHubATargetKwh": 1800.0,
+      "evHubBTargetKwh": 1100.0,
+      "gridCapacityKw": 3900.0,
+      "causalHistorySteps": 168,
+      "isColdStart": false,
+      "oracleLowerBoundValid": true,
+      "forecastError": {
+        "mlDemandMaeKw": 87.5,
+        "mlSolarMaeKw": 1.25,
+        "detDemandMaeKw": 104.77,
+        "detSolarMaeKw": 2.45
+      },
+      "baselineRealized": {
+        "realizedTotalCostCurrency": 15653.18,
+        "realizedPeakDemandKw": 4189.92,
+        "realizedSolarUtilizationPct": 100.0,
+        "realizedGridViolations": 9.0,
+        "evShortfallKwh": 0.14,
+        "terminalSocPct": 50.0
+      },
+      "deterministicOpt": {
+        "plannedStatus": "OPTIMAL",
+        "plannedViolations": 0,
+        "plannedCostUsd": 14679.39,
+        "solveTimeMs": 6,
+        "realizedTotalCostCurrency": 15199.46,
+        "realizedPeakDemandKw": 3937.21,
+        "realizedSolarUtilizationPct": 100.0,
+        "realizedGridViolations": 5.0,
+        "evShortfallKwh": 0.02,
+        "terminalSocPct": 50.0
+      },
+      "mlForecastOpt": {
+        "plannedStatus": "OPTIMAL",
+        "inputSource": "ML_FORECAST",
+        "forecastModelVersion": "phase4-v1.0.0",
+        "plannedViolations": 0,
+        "plannedCostUsd": 14825.77,
+        "solveTimeMs": 258,
+        "realizedTotalCostCurrency": 15196.35,
+        "realizedPeakDemandKw": 3929.42,
+        "realizedSolarUtilizationPct": 100.0,
+        "realizedGridViolations": 3.0,
+        "evShortfallKwh": 0.0,
+        "terminalSocPct": 50.0
+      },
+      "perfectInfoOracle": {
+        "plannedStatus": "OPTIMAL",
+        "plannedViolations": 0,
+        "solveTimeMs": 6,
+        "realizedTotalCostCurrency": 15172.1,
+        "realizedPeakDemandKw": 3868.79,
+        "realizedSolarUtilizationPct": 100.0,
+        "realizedGridViolations": 0.0,
+        "evShortfallKwh": 0.0,
+        "terminalSocPct": 50.0
+      }
+    }
+  ],
+  "rolling6h15m": {
+    "windowCount": 4,
+    "totalIntervals": 96,
+    "timestepMinutes": 15,
+    "totalRealizedCostUsd": 18780.04,
+    "totalPlannedViolations": 0,
+    "totalRealizedGridViolations": 0,
+    "bessCapacityKwh": 2000.0,
+    "windows": [
+      {
+        "windowIndex": 0,
+        "startUtc": "2026-12-22T00:00:00+00:00",
+        "inputSource": "ML_FORECAST",
+        "isColdStart": false,
+        "initialSocPct": 50.0,
+        "terminalSocPct": 50.0,
+        "plannedStatus": "OPTIMAL",
+        "plannedViolations": 0,
+        "realizedGridViolations": 0,
+        "realizedCostUsd": 2993.02,
+        "solveTimeMs": 201
+      },
+      {
+        "windowIndex": 1,
+        "startUtc": "2026-12-22T06:00:00+00:00",
+        "inputSource": "ML_FORECAST",
+        "isColdStart": false,
+        "initialSocPct": 50.0,
+        "terminalSocPct": 50.0,
+        "plannedStatus": "OPTIMAL",
+        "plannedViolations": 0,
+        "realizedGridViolations": 0,
+        "realizedCostUsd": 4559.76,
+        "solveTimeMs": 345
+      },
+      {
+        "windowIndex": 2,
+        "startUtc": "2026-12-22T12:00:00+00:00",
+        "inputSource": "ML_FORECAST",
+        "isColdStart": false,
+        "initialSocPct": 50.0,
+        "terminalSocPct": 50.0,
+        "plannedStatus": "OPTIMAL",
+        "plannedViolations": 0,
+        "realizedGridViolations": 0,
+        "realizedCostUsd": 5872.87,
+        "solveTimeMs": 320
+      },
+      {
+        "windowIndex": 3,
+        "startUtc": "2026-12-22T18:00:00+00:00",
+        "inputSource": "ML_FORECAST",
+        "isColdStart": false,
+        "initialSocPct": 50.0,
+        "terminalSocPct": 50.0,
+        "plannedStatus": "OPTIMAL",
+        "plannedViolations": 0,
+        "realizedGridViolations": 0,
+        "realizedCostUsd": 5354.39,
+        "solveTimeMs": 257
+      }
+    ]
+  }
+}

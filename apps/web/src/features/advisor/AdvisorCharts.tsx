@@ -143,7 +143,7 @@ export function OptimizationSummaryCard({ optimization }: { optimization: Optimi
         <>
           <div className="grid grid-cols-2 gap-2 text-[11px]">
             <div className="rounded border border-[#dce3da] bg-white/80 px-2 py-1.5">
-              <div className="text-[10px] text-[#526054]">Simulated Cost Savings</div>
+              <div className="text-[10px] text-[#526054]">Predicted Cost Savings (Sim)</div>
               {(() => {
                 const base = m.baselineTotalCostCurrency ?? 0;
                 const opt = m.optimizedTotalCostCurrency ?? 0;
@@ -189,6 +189,21 @@ export function OptimizationSummaryCard({ optimization }: { optimization: Optimi
             <span>Violations: <strong>{optimization.constraintViolations}</strong></span>
             <span>Solve: <strong>{optimization.solveTimeMs} ms</strong></span>
           </div>
+          {optimization.inputSource && (
+            <div className="mt-1 text-[9.5px] text-[#536155]">
+              Input:{' '}
+              <strong>
+                {optimization.inputSource === 'ML_FORECAST'
+                  ? `ML Forecast${optimization.forecastModelVersion ? ` (${optimization.forecastModelVersion})` : ''}${optimization.isColdStart ? ' · Cold-start' : ''}`
+                  : optimization.inputSource === 'CUSTOM_ARRAY'
+                    ? 'Custom Forecast Array'
+                    : 'Deterministic Profile'}
+              </strong>
+              {optimization.fallbackReason && (
+                <span className="ml-1 text-[#7a5200]">({optimization.fallbackReason})</span>
+              )}
+            </div>
+          )}
           {!isComparable && (
             <p className="mt-1.5 rounded border border-[#e3c27a] bg-[#fff8e6] px-2 py-1 text-[10px] text-[#7a5200]">
               Baseline EV profile clipped by {(m.baselineEvShortfallKwh ?? 0).toFixed(1)} kWh; cost comparison is non-comparable at this extreme target.

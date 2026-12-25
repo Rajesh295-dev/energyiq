@@ -178,10 +178,36 @@ def test_global_quota_budget_and_unsupported_action_rejection() -> None:
     assert data == {"error": "ValueError"}
     assert audit.status == "ERROR"
 
-    # Verify optimization honestly labels deterministic seasonal profile input source
+    # Phase 8B: optimization prefers aligned ML forecasts and reports model version honestly
     opt_data, opt_audit = ex.execute("energyiq_run_optimization", {})
     assert opt_audit.status == "OK"
-    assert opt_data["inputSource"] == "DETERMINISTIC_SEASONAL_PROFILE"
+    assert opt_data["inputSource"] == "ML_FORECAST"
+    assert opt_data["forecastModelVersion"] is not None
+    # Verify authoritative grid capacity, tariffs, and EV completion values
+    assert opt_data["constraintsUsed"]["gridCapacityKw"] == 5000.0
+    assert opt_data["constraintsUsed"]["gridCapacityMw"] == 5.0
+    assert opt_data["tariffAssumptions"]["offPeakRate"] == 0.10
+    assert opt_data["tariffAssumptions"]["midPeakRate"] == 0.16
+    assert opt_data["tariffAssumptions"]["onPeakRate"] == 0.28
+    assert opt_data["tariffAssumptions"]["peakDemandChargePerKwDay"] == 0.40
+    assert opt_data["metrics"]["evCompletionPct"] == 100.0
+    assert "5,000 kW / 5 MW" in opt_audit.summary
+
+    # Verify LLM '5 kW' unit slip on grid capacity is normalized from structured tool data
+    from app.advisor.engine import _sanitize_grid_capacity_units
+
+    assert (
+        _sanitize_grid_capacity_units("Grid capacity is 5 kW today.", opt_data)
+        == "Grid capacity is 5,000 kW (5 MW) today."
+    )
+    assert (
+        _sanitize_grid_capacity_units("Stayed under the 5 kW grid limit.", opt_data)
+        == "Stayed under the 5,000 kW (5 MW) grid limit."
+    )
+    # Unrelated 5 kW mention must not be altered
+    assert _sanitize_grid_capacity_units("One charger adds 5 kW load.", opt_data) == (
+        "One charger adds 5 kW load."
+    )
 
 
 def test_quota_reconciliation_and_unusual_usage_intent() -> None:

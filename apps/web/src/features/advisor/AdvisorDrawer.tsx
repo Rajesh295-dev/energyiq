@@ -57,6 +57,7 @@ const FRIENDLY_FALLBACK: Record<string, string> = {
   CONCURRENCY_LIMIT: 'Local tools active (busy)',
   PROVIDER_UNAVAILABLE: 'Local tools active (cloud unreachable)',
   AI_ENGINE_UNAVAILABLE: 'AI service unavailable',
+  MAX_ITERATIONS_REACHED: 'Local summary (tool step limit reached)',
   PROMPT_INJECTION_BLOCKED: 'Safety guard active',
 };
 

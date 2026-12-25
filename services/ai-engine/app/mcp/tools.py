@@ -432,6 +432,12 @@ class BoundedToolExecutor:
         ev_a = max(0.0, min(10000.0, ev_a))
         ev_b = max(0.0, min(10000.0, ev_b))
         soc = max(10.0, min(95.0, self.context.batterySocPct))
+        start_ts = datetime.now(UTC).replace(
+            hour=self.context.timeOfDayMinutes // 60,
+            minute=0,
+            second=0,
+            microsecond=0,
+        )
         res = solve_dispatch_optimization(
             OptimizationRequest(
                 season=self.context.season,
@@ -440,23 +446,29 @@ class BoundedToolExecutor:
                 evHubATargetKwh=ev_a,
                 evHubBTargetKwh=ev_b,
                 gridCapacityKw=5000.0,
+                useMlForecast=True,
+                startTimestamp=start_ts,
+                outdoorTempC=self.context.outdoorTempC,
             )
         )
         data = res.model_dump()
-        data["inputSource"] = "DETERMINISTIC_SEASONAL_PROFILE"
         data["constraintsUsed"] = {
             "evHubATargetKwh": ev_a,
             "evHubBTargetKwh": ev_b,
             "initialSocPct": soc,
             "gridCapacityKw": 5000.0,
+            "gridCapacityMw": 5.0,
         }
         if res.status == "INFEASIBLE":
             summary = f"Optimization infeasible: {res.infeasibilityReason}"
         else:
             m = res.metrics
+            t = res.tariffAssumptions
             summary = (
                 f"OR-Tools {res.status} in {res.solveTimeMs} ms "
-                f"({res.constraintViolations} violations): "
+                f"({res.constraintViolations} violations, grid cap 5,000 kW / 5 MW, "
+                f"EV {m['evCompletionPct']:.0f}%, tariffs "
+                f"${t['offPeakRate']:.2f}/${t['midPeakRate']:.2f}/${t['onPeakRate']:.2f}/kWh): "
                 f"cost ${m['baselineTotalCostCurrency']:.2f} -> "
                 f"${m['optimizedTotalCostCurrency']:.2f} "
                 f"(${m['costDeltaCurrency']:.2f}), peak {m['baselinePeakDemandKw']:.1f} -> "

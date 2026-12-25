@@ -1,0 +1,57 @@
+{
+  "results": [
+    {
+      "id": "L04_optimize",
+      "mode": "GROQ_CLOUD",
+      "model": "openai/gpt-oss-20b",
+      "fallbackReason": null,
+      "toolCalls": [
+        "energyiq_get_campus_state",
+        "energyiq_run_optimization"
+      ],
+      "citationCount": 2,
+      "hasProposal": false,
+      "usage": {
+        "promptTokens": 2921,
+        "completionTokens": 718,
+        "totalTokens": 3639
+      },
+      "latencyMs": 1749,
+      "leakedKey": false
+    },
+    {
+      "id": "L05_multi_tool",
+      "mode": "DETERMINISTIC_FALLBACK",
+      "model": "deterministic-rule-v1",
+      "fallbackReason": "NO_API_KEY",
+      "toolCalls": [
+        "energyiq_get_campus_state",
+        "energyiq_get_solar_forecast",
+        "energyiq_get_demand_forecast"
+      ],
+      "citationCount": 3,
+      "hasProposal": false,
+      "usage": null,
+      "latencyMs": 1006,
+      "leakedKey": false
+    },
+    {
+      "id": "L07_proposal",
+      "mode": "GROQ_CLOUD",
+      "model": "openai/gpt-oss-20b",
+      "fallbackReason": null,
+      "toolCalls": [
+        "energyiq_propose_simulation_action"
+      ],
+      "citationCount": 1,
+      "hasProposal": true,
+      "usage": {
+        "promptTokens": 1582,
+        "completionTokens": 184,
+        "totalTokens": 1766
+      },
+      "latencyMs": 1081,
+      "leakedKey": false
+    }
+  ]
+}

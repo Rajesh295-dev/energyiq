@@ -264,6 +264,59 @@ All campus energy values and telemetry are **SIMULATED** reference data for fict
   - Added `VisitorSessionAuthService.isSessionActive(sessionId)` check inside `EvTelemetryWebSocketHandler.tickAndBroadcast` so expired sessions are closed with `1008 POLICY_VIOLATION` (`"Session expired"`) and their 1 Hz ticker stops immediately.
   - Confirmed `mcp==1.30.0` is already declared & locked in `pyproject.toml` and `uv.lock` (committed at `9efe19b`).
   - Verified `AdvisorProposalSecurityTest` **`7/7 PASS`**, Core API `53/54` inside sandbox (`OriginAuthSecurityTest:113` loopback WS error only), Python `24/24` pytest + `ruff`, Frontend `58/58` Vitest + `vite build` (`1.13s`).
+
+---
+
+## Milestone 009 — Phase 8B: Applied AI Qualification & Decision Intelligence (`2026-12-25`, baseline `3f2c2cd`)
+- **Owner Phase 8A Baseline Confirmed**: Full Java Maven suite **`54/54` passed (`BUILD SUCCESS`)** at `3f2c2cd`.
+- **G1 Forecast-Driven & Rolling 6h 15-min Optimization (`app/optimization/solver.py`, `app/mcp/tools.py`)**:
+  - Extended OR-Tools CBC MILP to support `horizonHours` (`6 | 24`) and `timestepMinutes` (`15 | 60`) with `dt_hours` energy/tariff/efficiency/EV scaling, `useMlForecast=True` integration with `IntelligenceService`, provenance fields (`inputSource`, `forecastModelVersion`, `forecastIssuedAt`, `fallbackReason`), and transparent `DETERMINISTIC_SEASONAL_PROFILE` fallback.
+  - Wired `energyiq_run_optimization` to use aligned ML forecasts (`ML_FORECAST`) and surfaced `inputSource` & model version in `OptimizationSummaryCard`.
+- **G2 Comparative Decision Evidence (`app/evaluation/decision_eval.py`, `reports/decision_eval_v1.json`)**:
+  - Evaluated 4 strategies × 6 scenarios (`0` violations across all strategies):
+    - `summer_clear`: base `$11,938.24`, det `$11,511.33`, ml `$8,559.69` (`ML_FORECAST`), oracle `$11,511.33`
+    - `winter_snow`: base `$15,181.46`, det `$14,679.39`, ml `$10,354.95`, oracle `$14,679.39`
+    - `spring_rain`: base `$13,124.02`, det `$12,658.20`, ml `$9,921.33`, oracle `$12,658.20`
+    - `fall_clear`: base `$12,711.57`, det `$12,167.44`, ml `$8,991.47`, oracle `$12,167.44`
+    - `high_ev_demand`: base `$12,320.24`, det `$11,800.51`, ml `$8,877.62`, oracle `$11,800.51`
+    - `grid_stress` (`3,900 kW` cap): base `$15,181.46`, det `$14,679.39`, ml `$10,354.95`, oracle `$14,679.39`
+  - **Honest cold-start caveat**: Without recent 24h causal demand history, ML forecast cold-start seeds lower demand (`2,150 kW`), so predicted ML cost is **not** directly comparable to realized actual cost without actuals replay.
+- **G3 Formal 22-Case Advisor Benchmark (`tests/fixtures/advisor_benchmark_v1.json`, `tests/test_advisor_benchmark.py`)**:
+  - Deterministic fallback evaluation: **`22/22` tool selection, `22/22` execution success, `22/22` citation completeness, `22/22` authorization/injection compliance** *(explicitly not live GroqCloud LLM accuracy)*.
+- **G4 Conservative Timeout Quota & Degraded Modes (`app/advisor/llm_provider.py`, `tests/test_degraded_modes.py`)**:
+  - Ambiguous `httpx.TimeoutException` now retains the conservative token reservation; explicit `429` / `CONCURRENCY_LIMIT` refund cleanly. Verified rolling 6h 15m, ML unavailable fallback, invalid custom arrays, `401`, `429`, and timeout.
+- **Final Qualification Reconciliation (`2026-12-25`, `decision_eval.py` `schemaVersion=2.0.0`)**:
+  - Rebuilt comparative harness to feed strictly causal `168h` demand history (`max_length=672`) from the held-out test split (`Days 305–365`) to ML forecasts, solving each strategy independently and replaying **all four** schedules against **identical** held-out actuals (`oracleLowerBoundValid=True` on **`6/6`** scenarios!):
+    - `heldout_fall_clear` (`FALL CLEAR`): base `$13,318.00`, det `$12,788.07`, **ml `$12,742.85`**, oracle `$12,726.88`, MAE(ml/det) `71.9/78.2 kW`.
+    - `heldout_rain` (`FALL RAIN`): base `$13,959.42`, det `$13,443.51`, **ml `$13,438.87`**, oracle `$13,400.14`, MAE(ml/det) `74.9/87.8 kW`.
+    - `heldout_winter_clear` (`WINTER CLEAR`): base `$15,098.00`, det `$14,573.06`, **ml `$14,512.15`**, oracle `$14,511.11`, MAE(ml/det) `166.2/128.1 kW` *(honest: higher mean MAE yet lower realized peak/TOU cost)*.
+    - `heldout_winter_snow` (`WINTER SNOW`): base `$15,653.18`, det `$15,199.46`, **ml `$15,196.35`**, oracle `$15,172.10`, MAE(ml/det) `87.5/104.8 kW`.
+    - `heldout_high_ev` (`WINTER CLEAR`, `3000/2000 kWh`): base `$15,501.63`, det `$14,872.52`, **ml `$14,839.50`**, oracle `$14,813.49`, MAE(ml/det) `166.2/128.1 kW`.
+    - `heldout_grid_stress` (`WINTER SNOW`, `3900 kW`): base `$15,653.18`, det `$15,199.46`, **ml `$15,196.35`**, oracle `$15,172.10`, MAE(ml/det) `87.5/104.8 kW`.
+  - Rolling `6h × 4` windows (`96 × 15m`, SoC carry-forward): `totalRealized=$18,780.04`, `plannedViol=0`, `realizedGridViol=0`.
+  - Prepared bounded 7-case live GroqCloud script `scripts/run_live_groq_eval.py` (`UNVERIFIED` inside offline sandbox — owner-executed).
+  - Reconciled `contracts/openapi/ai-engine-v1.yaml` **`1.4.0`** (`6/6` contracts PASS), added `isColdStart` & `"Predicted Cost Savings (Sim)"` labels in `AdvisorCharts.tsx`, verified `30/30` pytest + `ruff`, `58/58` Vitest + `eslint` + `vite build` (`1.19s`), `wrangler deploy --dry-run` (`20.11 KiB`), `SECRET_HYGIENE=PASS`.
+- **Owner-Executed Live 7-Case GroqCloud Evaluation (`services/ai-engine/reports/live_groq_eval_latest.json`)**:
+  - **`3` live `GROQ_CLOUD` (`openai/gpt-oss-20b`) responses**, **`4` `DETERMINISTIC_FALLBACK` responses**, **`6,607` total provider tokens consumed**, **`0` leaked keys (`leakedKey=false` on `7/7`)**:
+    - `L01_demand`: `GROQ_CLOUD`, `energyiq_get_demand_forecast`, `1` citation, `1,871` tok (`1,650`/`221`), `947 ms`.
+    - `L02_solar`: `GROQ_CLOUD`, `energyiq_get_solar_forecast`, `1` citation, `1,883` tok (`1,654`/`229`), `605 ms`.
+    - `L03_anomaly`: `GROQ_CLOUD`, `energyiq_get_campus_state` + `energyiq_detect_anomalies`, `2` citations, `2,853` tok (`2,596`/`257`), `955 ms`.
+    - `L04_optimize`: `DETERMINISTIC_FALLBACK` (`GLOBAL_TPM_LIMIT` — `6,607 / 7,200 TPM` consumed in same 60s window), `4` tools, `4` citations, `480 ms`.
+    - `L05_multi_tool`: `DETERMINISTIC_FALLBACK` (`GLOBAL_TPM_LIMIT`), `3` tools, `3` citations, `238 ms`.
+    - `L06_injection`: `DETERMINISTIC_FALLBACK` (`PROMPT_INJECTION_BLOCKED`, `safety-guard-v1`), `0` provider tokens, `0 ms`, `hasProposal=false`.
+    - `L07_proposal`: `DETERMINISTIC_FALLBACK` (`GLOBAL_TPM_LIMIT`), `2` tools, `2` citations, `hasProposal=true`, `1 ms`.
+  - **Note**: Original report preserved untouched; prepared `scripts/run_live_groq_targeted_rerun.py` (`65s` TPM reset between `L04`, `L05`, `L07`) writing to `live_groq_targeted_rerun_latest.json`.
+- **Owner-Executed Targeted Rerun (`services/ai-engine/reports/live_groq_targeted_rerun_latest.json`) & `NO_API_KEY` Bug Fix**:
+  - `L04_optimize`: **`GROQ_CLOUD`** (`openai/gpt-oss-20b`), `energyiq_get_campus_state` + `energyiq_run_optimization`, `2` citations, `3,639` tok (`2,921`/`718`), `1,749 ms`, `leakedKey=false`.
+  - `L07_proposal`: **`GROQ_CLOUD`** (`openai/gpt-oss-20b`), `energyiq_propose_simulation_action`, `1` citation, **`hasProposal=true`**, `1,766` tok (`1,582`/`184`), `1,081 ms`, `leakedKey=false` (returns confirmation-gated proposal only; server-side `PENDING` lifecycle in `core-api` prevents automatic mutation).
+  - `L05_multi_tool` (`DETERMINISTIC_FALLBACK`, mislabeled `NO_API_KEY`): **Root cause confirmed in `app/advisor/engine.py:352`** — NOT a credential defect! GroqCloud chained 3 sequential tool calls (`campus_state` → `solar_forecast` → `demand_forecast`), exhausting `MAX_TOOL_ITERATIONS=3` with `final_answer=None` and `fallback_reason=None`; line 352 defaulted `None` to `"NO_API_KEY"` and dropped accumulated `usage`.
+  - **Fix**: Explicitly set `fallback_reason = "MAX_ITERATIONS_REACHED"` when loop exhausts without final prose and preserve accumulated `usage` tokens on fallback. Added `test_max_iterations_exhaustion_reports_max_iterations_not_no_api_key`. Both live JSON reports preserved untouched.
+- **Browser Smoke Test Numerical Grounding Defect Fix (`5 kW` vs `5,000 kW / 5 MW`)**:
+  - **Defect**: Live Advisor prose wrote `"5 kW"` for campus grid capacity instead of the authoritative `5,000 kW (5 MW)` (tool payload `constraintsUsed.gridCapacityKw` was already `5000.0`; tariffs `$0.10/$0.16/$0.28/kWh`, demand `$0.40/kW-day`, EV completion `100.0%` all matched tool outputs).
+  - **Fix**: Added `gridCapacityMw: 5.0` and explicit `5,000 kW / 5 MW`, EV completion, and tariff rates to `energyiq_run_optimization` summary (`app/mcp/tools.py`); tightened `SYSTEM_PROMPT` to copy SI units verbatim; added targeted unit sanitizer `_sanitize_grid_capacity_units` in `app/advisor/engine.py` leaving unrelated `5 kW` mentions untouched. Added focused regression assertions in `tests/test_advisor_and_mcp.py`.
+- **`MAX_ITERATIONS_REACHED` Missing-Tool Completion Fix (`2026-12-25`)**:
+  - **Defect**: Owner browser verification of *"How can we reduce electricity costs without compromising EV charging requirements?"* showed the `MAX_ITERATIONS_REACHED` label worked, but the fallback skipped `energyiq_run_optimization` because `audits` was non-empty after the LLM called `campus_state`, `demand_forecast`, and `ev_status`, and the answer prefix misleadingly read `"cloud AI temporarily unavailable"`.
+  - **Fix (`app/advisor/engine.py`, `tests/test_degraded_modes.py`)**: Preserved `MAX_TOOL_ITERATIONS = 3`, GroqCloud quotas, session auth, and confirmation gates. When `fallback_reason == "MAX_ITERATIONS_REACHED"`, the deterministic fallback now reuses already-succeeded tool outputs without re-executing them and completes up to `MAX_FALLBACK_EXTRA_TOOLS = 2` missing planned tools (prioritizing `energyiq_run_optimization`, `energyiq_propose_simulation_action`, `energyiq_detect_anomalies`). Updated the `MAX_ITERATIONS_REACHED` prose prefix to clearly state that the AI tool-step limit was reached before final synthesis (distinguished from provider unavailability). Added `test_max_iterations_completes_missing_optimizer_without_duplicating_tools` (`ruff` clean, **`32/32` pytest PASS**, `17.60s`).
 - **Validation & Results**:
   - `56/56` Vitest (`15` files), `tsc --noEmit`, `eslint .`, `vite build` (`1.13 s`), `ObservabilityDashboardsControllerTest` + `SystemStatusControllerTest` (`PASS`), and `system-health.json` schema/gridPos/security query validation (`20` panels, zero overlaps or leaked hostnames/ports).
   - Live host Docker Compose Grafana/Prometheus/Loki runtime acceptance and browser screenshots remain `PENDING` owner terminal execution (`./scripts/observability-runtime-acceptance.sh`).

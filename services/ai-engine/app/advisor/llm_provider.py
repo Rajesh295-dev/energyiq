@@ -286,7 +286,9 @@ class GroqCloudProvider:
                 total_tokens=total_toks,
             )
         except httpx.TimeoutException:
-            logger.warning("GroqCloud request timed out; falling back.")
+            # Ambiguous upstream outcome: keep conservative reservation in quota budget
+            reconciled = True
+            logger.warning("GroqCloud request timed out; retaining conservative token reservation.")
             return LlmResponse(
                 mode="DETERMINISTIC_FALLBACK",
                 model="deterministic-rule-v1",

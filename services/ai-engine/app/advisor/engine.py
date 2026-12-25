@@ -27,6 +27,7 @@ from app.mcp.tools import (
 )
 
 MAX_TOOL_ITERATIONS = 3
+MAX_FALLBACK_EXTRA_TOOLS = 2
 
 INJECTION_PATTERNS = [
     re.compile(r"ignore\s+(all\s+)?(previous|prior|above)\s+instructions", re.IGNORECASE),
@@ -44,12 +45,13 @@ INJECTION_PATTERNS = [
 
 SYSTEM_PROMPT = (
     "You are EnergyIQ Advisor for a simulated university campus energy digital twin. "
-    "Use only EnergyIQ tools for numbers; never invent metrics, credentials, timing-accuracy "
-    "guarantees (e.g. '±1-2 hours'), or physical meter claims. Describe P10-P90 interval coverage "
-    "as historical holdout evaluation coverage, not individual forecast confidence. Do NOT "
-    "recommend unavailable controls (e.g. HVAC setpoints or thermostat schedules). Keep default EV "
-    "targets unless asked. Never mutate state directly—use energyiq_propose_simulation_action "
-    "for user confirmation. Answer concisely (<=160 words) with clear headings and bullets."
+    "Use only EnergyIQ tools for numbers and copy exact SI units verbatim (e.g. grid capacity is "
+    "5,000 kW / 5 MW, never 5 kW). Never invent metrics, credentials, timing-accuracy guarantees "
+    "(e.g. '±1-2 hours'), or physical meter claims. Describe P10-P90 interval coverage as "
+    "historical holdout evaluation coverage, not individual forecast confidence. Do NOT recommend "
+    "unavailable controls (e.g. HVAC setpoints or thermostat schedules). Keep default EV targets "
+    "unless asked. Never mutate state directly—use energyiq_propose_simulation_action for user "
+    "confirmation. Answer concisely (<=160 words) with clear headings and bullets."
 )
 
 
@@ -93,6 +95,29 @@ def _hash_session(session_id: str) -> str:
 
 def _detect_prompt_injection(message: str) -> bool:
     return any(p.search(message) for p in INJECTION_PATTERNS)
+
+
+def _sanitize_grid_capacity_units(answer: str, opt_data: dict[str, Any] | None) -> str:
+    """Corrects LLM kW/MW unit slip (e.g. '5 kW' instead of '5,000 kW (5 MW)') using tool data."""
+    if not opt_data:
+        return answer
+    cap_kw = opt_data.get("constraintsUsed", {}).get("gridCapacityKw")
+    if cap_kw is None or abs(float(cap_kw) - 5000.0) > 1.0:
+        return answer
+    fixed = re.sub(
+        r"(\bgrid(?:\s+import)?\s+(?:capacity|cap|limit)(?:\s+(?:is|of|at|:))?\s+)"
+        r"5(?:\.0+)?\s*kW\b",
+        r"\g<1>5,000 kW (5 MW)",
+        answer,
+        flags=re.IGNORECASE,
+    )
+    fixed = re.sub(
+        r"\b5(?:\.0+)?\s*kW(\s+grid(?:\s+import)?\s+(?:capacity|cap|limit))\b",
+        r"5,000 kW (5 MW)\g<1>",
+        fixed,
+        flags=re.IGNORECASE,
+    )
+    return fixed
 
 
 def _summarize_for_llm(tool_name: str, data: dict[str, Any]) -> str:
@@ -314,7 +339,7 @@ class AdvisorEngine:
                 return AdvisorChatResponse(
                     mode=final_mode,
                     model=final_model,
-                    answer=final_answer,
+                    answer=_sanitize_grid_capacity_units(final_answer, artifacts["optimization"]),
                     citations=citations,
                     toolCalls=audits,
                     latencyMs=int(round((time.perf_counter() - started) * 1000.0)),
@@ -328,24 +353,60 @@ class AdvisorEngine:
                     else None,
                     **artifacts,
                 )
+            if fallback_reason is None:
+                fallback_reason = "MAX_ITERATIONS_REACHED"
 
         # 3. Grounded Deterministic Fallback (zero LLM required)
+        completed_missing_tools = False
         if not audits:
             for tool_name, tool_args in _plan_deterministic_tools(req.message):
                 data, audit = executor.execute(tool_name, tool_args)
                 record_tool_result(tool_name, data, audit)
+        elif fallback_reason == "MAX_ITERATIONS_REACHED":
+            succeeded = {a.toolName for a in audits if a.status == "OK"}
+            missing = [
+                (name, args)
+                for name, args in _plan_deterministic_tools(req.message)
+                if name not in succeeded
+            ]
+            priority = {
+                "energyiq_run_optimization": 0,
+                "energyiq_propose_simulation_action": 1,
+                "energyiq_detect_anomalies": 2,
+            }
+            missing.sort(key=lambda item: priority.get(item[0], 3))
+            for tool_name, tool_args in missing[:MAX_FALLBACK_EXTRA_TOOLS]:
+                data, audit = executor.execute(tool_name, tool_args)
+                record_tool_result(tool_name, data, audit)
+                completed_missing_tools = True
 
         lines = [a.summary for a in audits if a.status == "OK"]
         if not lines:
             answer = "Unable to retrieve grounded telemetry at this time."
         else:
-            prefix = (
-                "Grounded local summary (no external LLM used): "
-                if fallback_reason in (None, "NO_API_KEY", "DISABLED")
-                else "Grounded local fallback summary (cloud AI temporarily unavailable): "
-            )
+            if fallback_reason in (None, "NO_API_KEY", "DISABLED"):
+                prefix = "Grounded local summary (no external LLM used): "
+            elif fallback_reason == "MAX_ITERATIONS_REACHED":
+                prefix = (
+                    "Grounded local summary (reached the AI tool-step limit before final "
+                    "synthesis; completed missing essential local checks): "
+                    if completed_missing_tools
+                    else "Grounded local summary (reached the AI tool-step limit before final "
+                    "synthesis): "
+                )
+            else:
+                prefix = "Grounded local fallback summary (cloud AI temporarily unavailable): "
             answer = prefix + " ".join(lines)
 
+        usage_payload = (
+            {
+                "promptTokens": total_prompt_toks,
+                "completionTokens": total_comp_toks,
+                "totalTokens": total_all_toks,
+            }
+            if use_llm and total_all_toks > 0
+            else None
+        )
         return AdvisorChatResponse(
             mode="DETERMINISTIC_FALLBACK",
             model="deterministic-rule-v1",
@@ -355,6 +416,7 @@ class AdvisorEngine:
             toolCalls=audits,
             latencyMs=int(round((time.perf_counter() - started) * 1000.0)),
             checkedAt=now_iso,
+            usage=usage_payload,
             **artifacts,
         )
 

@@ -61,6 +61,11 @@ export interface OptimizationPayloadDto {
   solver: string;
   solveTimeMs: number;
   constraintViolations: number;
+  inputSource?: 'DETERMINISTIC_SEASONAL_PROFILE' | 'ML_FORECAST' | 'CUSTOM_ARRAY';
+  forecastModelVersion?: string | null;
+  forecastIssuedAt?: string | null;
+  isColdStart?: boolean;
+  fallbackReason?: string | null;
   infeasibilityReason?: string | null;
   metrics: Record<string, number>;
 }

@@ -37,7 +37,7 @@ class ForecastRequest(BaseModel):
     weatherCondition: WeatherType
     startTimestamp: datetime
     outdoorTempC: float | None = None
-    recentDemandKw: list[float] = Field(default_factory=list, max_length=192)
+    recentDemandKw: list[float] = Field(default_factory=list, max_length=672)
 
 
 class ForecastPoint(BaseModel):

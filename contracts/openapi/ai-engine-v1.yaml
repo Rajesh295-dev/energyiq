@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: EnergyIQ AI Engine API (Internal)
-  version: 1.3.0
+  version: 1.4.0
   description: |
     Internal HTTP API served by `services/ai-engine` (Python 3.12 + FastAPI).
     Called exclusively by `services/core-api` over private networking.
@@ -433,6 +433,39 @@ components:
         gridCapacityKw:
           type: number
           minimum: 500
+        horizonHours:
+          type: integer
+          enum: [6, 24]
+          default: 24
+        timestepMinutes:
+          type: integer
+          enum: [15, 60]
+          default: 60
+        useMlForecast:
+          type: boolean
+          default: false
+        startTimestamp:
+          type: string
+          format: date-time
+        outdoorTempC:
+          type: number
+        recentDemandKw:
+          type: array
+          maxItems: 672
+          items:
+            type: number
+        baseDemandKw:
+          type: array
+          minItems: 6
+          maxItems: 96
+          items:
+            type: number
+        solarKw:
+          type: array
+          minItems: 6
+          maxItems: 96
+          items:
+            type: number
     OptimizationStep:
       type: object
       required: [hour, timestamp, baseDemandKw, solarKw, evHubAKw, evHubBKw, batteryChargeKw, batteryDischargeKw, batterySocPct, gridImportKw, gridExportKw, tariffRateCurrencyPerKwh]
@@ -487,6 +520,22 @@ components:
         constraintViolations:
           type: integer
           minimum: 0
+        horizonHours:
+          type: integer
+        timestepMinutes:
+          type: integer
+        inputSource:
+          type: string
+          enum: [DETERMINISTIC_SEASONAL_PROFILE, ML_FORECAST, CUSTOM_ARRAY]
+        forecastModelVersion:
+          type: string
+        forecastIssuedAt:
+          type: string
+          format: date-time
+        isColdStart:
+          type: boolean
+        fallbackReason:
+          type: string
         infeasibilityReason:
           type: string
         tariffAssumptions:
