@@ -245,6 +245,9 @@ public class CampusSimulationService {
                 state.weatherSource = WeatherProxyService.SOURCE_MANUAL;
                 state.weatherMessage = "Manual explore scenario active (deterministic simulated weather).";
             }
+            boolean scenarioChanged = nextSeason != state.season
+                    || nextWeather != state.weather
+                    || (request.timeOfDayMinutes() != null && !request.timeOfDayMinutes().equals(state.timeOfDayMinutes));
             boolean envChanged = request.season() != null || request.weatherCondition() != null
                     || request.timeOfDayMinutes() != null || request.dayOfYear() != null;
             state.season = nextSeason;
@@ -278,7 +281,19 @@ public class CampusSimulationService {
             state.simulationMode = "EXPLORE";
             state.sequence += 1L;
             state.lastTouched = Instant.now();
-            return evaluateSession(state);
+            CampusSimulationResponse evaluated = evaluateSession(state);
+            if (scenarioChanged) {
+                evMetrics.recordScenarioTransition(
+                        state.simulationMode,
+                        state.season.name(),
+                        state.weather.name(),
+                        state.timeOfDayMinutes,
+                        evaluated.campusTotalDemandKw().doubleValue(),
+                        evaluated.solarGenerationKw().doubleValue(),
+                        evaluated.netGridImportKw().doubleValue()
+                );
+            }
+            return evaluated;
         }
     }
 
@@ -379,6 +394,7 @@ public class CampusSimulationService {
 
         SessionState state = getOrCreateSession(sessionId);
         synchronized (state) {
+            String previousMode = state.simulationMode;
             String oldTz = state.timezone;
             Season oldSeason = state.season;
             int oldMins = state.timeOfDayMinutes;
@@ -417,7 +433,19 @@ public class CampusSimulationService {
             }
             state.sequence += 1L;
             state.lastTouched = Instant.now();
-            return evaluateSession(state);
+            CampusSimulationResponse evaluated = evaluateSession(state);
+            if ("EXPLORE".equals(previousMode)) {
+                evMetrics.recordScenarioTransition(
+                        state.simulationMode,
+                        state.season.name(),
+                        state.weather.name(),
+                        state.timeOfDayMinutes,
+                        evaluated.campusTotalDemandKw().doubleValue(),
+                        evaluated.solarGenerationKw().doubleValue(),
+                        evaluated.netGridImportKw().doubleValue()
+                );
+            }
+            return evaluated;
         }
     }
 

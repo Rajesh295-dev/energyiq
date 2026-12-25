@@ -1,4 +1,4 @@
-# Optional EnergyIQ Observability Overlay (Prometheus OSS + Grafana OSS Light Theme + PostgreSQL Exporter)
+# Optional EnergyIQ Observability Overlay (Prometheus OSS + Grafana Loki OSS + Grafana OSS Dark Embeds + PostgreSQL Exporter)
 # Usage from repository root:
 #   docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d
 #
@@ -6,7 +6,7 @@
 # - Preserves existing open-webui on port 3000 (Grafana binds strictly to 127.0.0.1:3001).
 # - postgres-exporter uses passwordless DATA_SOURCE_NAME + UID-65534 0600 PGPASSFILE (zero plaintext passwords in DSN logs).
 # - postgres-exporter-init idempotently reconciles the least-privilege pg_monitor role on fresh or existing volumes.
-# - Grafana adopts light theme (`GF_USERS_DEFAULT_THEME=light`) and publishes ONLY the 3 curated
+# - Grafana uses native dark theme (`GF_USERS_DEFAULT_THEME=dark`) for embedded dashboards and publishes ONLY the 3 curated
 #   public-safe dashboards using 32-char lowercase hex access tokens.
 # - Administrative Grafana UI, Explore, datasource proxy, and 4 internal runtime dashboards remain private
 #   (`GF_AUTH_ANONYMOUS_ENABLED=false`).
@@ -19,6 +19,7 @@ services:
       PROMETHEUS_ENDPOINT_ENABLED: "true"
       GRAFANA_INTERNAL_URL: http://grafana:3000
       GRAFANA_PUBLIC_BASE_URL: ${GRAFANA_PUBLIC_BASE_URL:-http://127.0.0.1:3001}
+      LOKI_PUSH_URL: http://loki:3100/loki/api/v1/push
 
   postgres-exporter-init:
     image: postgres:16-alpine
@@ -97,18 +98,38 @@ services:
     networks:
       - energyiq_net
 
+  loki:
+    image: grafana/loki:3.4.2
+    restart: unless-stopped
+    command:
+      - -config.file=/etc/loki/local-config.yaml
+    volumes:
+      - ./observability/loki/loki-config.yml:/etc/loki/local-config.yaml:ro
+      - energyiq_loki_data:/loki
+    cpus: 0.35
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:3100/ready || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - energyiq_net
+
   grafana:
     image: grafana/grafana-oss:11.6.0
     restart: unless-stopped
     depends_on:
       prometheus:
         condition: service_healthy
+      loki:
+        condition: service_started
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD in .env}
       GF_AUTH_ANONYMOUS_ENABLED: "false"
       GF_USERS_ALLOW_SIGN_UP: "false"
-      GF_USERS_DEFAULT_THEME: "light"
+      GF_USERS_DEFAULT_THEME: "dark"
       GF_SECURITY_ALLOW_EMBEDDING: "true"
       GF_PUBLIC_DASHBOARDS_ENABLED: "true"
       GF_SERVER_ROOT_URL: http://127.0.0.1:${GRAFANA_HOST_PORT:-3001}
@@ -150,6 +171,8 @@ services:
 volumes:
   energyiq_prom_data:
     name: energyiq_prom_data
+  energyiq_loki_data:
+    name: energyiq_loki_data
   energyiq_grafana_data:
     name: energyiq_grafana_data
   energyiq_pg_exporter_secret:

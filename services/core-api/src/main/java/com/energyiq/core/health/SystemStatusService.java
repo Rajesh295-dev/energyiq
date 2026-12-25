@@ -1,13 +1,18 @@
 package com.energyiq.core.health;
 
 import com.energyiq.core.ai.AiEngineClient;
+import com.energyiq.core.observability.PublicEventLogPublisher;
+import com.energyiq.core.observability.PublicEventLogPublisher.Channel;
+import com.energyiq.core.observability.PublicEventLogPublisher.Level;
 import java.sql.Connection;
 import java.time.Instant;
 import java.util.List;
 import javax.sql.DataSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -17,15 +22,28 @@ public class SystemStatusService {
     private final DataSource dataSource;
     private final AiEngineClient aiEngineClient;
     private final String schemaVersion;
+    private final PublicEventLogPublisher eventPublisher;
+    private volatile ServiceStatus lastOverallStatus = null;
 
     public SystemStatusService(
             DataSource dataSource,
             AiEngineClient aiEngineClient,
-            @Value("${energyiq.schema-version:1.0.0}") String schemaVersion
+            String schemaVersion
+    ) {
+        this(dataSource, aiEngineClient, schemaVersion, null);
+    }
+
+    @Autowired
+    public SystemStatusService(
+            DataSource dataSource,
+            AiEngineClient aiEngineClient,
+            @Value("${energyiq.schema-version:1.0.0}") String schemaVersion,
+            @Nullable PublicEventLogPublisher eventPublisher
     ) {
         this.dataSource = dataSource;
         this.aiEngineClient = aiEngineClient;
         this.schemaVersion = schemaVersion;
+        this.eventPublisher = eventPublisher;
     }
 
     public SystemStatusResponse getSystemStatus() {
@@ -47,6 +65,16 @@ public class SystemStatusService {
             overall = ServiceStatus.DEGRADED;
         } else {
             overall = ServiceStatus.UP;
+        }
+
+        if (eventPublisher != null && overall != lastOverallStatus) {
+            lastOverallStatus = overall;
+            Level lvl = overall == ServiceStatus.UP ? Level.INFO : overall == ServiceStatus.DEGRADED ? Level.WARN : Level.ERROR;
+            eventPublisher.publish(
+                    Channel.SYSTEM_HEALTH,
+                    lvl,
+                    String.format("System status -> %s (database=%s, ai-engine=%s)", overall, database.status(), aiEngine.status())
+            );
         }
 
         return new SystemStatusResponse(

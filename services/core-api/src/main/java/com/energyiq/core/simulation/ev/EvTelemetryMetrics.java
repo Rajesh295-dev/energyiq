@@ -1,5 +1,8 @@
 package com.energyiq.core.simulation.ev;
 
+import com.energyiq.core.observability.PublicEventLogPublisher;
+import com.energyiq.core.observability.PublicEventLogPublisher.Channel;
+import com.energyiq.core.observability.PublicEventLogPublisher.Level;
 import com.energyiq.core.simulation.ev.EvModels.EvHubState;
 import com.energyiq.core.simulation.ev.EvModels.EvLifecycleStatus;
 import com.energyiq.core.simulation.ev.EvModels.EvPortStatus;
@@ -15,6 +18,8 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Component;
 
 /**
@@ -49,8 +54,36 @@ public class EvTelemetryMetrics {
     private final Counter evArrivals;
     private final Counter evDepartures;
     private final Timer simulationTickTimer;
+    private final PublicEventLogPublisher eventPublisher;
+
+    private volatile String lastGridBand = null;
+    private volatile Boolean lastSolarActive = null;
+    private volatile Boolean lastReconAlert = null;
+    private volatile int lastActiveSessionPresence = 0;
+    private volatile int lastTotalWaiting = -1;
+    private volatile int lastTotalCharging = -1;
+    private final AtomicLong lastCampusSummaryAtMs = new AtomicLong(0L);
+    private volatile String lastCampusSummarySignature = null;
+    private final long campusSummaryIntervalMs;
+    private final long campusSummaryDedupMs;
 
     public EvTelemetryMetrics(MeterRegistry registry) {
+        this(registry, null, 10_000L);
+    }
+
+    public EvTelemetryMetrics(MeterRegistry registry, @Nullable PublicEventLogPublisher eventPublisher) {
+        this(registry, eventPublisher, 10_000L);
+    }
+
+    @Autowired
+    public EvTelemetryMetrics(
+            MeterRegistry registry,
+            @Nullable PublicEventLogPublisher eventPublisher,
+            @org.springframework.beans.factory.annotation.Value("${energyiq.observability.campus-summary-interval-ms:10000}") long campusSummaryIntervalMs
+    ) {
+        this.campusSummaryIntervalMs = Math.max(5_000L, campusSummaryIntervalMs);
+        this.campusSummaryDedupMs = Math.max(30_000L, this.campusSummaryIntervalMs * 3L);
+        this.eventPublisher = eventPublisher;
         Gauge.builder("energyiq_ev_active_sessions", activeSessions, AtomicInteger::get)
                 .description("Active isolated visitor simulation sessions")
                 .register(registry);
@@ -149,7 +182,19 @@ public class EvTelemetryMetrics {
     }
 
     public void setActiveSessions(int count) {
-        activeSessions.set(Math.max(0, count));
+        int clamped = Math.max(0, count);
+        activeSessions.set(clamped);
+        int presence = clamped > 0 ? 1 : 0;
+        if (eventPublisher != null && presence != lastActiveSessionPresence) {
+            lastActiveSessionPresence = presence;
+            eventPublisher.publish(
+                    Channel.SYSTEM_HEALTH,
+                    Level.INFO,
+                    presence > 0
+                            ? "Simulation telemetry active (sessions=" + clamped + ")"
+                            : "Simulation telemetry idle (0 active sessions)"
+            );
+        }
     }
 
     public void setWsConnections(int count) {
@@ -158,6 +203,14 @@ public class EvTelemetryMetrics {
 
     public void setActiveTickers(int count) {
         activeTickers.set(Math.max(0, count));
+    }
+
+    public int getActiveSessionsCount() {
+        return activeSessions.get();
+    }
+
+    public int getWsConnectionsCount() {
+        return wsConnections.get();
     }
 
     public void recordSnapshot(EvSimulationSnapshot snapshot) {
@@ -226,6 +279,123 @@ public class EvTelemetryMetrics {
         campusSolarWatts.set(Math.round(Math.max(0.0, totalSolarKw) * 1000.0));
         campusGridImportWatts.set(Math.round(Math.max(0.0, totalGridImportKw) * 1000.0));
         campusReconErrorMilliWatts.set(Math.round(Math.max(0.0, maxReconErrorKw) * 1_000_000.0));
+
+        if (eventPublisher != null && eventPublisher.isEnabled()) {
+            String band = totalDemandKw <= 0.01 ? "ZERO"
+                    : totalGridImportKw >= 4500.0 ? "HIGH"
+                    : totalGridImportKw >= 3500.0 ? "ELEVATED"
+                    : "NORMAL";
+            if (!band.equals(lastGridBand)) {
+                lastGridBand = band;
+                Level lvl = "HIGH".equals(band) ? Level.WARN : Level.INFO;
+                eventPublisher.publish(
+                        Channel.CAMPUS_ENERGY,
+                        lvl,
+                        String.format(
+                                "Campus aggregate load band -> %s (demand=%.1f kW, solar=%.1f kW, grid=%.1f kW)",
+                                band, totalDemandKw, totalSolarKw, totalGridImportKw
+                        )
+                );
+            }
+            boolean solarActive = totalSolarKw > 10.0;
+            if (lastSolarActive == null || lastSolarActive != solarActive) {
+                lastSolarActive = solarActive;
+                eventPublisher.publish(
+                        Channel.CAMPUS_ENERGY,
+                        Level.INFO,
+                        solarActive
+                                ? String.format("Solar PV generation active (total=%.1f kW)", totalSolarKw)
+                                : "Solar PV generation idle (0.0–10.0 kW)"
+                );
+            }
+            boolean reconAlert = maxReconErrorKw > 0.1;
+            if ((lastReconAlert == null && reconAlert) || (lastReconAlert != null && lastReconAlert != reconAlert)) {
+                lastReconAlert = reconAlert;
+                eventPublisher.publish(
+                        Channel.CAMPUS_ENERGY,
+                        reconAlert ? Level.WARN : Level.INFO,
+                        reconAlert
+                                ? String.format("Energy balance drift threshold exceeded (max=%.3f kW)", maxReconErrorKw)
+                                : "Energy balance conservation drift resolved within tolerance"
+                );
+            }
+            int totalWaiting = totalQueueByHub.values().stream().mapToInt(Integer::intValue).sum();
+            if (lastTotalWaiting != -1 && ((lastTotalWaiting == 0 && totalWaiting > 0) || (lastTotalWaiting > 0 && totalWaiting == 0))) {
+                eventPublisher.publish(
+                        Channel.EV_OPERATIONS,
+                        totalWaiting > 0 ? Level.WARN : Level.INFO,
+                        totalWaiting > 0
+                                ? "EV charging queue active (waiting=" + totalWaiting + ")"
+                                : "EV charging queues cleared (waiting=0)"
+                );
+            }
+            lastTotalWaiting = totalWaiting;
+
+            int totalCharging = totalVehiclesByStatus.getOrDefault(EvLifecycleStatus.CHARGING, 0);
+            if (lastTotalCharging == -1 || Math.abs(totalCharging - lastTotalCharging) >= 2 || (lastTotalCharging == 0 && totalCharging > 0) || (lastTotalCharging > 0 && totalCharging == 0)) {
+                lastTotalCharging = totalCharging;
+                double totalEvKw = totalPowerKwByHub.values().stream().mapToDouble(Double::doubleValue).sum();
+                eventPublisher.publish(
+                        Channel.EV_OPERATIONS,
+                        Level.INFO,
+                        String.format("EV charging state update (charging=%d, hubPower=%.1f kW)", totalCharging, totalEvKw)
+                );
+            }
+
+            maybePublishCampusSummary(
+                    System.currentTimeMillis(),
+                    totalDemandKw,
+                    totalSolarKw,
+                    totalGridImportKw,
+                    activeSessions.get()
+            );
+        }
+    }
+
+    /**
+     * Emits a bounded aggregate Campus Energy summary at most once every 30s while simulation
+     * activity is present, deduplicating identical steady-state readings for up to 90s.
+     */
+    public void maybePublishCampusSummary(
+            long nowMs,
+            double totalDemandKw,
+            double totalSolarKw,
+            double totalGridImportKw,
+            int sessionCount
+    ) {
+        if (eventPublisher == null || !eventPublisher.isEnabled() || sessionCount <= 0) {
+            return;
+        }
+        long prevMs = lastCampusSummaryAtMs.get();
+        if (nowMs - prevMs < campusSummaryIntervalMs) {
+            return;
+        }
+        String signature = String.format(
+                java.util.Locale.ROOT,
+                "%.1f|%.1f|%.1f|%d",
+                totalDemandKw,
+                totalSolarKw,
+                totalGridImportKw,
+                sessionCount
+        );
+        if (signature.equals(lastCampusSummarySignature) && (nowMs - prevMs) < campusSummaryDedupMs) {
+            return;
+        }
+        if (lastCampusSummaryAtMs.compareAndSet(prevMs, nowMs)) {
+            lastCampusSummarySignature = signature;
+            eventPublisher.publish(
+                    Channel.CAMPUS_ENERGY,
+                    Level.INFO,
+                    String.format(
+                            java.util.Locale.ROOT,
+                            "Campus energy summary: demand=%.1f kW, solar=%.1f kW, grid=%.1f kW, sessions=%d",
+                            totalDemandKw,
+                            totalSolarKw,
+                            totalGridImportKw,
+                            sessionCount
+                    )
+            );
+        }
     }
 
     public void recordSimulationTickNanos(long nanos) {
@@ -237,21 +407,33 @@ public class EvTelemetryMetrics {
     public void incrementArrivals(int count) {
         if (count > 0) {
             evArrivals.increment(count);
+            if (eventPublisher != null) {
+                eventPublisher.publish(Channel.EV_OPERATIONS, Level.INFO, "EV arrival event (+" + count + " simulated vehicle)");
+            }
         }
     }
 
     public void incrementDepartures(int count) {
         if (count > 0) {
             evDepartures.increment(count);
+            if (eventPublisher != null) {
+                eventPublisher.publish(Channel.EV_OPERATIONS, Level.INFO, "EV departure event (+" + count + " completed)");
+            }
         }
     }
 
     public void incrementInvalidTransitions() {
         invalidTransitions.increment();
+        if (eventPublisher != null) {
+            eventPublisher.publish(Channel.SYSTEM_HEALTH, Level.WARN, "Invalid EV state transition prevented");
+        }
     }
 
     public void incrementWsError() {
         wsErrors.increment();
+        if (eventPublisher != null) {
+            eventPublisher.publish(Channel.SYSTEM_HEALTH, Level.WARN, "WebSocket telemetry transport error recorded");
+        }
     }
 
     public void incrementWsFrame(String type) {
@@ -260,5 +442,38 @@ public class EvTelemetryMetrics {
         } else {
             wsFramesSnapshot.increment();
         }
+    }
+
+    /**
+     * Publishes a single sanitized scenario-transition event to Loki (`campus-energy` channel)
+     * when season, weather, time-of-day, or simulation mode changes. Never emits on 1 Hz ticks
+     * and never includes session identifiers or private visitor data.
+     */
+    public void recordScenarioTransition(
+            String simulationMode,
+            String season,
+            String weatherCondition,
+            int timeOfDayMinutes,
+            double demandKw,
+            double solarKw,
+            double gridImportKw
+    ) {
+        if (eventPublisher == null || !eventPublisher.isEnabled()) {
+            return;
+        }
+        int clampedMins = Math.max(0, Math.min(1439, timeOfDayMinutes));
+        String hhmm = String.format(java.util.Locale.ROOT, "%02d:%02d", clampedMins / 60, clampedMins % 60);
+        String msg = String.format(
+                java.util.Locale.ROOT,
+                "Scenario transition [%s]: season=%s, weather=%s, time=%s (demand=%.1f kW, solar=%.1f kW, grid=%.1f kW)",
+                simulationMode,
+                season,
+                weatherCondition,
+                hhmm,
+                demandKw,
+                solarKw,
+                gridImportKw
+        );
+        eventPublisher.publish(Channel.CAMPUS_ENERGY, Level.INFO, msg);
     }
 }

@@ -46,21 +46,21 @@ public class ObservabilityDashboardsController {
                     "Campus Energy",
                     "Energy & Grid",
                     "Prometheus-backed global campus demand, solar PV generation, net grid import, and energy balance drift.",
-                    "/public-dashboards/e1900001000040008000000000000001?kiosk&theme=light"
+                    "/public-dashboards/e1900001000040008000000000000001?kiosk&theme=dark"
             ),
             new PublicDashboardDescriptor(
                     "ev-operations",
                     "EV Operations",
                     "EV Fleet",
                     "Charging demand by hub, waiting queues, active vehicle states, arrivals, departures, and curtailments.",
-                    "/public-dashboards/e1900002000040008000000000000002?kiosk&theme=light"
+                    "/public-dashboards/e1900002000040008000000000000002?kiosk&theme=dark"
             ),
             new PublicDashboardDescriptor(
                     "system-health",
                     "System Health",
                     "Platform SLA",
                     "Service availability, telemetry freshness, aggregate throughput/p95 latency, and active session concurrency.",
-                    "/public-dashboards/e1900003000040008000000000000003?kiosk&theme=light"
+                    "/public-dashboards/e1900003000040008000000000000003?kiosk&theme=dark"
             )
     );
 
@@ -103,7 +103,7 @@ public class ObservabilityDashboardsController {
                 configured,
                 reachable,
                 publicBaseUrl,
-                "light",
+                "dark",
                 "Administrative Grafana access, Explore, and internal runtime dashboards (Spring Boot, Python AI Engine, PostgreSQL, WebSocket/Tick internals) require authentication on the private Grafana instance.",
                 PUBLIC_DASHBOARDS
         );

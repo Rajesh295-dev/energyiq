@@ -202,8 +202,7 @@ fi
 
 echo "=== 6. Verify actual Grafana public panel rendering & private boundary ==="
 python3 - <<'PY'
-import json, urllib.error, urllib.request
-from datetime import datetime, timedelta, timezone
+import json, time, urllib.error, urllib.request
 
 tokens = [
     "e1900001000040008000000000000001",
@@ -220,7 +219,7 @@ def extract_panels(meta):
     return []
 
 for tok in tokens:
-    with urllib.request.urlopen(f"http://127.0.0.1:3001/public-dashboards/{tok}?kiosk&theme=light", timeout=5) as r:
+    with urllib.request.urlopen(f"http://127.0.0.1:3001/public-dashboards/{tok}?kiosk&theme=dark", timeout=5) as r:
         assert r.status == 200
     with urllib.request.urlopen(f"http://127.0.0.1:3001/api/public/dashboards/{tok}", timeout=5) as r:
         assert r.status == 200
@@ -228,26 +227,70 @@ for tok in tokens:
     panels = [p for p in extract_panels(meta) if p.get("targets")]
     assert len(panels) >= 1, f"No queryable panels found in {tok}: keys={list(meta.keys())}"
     pid = panels[0]["id"]
+    now_ms = int(time.time() * 1000)
+    from_ms = now_ms - 15 * 60 * 1000
+    query_url = f"http://127.0.0.1:3001/api/public/dashboards/{tok}/panels/{pid}/query"
+    query_payload = {
+        "intervalMs": 5000,
+        "maxDataPoints": 180,
+        "queryCachingTTL": 0,
+        "timeRange": {
+            "from": str(from_ms),
+            "to": str(now_ms),
+            "timezone": "utc",
+        },
+    }
     req = urllib.request.Request(
-        f"http://127.0.0.1:3001/api/public/dashboards/{tok}/panels/{pid}/query",
-        data=json.dumps({
-            "intervalMs": 15000,
-            "maxDataPoints": 100,
-            "queryCachingTTL": 0,
-            "timeRange": {
-                "from": (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat(),
-                "to": datetime.now(timezone.utc).isoformat(),
-                "timezone": "utc",
-            },
-        }).encode(),
+        query_url,
+        data=json.dumps(query_payload).encode(),
         headers={"Content-Type": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=5) as r:
-        assert r.status == 200
-        qres = json.loads(r.read().decode())
+    try:
+        with urllib.request.urlopen(req, timeout=5) as r:
+            assert r.status == 200
+            qres = json.loads(r.read().decode())
+    except urllib.error.HTTPError as exc:
+        body = exc.read().decode(errors="replace")[:500]
+        raise AssertionError(
+            f"Public panel query failed: dashboard={tok} panel={pid} url={query_url} "
+            f"status={exc.code} payload={json.dumps(query_payload)} body={body}"
+        ) from exc
     results = qres.get("results", {})
     assert any(not res.get("error") and res.get("frames") for res in results.values()), qres
+
+    log_panels = [p for p in panels if p.get("type") == "logs"]
+    assert len(log_panels) == 1, f"Expected 1 Loki logs panel in {tok}, got {len(log_panels)}"
+    log_pid = log_panels[0]["id"]
+    log_url = f"http://127.0.0.1:3001/api/public/dashboards/{tok}/panels/{log_pid}/query"
+    log_payload = {
+        "intervalMs": 5000,
+        "maxDataPoints": 180,
+        "queryCachingTTL": 0,
+        "timeRange": {
+            "from": str(from_ms),
+            "to": str(now_ms),
+            "timezone": "utc",
+        },
+    }
+    log_req = urllib.request.Request(
+        log_url,
+        data=json.dumps(log_payload).encode(),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(log_req, timeout=5) as r:
+            assert r.status == 200
+            lqres = json.loads(r.read().decode())
+    except urllib.error.HTTPError as exc:
+        body = exc.read().decode(errors="replace")[:500]
+        raise AssertionError(
+            f"Public logs query failed: dashboard={tok} panel={log_pid} url={log_url} "
+            f"status={exc.code} payload={json.dumps(log_payload)} body={body}"
+        ) from exc
+    lresults = lqres.get("results", {})
+    assert any(not res.get("error") for res in lresults.values()), lqres
 
 # Confirm unrestricted queries and private internal dashboards remain blocked anonymously
 for method, path, body in [
@@ -278,7 +321,7 @@ wait_until "idempotent init exit 0" 20 1 bash -c '
 '
 
 curl -sf http://127.0.0.1:8081/api/v1/system/dashboards | grep -q '"grafanaReachable":true'
-for vol in energyiq_pgdata energyiq_prom_data energyiq_grafana_data; do
+for vol in energyiq_pgdata energyiq_prom_data energyiq_loki_data energyiq_grafana_data; do
   docker volume inspect "$vol" >/dev/null
 done
 dc exec -T postgres psql -U "${POSTGRES_USER:-energyiq}" -d "${POSTGRES_DB:-energyiq}" -tAc \
