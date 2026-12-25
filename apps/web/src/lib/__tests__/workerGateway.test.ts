@@ -1,0 +1,371 @@
+// @vitest-environment node
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { webcrypto } from 'node:crypto';
+import { clearGatewayCachesForTests, handleWorkerRequest, type WorkerEnv } from '../../../worker';
+
+const TEAM_DOMAIN = 'energyiq-test.cloudflareaccess.com';
+const ACCESS_AUD = 'test-access-aud-123456';
+const ORIGIN_SECRET = '0123456789abcdef0123456789abcdef0123456789abcdef';
+const UPSTREAM_ORIGIN = 'https://core-api.energyiq.invalid';
+const STAGING_BASE = 'https://energyiq.rajeshgautam766.workers.dev';
+
+let keyPair: CryptoKeyPair;
+let publicJwk: JsonWebKey & { kid: string; alg: string; use: string };
+
+function b64url(input: Uint8Array | string): string {
+  const bytes = typeof input === 'string' ? new TextEncoder().encode(input) : input;
+  return Buffer.from(bytes)
+    .toString('base64')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/g, '');
+}
+
+async function signAccessJwt(overrides: Record<string, unknown> = {}, kid = 'test-kid-1'): Promise<string> {
+  const now = Math.floor(Date.now() / 1000);
+  const header = b64url(JSON.stringify({ alg: 'RS256', typ: 'JWT', kid }));
+  const payload = b64url(
+    JSON.stringify({
+      aud: [ACCESS_AUD],
+      iss: `https://${TEAM_DOMAIN}`,
+      exp: now + 300,
+      nbf: now - 10,
+      email: 'operator@example.com',
+      sub: 'user-1',
+      ...overrides,
+    }),
+  );
+  const sig = await webcrypto.subtle.sign(
+    'RSASSA-PKCS1-v1_5',
+    keyPair.privateKey,
+    new TextEncoder().encode(`${header}.${payload}`),
+  );
+  return `${header}.${payload}.${b64url(new Uint8Array(sig))}`;
+}
+
+function makeEnv(overrides: Partial<WorkerEnv> = {}): WorkerEnv {
+  return {
+    ASSETS: {
+      fetch: vi.fn(async (req: RequestInfo | URL) => {
+        const u = typeof req === 'string' ? req : req instanceof URL ? req.toString() : req.url;
+        return new Response(`asset:${new URL(u).pathname}`, { status: 200 });
+      }),
+    },
+    CORE_API_ORIGIN: UPSTREAM_ORIGIN,
+    ORIGIN_AUTH_SECRET: ORIGIN_SECRET,
+    CF_ACCESS_TEAM_DOMAIN: TEAM_DOMAIN,
+    CF_ACCESS_AUD: ACCESS_AUD,
+    ALLOWED_OPERATOR_EMAIL: 'operator@example.com',
+    ALLOWED_ORIGINS: STAGING_BASE,
+    JWKS_FETCHER: vi.fn(async () => new Response(JSON.stringify({ keys: [publicJwk] }), { status: 200 })),
+    UPSTREAM_FETCHER: vi.fn(async () =>
+      new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json',
+          'Set-Cookie': 'JSESSIONID=leak; Path=/',
+          Server: 'railway-internal',
+          'X-Powered-By': 'Spring',
+        },
+      }),
+    ),
+    ...overrides,
+  };
+}
+
+describe('Cloudflare Worker API Gateway', () => {
+  beforeAll(async () => {
+    keyPair = (await webcrypto.subtle.generateKey(
+      {
+        name: 'RSASSA-PKCS1-v1_5',
+        modulusLength: 2048,
+        publicExponent: new Uint8Array([1, 0, 1]),
+        hash: 'SHA-256',
+      },
+      true,
+      ['sign', 'verify'],
+    )) as CryptoKeyPair;
+    const exported = await webcrypto.subtle.exportKey('jwk', keyPair.publicKey);
+    publicJwk = { ...exported, kid: 'test-kid-1', alg: 'RS256', use: 'sig' };
+  });
+
+  beforeEach(() => {
+    clearGatewayCachesForTests();
+  });
+
+  it('preserves static assets and SPA routing without requiring API auth', async () => {
+    const env = makeEnv();
+    const res = await handleWorkerRequest(new Request(`${STAGING_BASE}/monitor`), env);
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe('asset:/monitor');
+    expect(env.UPSTREAM_FETCHER).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when ALLOWED_OPERATOR_EMAIL is missing or invalid', async () => {
+    const missingEnv = makeEnv({ ALLOWED_OPERATOR_EMAIL: '' });
+    const res1 = await handleWorkerRequest(new Request(`${STAGING_BASE}/api/v1/system/status`), missingEnv);
+    expect(res1.status).toBe(503);
+
+    const invalidEnv = makeEnv({ ALLOWED_OPERATOR_EMAIL: 'not-an-email' });
+    const res2 = await handleWorkerRequest(new Request(`${STAGING_BASE}/api/v1/system/status`), invalidEnv);
+    expect(res2.status).toBe(503);
+  });
+
+  it('rejects missing, invalid, expired, wrong-claims, and wrong-operator Access authentication', async () => {
+    const env = makeEnv();
+
+    const missing = await handleWorkerRequest(new Request(`${STAGING_BASE}/api/v1/system/status`), env);
+    expect(missing.status).toBe(401);
+
+    const invalid = await handleWorkerRequest(
+      new Request(`${STAGING_BASE}/api/v1/system/status`, {
+        headers: { 'Cf-Access-Jwt-Assertion': 'not.a.jwt' },
+      }),
+      env,
+    );
+    expect(invalid.status).toBe(401);
+
+    const expiredJwt = await signAccessJwt({ exp: Math.floor(Date.now() / 1000) - 60 });
+    expect(
+      (
+        await handleWorkerRequest(
+          new Request(`${STAGING_BASE}/api/v1/system/status`, {
+            headers: { 'Cf-Access-Jwt-Assertion': expiredJwt },
+          }),
+          env,
+        )
+      ).status,
+    ).toBe(401);
+
+    const wrongIssJwt = await signAccessJwt({ iss: 'https://evil.cloudflareaccess.com' });
+    expect(
+      (
+        await handleWorkerRequest(
+          new Request(`${STAGING_BASE}/api/v1/system/status`, {
+            headers: { 'Cf-Access-Jwt-Assertion': wrongIssJwt },
+          }),
+          env,
+        )
+      ).status,
+    ).toBe(401);
+
+    const wrongAudJwt = await signAccessJwt({ aud: ['other-aud'] });
+    expect(
+      (
+        await handleWorkerRequest(
+          new Request(`${STAGING_BASE}/api/v1/system/status`, {
+            headers: { 'Cf-Access-Jwt-Assertion': wrongAudJwt },
+          }),
+          env,
+        )
+      ).status,
+    ).toBe(401);
+
+    const wrongOperatorJwt = await signAccessJwt({ email: 'other@example.com' });
+    const forbidden = await handleWorkerRequest(
+      new Request(`${STAGING_BASE}/api/v1/system/status`, {
+        headers: { 'Cf-Access-Jwt-Assertion': wrongOperatorJwt },
+      }),
+      env,
+    );
+    expect(forbidden.status).toBe(403);
+  });
+
+  it('forwards authorized requests, strips spoofed/infra headers, injects origin secret, and blocks upstream redirects', async () => {
+    const env = makeEnv();
+    const jwt = await signAccessJwt();
+    const req = new Request(`${STAGING_BASE}/api/v1/simulation/campus`, {
+      method: 'GET',
+      headers: {
+        'Cf-Access-Jwt-Assertion': jwt,
+        'X-EnergyIQ-Origin-Auth': 'spoofed-secret',
+        'X-Forwarded-Host': 'evil.example',
+        Cookie: 'CF_Authorization=secret-cookie; other=1',
+        Authorization: 'Bearer browser-token',
+        'X-Session-Id': 's-valid_session_1234',
+        'X-Correlation-Id': 'corr-12345678',
+      },
+    });
+
+    const res = await handleWorkerRequest(req, env);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Cache-Control')).toBe('no-store');
+    expect(res.headers.has('Set-Cookie')).toBe(false);
+    expect(res.headers.has('Server')).toBe(false);
+    expect(res.headers.has('X-Powered-By')).toBe(false);
+
+    const upstreamMock = env.UPSTREAM_FETCHER as ReturnType<typeof vi.fn>;
+    expect(upstreamMock).toHaveBeenCalledTimes(1);
+    const [calledUrl, calledInit] = upstreamMock.mock.calls[0] as [string, RequestInit];
+    expect(calledUrl).toBe(`${UPSTREAM_ORIGIN}/api/v1/simulation/campus`);
+
+    const sentHeaders = calledInit.headers as Headers;
+    expect(sentHeaders.get('X-EnergyIQ-Origin-Auth')).toBe(ORIGIN_SECRET);
+    expect(sentHeaders.get('X-Session-Id')).toBe('s-valid_session_1234');
+    expect(sentHeaders.get('X-Correlation-Id')).toBe('corr-12345678');
+    expect(sentHeaders.has('Cookie')).toBe(false);
+    expect(sentHeaders.has('Authorization')).toBe(false);
+    expect(sentHeaders.has('Cf-Access-Jwt-Assertion')).toBe(false);
+    expect(sentHeaders.has('X-Forwarded-Host')).toBe(false);
+
+    const redirectEnv = makeEnv({
+      UPSTREAM_FETCHER: vi.fn(async () =>
+        new Response(null, { status: 302, headers: { Location: 'https://evil.example/steal' } }),
+      ),
+    });
+    const redirectRes = await handleWorkerRequest(
+      new Request(`${STAGING_BASE}/api/v1/campus`, { headers: { 'Cf-Access-Jwt-Assertion': jwt } }),
+      redirectEnv,
+    );
+    expect(redirectRes.status).toBe(502);
+  });
+
+  it('preserves supported query parameters for assets and lighting zones and rejects invalid params', async () => {
+    const env = makeEnv();
+    const jwt = await signAccessJwt();
+    const upstreamMock = env.UPSTREAM_FETCHER as ReturnType<typeof vi.fn>;
+
+    const assetsRes = await handleWorkerRequest(
+      new Request(`${STAGING_BASE}/api/v1/assets?category=SOLAR_PV&ignored=1`, {
+        headers: { 'Cf-Access-Jwt-Assertion': jwt },
+      }),
+      env,
+    );
+    expect(assetsRes.status).toBe(200);
+    expect(upstreamMock.mock.calls[0][0]).toBe(`${UPSTREAM_ORIGIN}/api/v1/assets?category=SOLAR_PV`);
+
+    const zonesRes = await handleWorkerRequest(
+      new Request(`${STAGING_BASE}/api/v1/lighting/zones?assetId=bld-library&scope=all`, {
+        headers: { 'Cf-Access-Jwt-Assertion': jwt },
+      }),
+      env,
+    );
+    expect(zonesRes.status).toBe(200);
+    expect(upstreamMock.mock.calls[1][0]).toBe(`${UPSTREAM_ORIGIN}/api/v1/lighting/zones?assetId=bld-library&scope=all`);
+
+    const badZoneRes = await handleWorkerRequest(
+      new Request(`${STAGING_BASE}/api/v1/lighting/zones?scope=invalid`, {
+        headers: { 'Cf-Access-Jwt-Assertion': jwt },
+      }),
+      env,
+    );
+    expect(badZoneRes.status).toBe(400);
+  });
+
+  it('blocks unapproved routes, legacy lighting, fixtures, actuator, unapproved methods, and path traversal', async () => {
+    const env = makeEnv();
+    const jwt = await signAccessJwt();
+
+    for (const path of [
+      '/api/v1/simulation/ev/fixture',
+      '/api/v1/simulation/lighting',
+      '/api/v1/actuator/prometheus',
+      '/api/v1/unknown',
+    ]) {
+      const res = await handleWorkerRequest(
+        new Request(`${STAGING_BASE}${path}`, { headers: { 'Cf-Access-Jwt-Assertion': jwt } }),
+        env,
+      );
+      expect(res.status).toBe(403);
+    }
+
+    const delRes = await handleWorkerRequest(
+      new Request(`${STAGING_BASE}/api/v1/campus`, {
+        method: 'DELETE',
+        headers: { 'Cf-Access-Jwt-Assertion': jwt },
+      }),
+      env,
+    );
+    expect(delRes.status).toBe(405);
+
+    const traversal = await handleWorkerRequest(
+      new Request(`${STAGING_BASE}/api/v1/assets/..%2factuator`, {
+        headers: { 'Cf-Access-Jwt-Assertion': jwt },
+      }),
+      env,
+    );
+    expect(traversal.status).toBe(400);
+
+    const wsRes = await handleWorkerRequest(new Request(`${STAGING_BASE}/ws/v1/simulation/campus`), env);
+    expect(wsRes.status).toBe(426);
+  });
+
+  it('rejects cross-origin state-changing requests, supports configured custom domains, and enforces streaming 16 KiB limit without Content-Length', async () => {
+    const env = makeEnv({ ALLOWED_ORIGINS: 'https://twin.example.com' });
+    const jwt = await signAccessJwt();
+
+    const crossOrigin = await handleWorkerRequest(
+      new Request('https://twin.example.com/api/v1/simulation/campus', {
+        method: 'PUT',
+        headers: {
+          'Cf-Access-Jwt-Assertion': jwt,
+          Origin: 'https://evil.example',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ season: 'FALL' }),
+      }),
+      env,
+    );
+    expect(crossOrigin.status).toBe(403);
+
+    const customOriginOk = await handleWorkerRequest(
+      new Request('https://twin.example.com/api/v1/simulation/campus', {
+        method: 'PUT',
+        headers: {
+          'Cf-Access-Jwt-Assertion': jwt,
+          Origin: 'https://twin.example.com',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ season: 'FALL' }),
+      }),
+      env,
+    );
+    expect(customOriginOk.status).toBe(200);
+
+    // Streamed >16 KiB payload without Content-Length header
+    const chunkedStream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(10 * 1024));
+        controller.enqueue(new Uint8Array(8 * 1024));
+        controller.close();
+      },
+    });
+    const oversized = await handleWorkerRequest(
+      new Request('https://twin.example.com/api/v1/simulation/campus', {
+        method: 'PUT',
+        headers: {
+          'Cf-Access-Jwt-Assertion': jwt,
+          Origin: 'https://twin.example.com',
+          'Content-Type': 'application/json',
+        },
+        body: chunkedStream,
+        // @ts-expect-error duplex required by Node undici Request for ReadableStream bodies
+        duplex: 'half',
+      }),
+      env,
+    );
+    expect(oversized.status).toBe(413);
+  });
+
+  it('enforces bounded rate limiting and JWKS unknown-kid refresh cooldown', async () => {
+    const env = makeEnv({ RATE_LIMIT_MAX_REQUESTS: '2' });
+    const jwt = await signAccessJwt();
+
+    expect((await handleWorkerRequest(new Request(`${STAGING_BASE}/api/v1/campus`, { headers: { 'Cf-Access-Jwt-Assertion': jwt } }), env)).status).toBe(200);
+    expect((await handleWorkerRequest(new Request(`${STAGING_BASE}/api/v1/campus`, { headers: { 'Cf-Access-Jwt-Assertion': jwt } }), env)).status).toBe(200);
+    const limited = await handleWorkerRequest(new Request(`${STAGING_BASE}/api/v1/campus`, { headers: { 'Cf-Access-Jwt-Assertion': jwt } }), env);
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get('Retry-After')).toBeTruthy();
+
+    clearGatewayCachesForTests();
+    const jwksMock = vi.fn(async () => new Response(JSON.stringify({ keys: [publicJwk] }), { status: 200 }));
+    const cooldownEnv = makeEnv({ JWKS_FETCHER: jwksMock });
+
+    const unknownKid1 = await signAccessJwt({}, 'unknown-kid-1');
+    const unknownKid2 = await signAccessJwt({}, 'unknown-kid-2');
+    await handleWorkerRequest(new Request(`${STAGING_BASE}/api/v1/campus`, { headers: { 'Cf-Access-Jwt-Assertion': unknownKid1 } }), cooldownEnv);
+    await handleWorkerRequest(new Request(`${STAGING_BASE}/api/v1/campus`, { headers: { 'Cf-Access-Jwt-Assertion': unknownKid2 } }), cooldownEnv);
+    // Initial fetch + at most 1 forced refresh within 30s cooldown
+    expect(jwksMock).toHaveBeenCalledTimes(2);
+  });
+});

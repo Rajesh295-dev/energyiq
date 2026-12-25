@@ -33,9 +33,18 @@ export class ApiRequestError extends Error {
   }
 }
 
+export function isSameOriginApiMode(): boolean {
+  return import.meta.env.VITE_API_BASE_URL?.trim().toLowerCase() === 'same-origin';
+}
+
 export function resolveApiBaseUrl(): string {
   const configured = import.meta.env.VITE_API_BASE_URL?.trim();
   if (configured) {
+    if (configured.toLowerCase() === 'same-origin') {
+      return typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin.replace(/\/+$/, '')
+        : '';
+    }
     return configured.replace(/\/+$/, '');
   }
   if (import.meta.env.DEV) {
@@ -113,6 +122,7 @@ async function requestJson<T>(
       method,
       headers,
       body,
+      credentials: 'same-origin',
       signal: options.signal,
     });
   } catch {

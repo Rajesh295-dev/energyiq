@@ -46,6 +46,12 @@ jobs:
         env:
           VITE_API_BASE_URL: https://api.energyiq.invalid
         run: npm run build
+      - name: Cloudflare gateway build and dry-run
+        env:
+          VITE_API_BASE_URL: same-origin
+        run: |
+          npm run build
+          npx --no-install wrangler deploy --dry-run
 
   core-api:
     name: Core API Tests & PostgreSQL 16 IT
