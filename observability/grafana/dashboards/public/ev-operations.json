@@ -9,10 +9,10 @@
   ],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 1,
-  "refresh": "15s",
+  "version": 2,
+  "refresh": "5s",
   "time": {
-    "from": "now-1h",
+    "from": "now-15m",
     "to": "now"
   },
   "editable": false,
@@ -20,7 +20,7 @@
     {
       "id": 1,
       "type": "stat",
-      "title": "Total EV Power (kW)",
+      "title": "EV Charging Power",
       "description": "",
       "datasource": {
         "type": "prometheus",
@@ -30,7 +30,7 @@
         "x": 0,
         "y": 0,
         "w": 6,
-        "h": 4
+        "h": 3
       },
       "targets": [
         {
@@ -82,7 +82,7 @@
         "x": 6,
         "y": 0,
         "w": 6,
-        "h": 4
+        "h": 3
       },
       "targets": [
         {
@@ -124,7 +124,7 @@
     {
       "id": 3,
       "type": "stat",
-      "title": "Total Waiting Vehicles",
+      "title": "Waiting Vehicles",
       "description": "",
       "datasource": {
         "type": "prometheus",
@@ -134,7 +134,7 @@
         "x": 12,
         "y": 0,
         "w": 6,
-        "h": 4
+        "h": 3
       },
       "targets": [
         {
@@ -186,7 +186,7 @@
         "x": 18,
         "y": 0,
         "w": 6,
-        "h": 4
+        "h": 3
       },
       "targets": [
         {
@@ -228,7 +228,7 @@
     {
       "id": 5,
       "type": "timeseries",
-      "title": "EV Charging Power & Waiting Queues by Hub",
+      "title": "EV Power & Queues by Hub",
       "description": "",
       "datasource": {
         "type": "prometheus",
@@ -236,9 +236,9 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 4,
+        "y": 3,
         "w": 12,
-        "h": 8
+        "h": 6
       },
       "targets": [
         {
@@ -295,7 +295,7 @@
     {
       "id": 6,
       "type": "timeseries",
-      "title": "EV Lifecycle Status Distribution (Global Agg)",
+      "title": "EV Lifecycle Distribution",
       "description": "",
       "datasource": {
         "type": "prometheus",
@@ -303,9 +303,9 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 4,
+        "y": 3,
         "w": 12,
-        "h": 8
+        "h": 6
       },
       "targets": [
         {
@@ -347,7 +347,7 @@
     {
       "id": 7,
       "type": "timeseries",
-      "title": "EV Arrivals, Departures & Curtailment Events (/min)",
+      "title": "Arrivals, Departures & Curtailment (/min)",
       "description": "",
       "datasource": {
         "type": "prometheus",
@@ -355,24 +355,24 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 12,
+        "y": 9,
         "w": 24,
-        "h": 7
+        "h": 6
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "60 * rate(energyiq_ev_arrivals_total[5m])",
+          "expr": "60 * rate(energyiq_ev_arrivals_total[1m])",
           "legendFormat": "Arrivals/min"
         },
         {
           "refId": "B",
-          "expr": "60 * rate(energyiq_ev_departures_total[5m])",
+          "expr": "60 * rate(energyiq_ev_departures_total[1m])",
           "legendFormat": "Departures/min"
         },
         {
           "refId": "C",
-          "expr": "60 * sum by (reason) (rate(energyiq_ev_curtailments_total[5m]))",
+          "expr": "60 * sum by (reason) (rate(energyiq_ev_curtailments_total[1m]))",
           "legendFormat": "Curtail {{reason}}/min"
         }
       ],
@@ -404,6 +404,38 @@
         "tooltip": {
           "mode": "multi"
         }
+      }
+    },
+    {
+      "id": 8,
+      "type": "logs",
+      "title": "EV Operations Event Stream (Sanitized)",
+      "description": "Sanitized, allowlisted domain events from Loki (zero session IDs, IPs, credentials, or raw container logs).",
+      "datasource": {
+        "type": "loki",
+        "uid": "energyiq-loki"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 15,
+        "w": 24,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "{stream=\"public_events\", channel=\"ev-operations\"}"
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "showLabels": false,
+        "showCommonLabels": false,
+        "wrapLogMessage": true,
+        "prettifyLogMessage": false,
+        "enableLogDetails": false,
+        "dedupStrategy": "none",
+        "sortOrder": "Descending"
       }
     }
   ]

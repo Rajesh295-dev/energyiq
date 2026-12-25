@@ -40,6 +40,59 @@
   --eiq-shadow-md: 0 4px 16px rgba(24, 34, 24, 0.08);
 }
 
+/* Monitor-Scoped Grafana-Compatible Dark Workspace Tokens (independent of Day/Night simulation state) */
+.eiq-monitor-dark {
+  --mon-bg: #111217;
+  --mon-bar-bg: #14161d;
+  --mon-surface: #181b1f;
+  --mon-surface-elevated: #1f2329;
+  --mon-surface-hover: #262b33;
+  --mon-border: #2c323d;
+  --mon-border-subtle: #22262e;
+  --mon-ink: #e6edf3;
+  --mon-ink-secondary: #c7d0d9;
+  --mon-ink-muted: #8e98a4;
+  --mon-green: #3fb950;
+  --mon-green-bg: rgba(63, 185, 80, 0.14);
+  --mon-green-border: rgba(63, 185, 80, 0.36);
+  --mon-emerald: #34d399;
+  --mon-emerald-bg: rgba(52, 211, 153, 0.14);
+  --mon-emerald-border: rgba(52, 211, 153, 0.36);
+  --mon-blue: #58a6ff;
+  --mon-orange: #ff9830;
+  --mon-amber: #f0b429;
+  --mon-amber-bg: rgba(240, 180, 41, 0.13);
+  --mon-amber-border: rgba(240, 180, 41, 0.36);
+  --mon-red: #f85149;
+  --mon-red-bg: rgba(248, 81, 73, 0.14);
+  --mon-red-border: rgba(248, 81, 73, 0.36);
+  --mon-purple: #a78bfa;
+  --mon-purple-bg: rgba(167, 139, 250, 0.14);
+  --mon-purple-border: rgba(167, 139, 250, 0.36);
+  --mon-grid: #262b33;
+  --mon-grid-zero: #3a414d;
+  --mon-track: #262b33;
+  --mon-shadow: 0 1px 2px rgba(0, 0, 0, 0.32);
+  color-scheme: dark;
+}
+
+/* Scope dark surface/status tokens for SystemStatusPanel inside Monitor -> System Health */
+.eiq-monitor-dark .eiq-status-dark {
+  --eiq-bg: var(--mon-bg);
+  --eiq-surface: var(--mon-surface);
+  --eiq-surface-muted: var(--mon-surface-hover);
+  --eiq-border: var(--mon-border);
+  --eiq-border-strong: var(--mon-border);
+  --eiq-ink: var(--mon-ink);
+  --eiq-ink-muted: var(--mon-ink-muted);
+  --eiq-up: var(--mon-green);
+  --eiq-up-bg: var(--mon-green-bg);
+  --eiq-degraded: var(--mon-amber);
+  --eiq-degraded-bg: var(--mon-amber-bg);
+  --eiq-down: var(--mon-red);
+  --eiq-down-bg: var(--mon-red-bg);
+}
+
 @layer base {
   html {
     background-color: var(--eiq-bg);

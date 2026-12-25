@@ -104,7 +104,7 @@ describe('Cloud same-origin API, polling fallback, and Grafana guard', () => {
           title: 'Campus Energy',
           category: 'Energy & Grid',
           description: 'Desc',
-          publicPath: '/public-dashboards/e1900001000040008000000000000001?kiosk&theme=light',
+          publicPath: '/public-dashboards/e1900001000040008000000000000001?kiosk&theme=dark',
         }}
         catalog={{
           schemaVersion: '1.0.0',
@@ -138,7 +138,7 @@ describe('Cloud same-origin API, polling fallback, and Grafana guard', () => {
           title: 'Campus Energy',
           category: 'Energy & Grid',
           description: 'Desc',
-          publicPath: '/public-dashboards/e1900001000040008000000000000001?kiosk&theme=light',
+          publicPath: '/public-dashboards/e1900001000040008000000000000001?kiosk&theme=dark',
         }}
         catalog={{
           schemaVersion: '1.0.0',

@@ -420,21 +420,24 @@ describe('Phase 3A EV twin homepage, Monitor page, inline accordion & fixture ho
     expect(await screen.findByTestId('monitor-page')).toBeInTheDocument();
   });
 
-  it('shows Monitor page with full chart & all 26 charging ports, preserves Operations, and displays fixture banner only when active', async () => {
+  it('shows Monitor page with full chart & all 26 charging ports, removes Operations from nav, and displays fixture banner only when active', async () => {
     mockFetch(makeSim(true));
     const user = userEvent.setup();
     renderApp('/monitor');
 
     expect(await screen.findByTestId('ev-fixture-banner')).toBeInTheDocument();
     expect(await screen.findByTestId('monitor-page')).toBeInTheDocument();
+    await user.click(screen.getByTestId('monitor-tab-twin'));
+    expect(screen.getByText(/Visitor Session Scope/i)).toBeInTheDocument();
     expect(screen.getByTestId('campus-energy-full')).toBeInTheDocument();
     expect(screen.getByTestId('monitor-hub-ev-west-hub')).toBeInTheDocument();
     expect(screen.getByTestId('monitor-hub-ev-south-hub')).toBeInTheDocument();
     expect(screen.getAllByTestId(/^port-tile-/)).toHaveLength(26);
 
-    // Operations route preserved
-    await user.click(screen.getByRole('link', { name: 'Operations' }));
-    expect(await screen.findByRole('heading', { name: /Platform Operations/i })).toBeInTheDocument();
+    // Primary nav omits Operations; System Health tab preserves readiness view
+    expect(screen.queryByRole('link', { name: 'Operations' })).not.toBeInTheDocument();
+    await user.click(screen.getByTestId('monitor-tab-system-health'));
+    expect(await screen.findByRole('heading', { name: /System Readiness/i })).toBeInTheDocument();
   });
 
   it('renders synchronized vehicle markers in the accessible 2D fallback', () => {

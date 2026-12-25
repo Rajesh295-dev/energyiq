@@ -198,19 +198,29 @@ describe('EnergyIQ Phase 1 Foundation UI', () => {
       expect(screen.getByText(/10% – 95%/)).toBeInTheDocument();
     });
 
-    // Verify Operations page retains degraded-mode status panel
-    await userEvent.click(screen.getByRole('link', { name: 'Operations' }));
+    // Primary navigation retains Campus, Assets, and Monitor, with Operations removed
+    expect(screen.getByRole('link', { name: 'Campus' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Assets' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Monitor' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Operations' })).not.toBeInTheDocument();
+
+    // Verify Monitor -> System Health retains degraded-mode status panel
+    await userEvent.click(screen.getByRole('link', { name: 'Monitor' }));
+    await userEvent.click(await screen.findByTestId('monitor-tab-system-health'));
     await waitFor(() => {
       expect(screen.getAllByText('DEGRADED').length).toBeGreaterThanOrEqual(2);
     });
     expect(fetchMock).toHaveBeenCalled();
   });
 
-  it('shows accessible error state with retry when backend is unreachable', async () => {
+  it('redirects /operations to Monitor System Health and shows accessible error state with retry when backend is unreachable', async () => {
     vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'));
     renderApp('/operations');
 
     await waitFor(() => {
+      expect(window.location.pathname).toBe('/monitor');
+      expect(window.location.search).toBe('?tab=system-health');
+      expect(screen.getByTestId('monitor-tab-system-health')).toHaveAttribute('aria-selected', 'true');
       expect(screen.getByText('Core backend unreachable')).toBeInTheDocument();
     });
     expect(screen.getAllByRole('button', { name: 'Retry' }).length).toBeGreaterThanOrEqual(1);

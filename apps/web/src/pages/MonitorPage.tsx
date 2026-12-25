@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient, ApiRequestError } from '../lib/api/client';
 import type {
@@ -22,9 +22,12 @@ import type { TelemetryStreamStatus } from '../features/campus-twin/lib/useCampu
 import { useRendererMetrics } from '../features/campus-twin/lib/rendererMetrics';
 import { buildDefaultSyncPayload } from '../features/campus-twin/lib/visitorEnv';
 import type { AppRoute } from '../app/useAppRoute';
+import { isLegacyOperationsPath } from '../app/useAppRoute';
 import { EvHubMatrixCard } from '../features/monitor/EvHubMatrixCard';
 import { GrafanaDashboardPanel } from '../features/monitor/GrafanaDashboardPanel';
+import { resolveGrafanaEmbedState } from '../features/monitor/grafanaEmbed';
 import { RendererDiagnosticsTab } from '../features/monitor/RendererDiagnosticsTab';
+import { SystemStatusPanel } from '../features/status/SystemStatusPanel';
 
 type MonitorTabId = 'twin' | 'campus-energy' | 'ev-operations' | 'system-health' | 'renderer';
 
@@ -44,7 +47,7 @@ const FALLBACK_PUBLIC_DASHBOARDS: Record<
     category: 'Energy & Grid',
     description:
       'Prometheus-backed global campus demand, solar PV generation, net grid import, and energy balance drift.',
-    publicPath: '/public-dashboards/e1900001000040008000000000000001?kiosk&theme=light',
+    publicPath: '/public-dashboards/e1900001000040008000000000000001?kiosk&theme=dark',
   },
   'ev-operations': {
     id: 'ev-operations',
@@ -52,7 +55,7 @@ const FALLBACK_PUBLIC_DASHBOARDS: Record<
     category: 'EV Fleet',
     description:
       'Charging demand by hub, waiting queues, active vehicle states, arrivals, departures, and curtailments.',
-    publicPath: '/public-dashboards/e1900002000040008000000000000002?kiosk&theme=light',
+    publicPath: '/public-dashboards/e1900002000040008000000000000002?kiosk&theme=dark',
   },
   'system-health': {
     id: 'system-health',
@@ -60,17 +63,29 @@ const FALLBACK_PUBLIC_DASHBOARDS: Record<
     category: 'Platform SLA',
     description:
       'Service availability, telemetry freshness, aggregate throughput/p95 latency, and active session concurrency.',
-    publicPath: '/public-dashboards/e1900003000040008000000000000003?kiosk&theme=light',
+    publicPath: '/public-dashboards/e1900003000040008000000000000003?kiosk&theme=dark',
   },
 };
 
 const MONITOR_TABS: Array<{ id: MonitorTabId; label: string }> = [
-  { id: 'twin', label: 'Live Twin & EV' },
+  { id: 'system-health', label: 'System Health' },
   { id: 'campus-energy', label: 'Campus Energy' },
   { id: 'ev-operations', label: 'EV Operations' },
-  { id: 'system-health', label: 'System Health' },
+  { id: 'twin', label: 'Live Twin & EV' },
   { id: 'renderer', label: '3D Renderer' },
 ];
+
+function resolveInitialMonitorTab(): MonitorTabId {
+  if (typeof window === 'undefined') return 'system-health';
+  const requested = new URLSearchParams(window.location.search).get('tab');
+  if (requested && MONITOR_TABS.some((t) => t.id === requested)) {
+    return requested as MonitorTabId;
+  }
+  if (isLegacyOperationsPath(window.location.pathname)) {
+    return 'system-health';
+  }
+  return 'system-health';
+}
 
 const LIFECYCLE_FILTERS: Array<'ALL' | EvLifecycleStatus> = [
   'ALL',
@@ -84,9 +99,47 @@ const LIFECYCLE_FILTERS: Array<'ALL' | EvLifecycleStatus> = [
   'EXITED',
 ];
 
+function FullscreenIcon({ active }: { active: boolean }) {
+  return active ? (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path
+        d="M6 2.5v3.5H2.5M10 2.5v3.5h3.5M6 13.5V10H2.5M10 13.5V10h3.5"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  ) : (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path
+        d="M2.5 6V2.5H6M13.5 6V2.5H10M2.5 10v3.5H6M13.5 10v3.5H10"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function ExternalLinkIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path
+        d="M9.5 2.5h4v4M13.5 2.5 7 9M6.5 4H3.5a1 1 0 0 0-1 1v7.5a1 1 0 0 0 1 1H11a1 1 0 0 0 1-1v-3"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 /**
  * Full-width operational `/monitor` workspace uniting interactive React EV/port inspection
- * and browser-local 3D diagnostics with public-safe Grafana OSS Light-Theme dashboards.
+ * and browser-local 3D diagnostics with public-safe Grafana OSS dark-theme dashboards.
  */
 export function MonitorPage({
   telemetryStatus = 'LIVE',
@@ -95,7 +148,10 @@ export function MonitorPage({
 }: MonitorPageProps) {
   const rendererMetrics = useRendererMetrics();
   const queryClient = useQueryClient();
-  const [activeTab, setActiveTab] = useState<MonitorTabId>('twin');
+  const workspaceRef = useRef<HTMLDivElement | null>(null);
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const [activeTab, setActiveTab] = useState<MonitorTabId>(resolveInitialMonitorTab);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | EvLifecycleStatus>('ALL');
@@ -151,6 +207,22 @@ export function MonitorPage({
     });
   }, [sim]);
 
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onPopState = () => {
+      setActiveTab(resolveInitialMonitorTab());
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
   const filteredVehicles = useMemo(() => {
     const vehicles = evSim?.vehicles ?? [];
     const term = searchQuery.trim().toLowerCase();
@@ -166,125 +238,180 @@ export function MonitorPage({
     });
   }, [evSim?.vehicles, hubFilter, searchQuery, statusFilter]);
 
-  if (simQuery.isLoading && !sim) {
-    return (
-      <div className="mx-auto w-[95%] max-w-[1680px] px-4 py-10 sm:px-6">
-        <LoadingState label="Loading campus energy & EV telemetry monitor…" />
-      </div>
-    );
-  }
-
-  if (simQuery.error && !sim) {
-    return (
-      <div className="mx-auto w-[95%] max-w-[1680px] px-4 py-10 sm:px-6">
-        <ErrorPanel
-          title="Unable to load campus monitor"
-          message={simQuery.error.message}
-          correlationId={simQuery.error instanceof ApiRequestError ? simQuery.error.correlationId : undefined}
-          onRetry={() => void simQuery.refetch()}
-        />
-      </div>
-    );
-  }
-
-  if (!sim) return null;
-
   const selectedVehicle: EvVehicleStateDto | null =
     selectedVehicleId && evSim
       ? evSim.vehicles.find((v) => v.vehicleId === selectedVehicleId) ?? null
       : null;
 
   const resolveDescriptor = (id: 'campus-energy' | 'ev-operations' | 'system-health'): PublicDashboardDescriptor =>
-    dashboardsQuery.data?.publicDashboards.find((d) => d.id === id) ?? FALLBACK_PUBLIC_DASHBOARDS[id];
+    dashboardsQuery.data?.publicDashboards?.find((d) => d.id === id) ?? FALLBACK_PUBLIC_DASHBOARDS[id];
+
+  const toggleFullscreen = async () => {
+    const el = workspaceRef.current;
+    if (!el || typeof document === 'undefined') return;
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else if (typeof el.requestFullscreen === 'function') {
+        await el.requestFullscreen();
+      }
+    } catch {
+      // Ignore browser fullscreen permission restrictions
+    }
+  };
+
+  const handleTabKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const idx = MONITOR_TABS.findIndex((t) => t.id === activeTab);
+    if (idx < 0) return;
+    let nextIdx = -1;
+    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % MONITOR_TABS.length;
+    else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + MONITOR_TABS.length) % MONITOR_TABS.length;
+    else if (e.key === 'Home') nextIdx = 0;
+    else if (e.key === 'End') nextIdx = MONITOR_TABS.length - 1;
+    if (nextIdx >= 0) {
+      e.preventDefault();
+      setActiveTab(MONITOR_TABS[nextIdx].id);
+      tabRefs.current[nextIdx]?.focus();
+    }
+  };
+
+  const isGrafanaTab =
+    activeTab === 'campus-energy' || activeTab === 'ev-operations' || activeTab === 'system-health';
+  const activeDescriptor = isGrafanaTab ? resolveDescriptor(activeTab) : null;
+  const grafanaEmbed = activeDescriptor
+    ? resolveGrafanaEmbedState(activeDescriptor, dashboardsQuery.data)
+    : null;
 
   return (
     <div
-      className="mx-auto w-[95%] max-w-[1680px] space-y-5 px-2 py-5 sm:px-4"
+      ref={workspaceRef}
+      className="eiq-monitor-dark flex min-h-0 flex-1 flex-col bg-[var(--mon-bg)] text-[var(--mon-ink)]"
       data-testid="monitor-page"
     >
-      {/* Page Title & Live Telemetry Header */}
-      <div className="flex flex-wrap items-end justify-between gap-3 border-b border-[var(--eiq-border)] pb-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[var(--eiq-ink)]">
-            Campus Energy &amp; Observability Monitor
-          </h1>
-          <p className="mt-1 text-sm text-[var(--eiq-ink-muted)]">
-            Interactive visitor-session EV &amp; 26-port inspection paired with global-aggregate Grafana OSS analytics.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="rounded-full border border-[#badcb0] bg-[#d8efcf] px-2.5 py-1 font-bold text-[#17592a]">
-            Stream: {telemetryStatus}
-          </span>
-          <span className="rounded-full border border-[var(--eiq-border)] bg-[var(--eiq-surface)] px-2.5 py-1 font-semibold tabular-nums text-[#3f4b40]">
-            Your Session &middot; Seq #{sim.sequence} &middot; {sim.timeLabel} ({sim.timezoneAbbr ?? sim.timezone})
-          </span>
-        </div>
+      {/* Integrated Dark Observability Workspace Tab Strip (fixed height across all 5 tabs) */}
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-[#22262e] bg-[#14161d] px-3 py-1.5 sm:min-h-[44px] sm:flex-nowrap sm:px-4">
+        <nav
+          aria-label="Monitor sections"
+          role="tablist"
+          onKeyDown={handleTabKeyDown}
+          className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
+          {MONITOR_TABS.map((tab, idx) => {
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                ref={(el) => {
+                  tabRefs.current[idx] = el;
+                }}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                tabIndex={isActive ? 0 : -1}
+                data-testid={`monitor-tab-${tab.id}`}
+                onClick={() => setActiveTab(tab.id)}
+                className={`cursor-pointer whitespace-nowrap rounded-[6px] px-2.5 py-1 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#A3C99A] ${
+                  isActive
+                    ? 'bg-[#293E30] font-semibold text-[#A3C99A]'
+                    : 'bg-transparent font-medium text-[#9fa7b3] hover:bg-[#1e222a] hover:text-[#e6edf3]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </nav>
+
+        {isGrafanaTab && grafanaEmbed?.available ? (
+          <div className="flex w-full shrink-0 items-center justify-between gap-2 text-[11px] text-[#9fa7b3] sm:w-auto sm:justify-end">
+            <span>Aggregated simulation data</span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => void toggleFullscreen()}
+                aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+                title={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+                aria-pressed={isFullscreen}
+                className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded border border-[#2c323d] bg-[#1c2029] text-[#c7d0d9] transition-colors hover:border-[#3e4656] hover:bg-[#252a35] hover:text-white focus-visible:outline-2 focus-visible:outline-[#3fb950]"
+              >
+                <FullscreenIcon active={isFullscreen} />
+              </button>
+              <a
+                href={grafanaEmbed.embedUrl}
+                target="_blank"
+                rel="noreferrer"
+                aria-label="Open in Grafana"
+                title="Open in Grafana"
+                className="inline-flex h-7 w-7 items-center justify-center rounded border border-[#2c323d] bg-[#1c2029] text-[#c7d0d9] no-underline transition-colors hover:border-[#3fb950] hover:bg-[#145a32] hover:text-white focus-visible:outline-2 focus-visible:outline-[#3fb950]"
+              >
+                <ExternalLinkIcon />
+              </a>
+            </div>
+          </div>
+        ) : (
+          <div className="hidden h-7 shrink-0 sm:block" aria-hidden="true" />
+        )}
       </div>
 
-      {/* Monitor Navigation Tabs (Public-Safe Grafana Dashboards + Interactive React Views) */}
-      <nav
-        aria-label="Monitor sections"
-        role="tablist"
-        className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] p-1.5 shadow-[var(--eiq-shadow-sm)]"
-      >
-        {MONITOR_TABS.map((tab) => {
-          const isActive = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              data-testid={`monitor-tab-${tab.id}`}
-              onClick={() => setActiveTab(tab.id)}
-              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors ${
-                isActive
-                  ? 'bg-[#145a32] text-white shadow-sm'
-                  : 'text-[#253126] hover:bg-[#efede2]'
-              }`}
-            >
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
-      </nav>
+      {/* Independent Scrollable Content Area below Persistent Monitor Navigation */}
+      <div className="flex min-h-0 flex-1 flex-col lg:overflow-y-auto">
 
-      {/* Tab 1: Interactive Live Twin & 26-Port EV Inspector (Preserves All Existing Monitor Functionality) */}
-      {activeTab === 'twin' && (
-        <div className="space-y-5" data-testid="monitor-panel-twin">
+      {/* Tab 1: Interactive Live Twin & 26-Port EV Inspector (Session-Specific Telemetry) */}
+      {activeTab === 'twin' && simQuery.isLoading && !sim && (
+        <div className="mx-auto w-[95%] max-w-[1680px] px-4 py-10 sm:px-6">
+          <LoadingState label="Loading campus energy & EV telemetry monitor…" />
+        </div>
+      )}
+      {activeTab === 'twin' && simQuery.error && !sim && (
+        <div className="mx-auto w-[95%] max-w-[1680px] px-4 py-10 sm:px-6">
+          <ErrorPanel
+            title="Unable to load campus monitor"
+            message={simQuery.error.message}
+            correlationId={simQuery.error instanceof ApiRequestError ? simQuery.error.correlationId : undefined}
+            onRetry={() => void simQuery.refetch()}
+          />
+        </div>
+      )}
+      {activeTab === 'twin' && sim && (
+        <div className="mx-auto w-full max-w-[1680px] space-y-4 px-3 py-3 sm:px-5" data-testid="monitor-panel-twin">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--mon-ink-muted)]">
+            <span>
+              <strong className="font-semibold text-[var(--mon-ink)]">Visitor Session Scope</strong> &middot;{' '}
+              {sim.timeLabel} ({sim.timezoneAbbr ?? sim.timezone}) &middot; Isolated to this browser tab (simulated)
+            </span>
+          </div>
           {/* Authoritative 5-KPI Summary Strip */}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-            <div className="rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] p-3.5 shadow-[var(--eiq-shadow-sm)]">
-              <div className="text-[11px] font-medium text-[#556155]">Total Campus Demand</div>
-              <div className="mt-1 text-xl font-bold tabular-nums text-[#1a241b]">{formatKw(sim.campusTotalDemandKw)}</div>
-              <div className="text-[10.5px] text-[#5c685c]">SIMULATED</div>
+            <div className="rounded-md border border-[var(--mon-border)] bg-[var(--mon-surface)] p-3.5 shadow-[var(--mon-shadow)]">
+              <div className="text-[11px] font-medium text-[var(--mon-ink-muted)]">Total Campus Demand</div>
+              <div className="mt-1 text-xl font-bold tabular-nums text-[var(--mon-ink)]">{formatKw(sim.campusTotalDemandKw)}</div>
+              <div className="text-[10.5px] text-[var(--mon-ink-muted)]">SIMULATED</div>
             </div>
-            <div className="rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] p-3.5 shadow-[var(--eiq-shadow-sm)]">
-              <div className="text-[11px] font-medium text-[#556155]">Solar Generation</div>
-              <div className="mt-1 text-xl font-bold tabular-nums text-[#1a7532]">{formatKw(sim.solarGenerationKw)}</div>
-              <div className="text-[10.5px] text-[#5c685c]">{sim.weatherCondition}</div>
+            <div className="rounded-md border border-[var(--mon-border)] bg-[var(--mon-surface)] p-3.5 shadow-[var(--mon-shadow)]">
+              <div className="text-[11px] font-medium text-[var(--mon-ink-muted)]">Solar Generation</div>
+              <div className="mt-1 text-xl font-bold tabular-nums text-[var(--mon-green)]">{formatKw(sim.solarGenerationKw)}</div>
+              <div className="text-[10.5px] text-[var(--mon-ink-muted)]">{sim.weatherCondition}</div>
             </div>
-            <div className="rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] p-3.5 shadow-[var(--eiq-shadow-sm)]">
-              <div className="text-[11px] font-medium text-[#556155]">Net Grid Import</div>
-              <div className="mt-1 text-xl font-bold tabular-nums text-[#b85214]">{formatKw(sim.netGridImportKw)}</div>
-              <div className="text-[10.5px] text-[#5c685c]">Cap {formatKw(sim.gridImportCapacityKw)}</div>
+            <div className="rounded-md border border-[var(--mon-border)] bg-[var(--mon-surface)] p-3.5 shadow-[var(--mon-shadow)]">
+              <div className="text-[11px] font-medium text-[var(--mon-ink-muted)]">Net Grid Import</div>
+              <div className="mt-1 text-xl font-bold tabular-nums text-[var(--mon-orange)]">{formatKw(sim.netGridImportKw)}</div>
+              <div className="text-[10.5px] text-[var(--mon-ink-muted)]">Cap {formatKw(sim.gridImportCapacityKw)}</div>
             </div>
-            <div className="rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] p-3.5 shadow-[var(--eiq-shadow-sm)]">
-              <div className="text-[11px] font-medium text-[#556155]">EV Charging Load</div>
-              <div className="mt-1 text-xl font-bold tabular-nums text-[#145a32]">
+            <div className="rounded-md border border-[var(--mon-border)] bg-[var(--mon-surface)] p-3.5 shadow-[var(--mon-shadow)]">
+              <div className="text-[11px] font-medium text-[var(--mon-ink-muted)]">EV Charging Load</div>
+              <div className="mt-1 text-xl font-bold tabular-nums text-[var(--mon-green)]">
                 {evSim ? `${evSim.totalChargingKw.toFixed(1)} kW` : `${sim.evChargingKw.toFixed(1)} kW`}
               </div>
-              <div className="text-[10.5px] text-[#5c685c] tabular-nums">
+              <div className="text-[10.5px] text-[var(--mon-ink-muted)] tabular-nums">
                 {evSim ? `${evSim.occupiedPorts}/${evSim.totalPorts} ports · ${evSim.waitingCount} wait` : '26 ports'}
               </div>
             </div>
-            <div className="rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] p-3.5 shadow-[var(--eiq-shadow-sm)]">
-              <div className="text-[11px] font-medium text-[#556155]">Balance Reconciliation</div>
-              <div className="mt-1 text-xl font-bold tabular-nums text-[#1a241b]">
+            <div className="rounded-md border border-[var(--mon-border)] bg-[var(--mon-surface)] p-3.5 shadow-[var(--mon-shadow)]">
+              <div className="text-[11px] font-medium text-[var(--mon-ink-muted)]">Balance Reconciliation</div>
+              <div className="mt-1 text-xl font-bold tabular-nums text-[var(--mon-ink)]">
                 {sim.campusDoubleCountErrorKw.toFixed(1)} kW
               </div>
-              <div className="text-[10.5px] text-[#5c685c]">
+              <div className="text-[10.5px] text-[var(--mon-ink-muted)]">
                 EV drift {evSim ? evSim.evEnergyBalanceErrorKw.toFixed(1) : '0.0'} kW
               </div>
             </div>
@@ -296,6 +423,7 @@ export function MonitorPage({
             displayMinutes={sim.timeOfDayMinutes}
             recordedSamples={recordedSamples}
             variant="full"
+            theme="dark"
           />
 
           {/* Full 26-Port EV Hub Matrices (16 Hub A + 10 Hub B) */}
@@ -317,10 +445,10 @@ export function MonitorPage({
             <section
               aria-live="polite"
               data-testid="monitor-selected-vehicle"
-              className="rounded-2xl border border-[#c5dac0] bg-[#eef5ea] p-4 shadow-[var(--eiq-shadow-sm)]"
+              className="rounded-md border border-[var(--mon-green-border)] bg-[var(--mon-green-bg)] p-4 shadow-[var(--mon-shadow)]"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-sm font-bold text-[#1a241b]">
+                <h3 className="text-sm font-bold text-[var(--mon-ink)]">
                   {selectedVehicle.displayLabel} &middot; {selectedVehicle.modelName} (
                   {selectedVehicle.category.replace('_', ' ')})
                 </h3>
@@ -329,7 +457,7 @@ export function MonitorPage({
                     <button
                       type="button"
                       onClick={() => onFocusVehicleInCampus(selectedVehicle.vehicleId)}
-                      className="cursor-pointer rounded-full border border-[#145a32] bg-[#145a32] px-3 py-1 text-xs font-semibold text-white hover:bg-[#114b29]"
+                      className="cursor-pointer rounded border border-[var(--mon-green-border)] bg-[#145a32] px-3 py-1 text-xs font-semibold text-white hover:bg-[#196f3d]"
                     >
                       Follow in 3D Campus
                     </button>
@@ -337,18 +465,18 @@ export function MonitorPage({
                   <button
                     type="button"
                     onClick={() => setSelectedVehicleId(null)}
-                    className="cursor-pointer text-xs font-semibold text-[#1a592d] hover:underline"
+                    className="cursor-pointer text-xs font-semibold text-[var(--mon-green)] hover:underline"
                   >
                     Clear selection
                   </button>
                 </div>
               </div>
-              <div className="mt-2 grid grid-cols-2 gap-3 text-xs sm:grid-cols-5 tabular-nums">
-                <div><span className="text-[#546054]">Status:</span> <strong>{selectedVehicle.status}</strong></div>
-                <div><span className="text-[#546054]">Destination:</span> <strong>{getHubDisplayName(selectedVehicle.destinationHubId)}</strong></div>
-                <div><span className="text-[#546054]">Port / Queue:</span> <strong>{selectedVehicle.assignedPortId ?? (selectedVehicle.queuePosition ? `Q#${selectedVehicle.queuePosition}` : '—')}</strong></div>
-                <div><span className="text-[#546054]">SoC:</span> <strong>{selectedVehicle.currentSocPct.toFixed(1)}% &rarr; {selectedVehicle.targetSocPct.toFixed(0)}%</strong></div>
-                <div><span className="text-[#546054]">Power:</span> <strong>{selectedVehicle.chargingPowerKw.toFixed(1)} kW</strong></div>
+              <div className="mt-2 grid grid-cols-2 gap-3 text-xs text-[var(--mon-ink)] sm:grid-cols-5 tabular-nums">
+                <div><span className="text-[var(--mon-ink-muted)]">Status:</span> <strong>{selectedVehicle.status}</strong></div>
+                <div><span className="text-[var(--mon-ink-muted)]">Destination:</span> <strong>{getHubDisplayName(selectedVehicle.destinationHubId)}</strong></div>
+                <div><span className="text-[var(--mon-ink-muted)]">Port / Queue:</span> <strong>{selectedVehicle.assignedPortId ?? (selectedVehicle.queuePosition ? `Q#${selectedVehicle.queuePosition}` : '—')}</strong></div>
+                <div><span className="text-[var(--mon-ink-muted)]">SoC:</span> <strong>{selectedVehicle.currentSocPct.toFixed(1)}% &rarr; {selectedVehicle.targetSocPct.toFixed(0)}%</strong></div>
+                <div><span className="text-[var(--mon-ink-muted)]">Power:</span> <strong>{selectedVehicle.chargingPowerKw.toFixed(1)} kW</strong></div>
               </div>
             </section>
           )}
@@ -356,9 +484,9 @@ export function MonitorPage({
           {/* Active EV Fleet (Searchable & Filterable) + Recent Lifecycle Events */}
           {evSim && (
             <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
-              <section className="rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] p-4 shadow-[var(--eiq-shadow-sm)] xl:col-span-2">
+              <section className="rounded-md border border-[var(--mon-border)] bg-[var(--mon-surface)] p-4 shadow-[var(--mon-shadow)] xl:col-span-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="text-sm font-bold text-[#1a241b]">
+                  <h2 className="text-sm font-bold text-[var(--mon-ink)]">
                     Active Vehicles ({filteredVehicles.length} of {evSim.vehicles.length})
                   </h2>
                   <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -368,13 +496,13 @@ export function MonitorPage({
                       placeholder="Search EV ID or model..."
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
-                      className="rounded-lg border border-[var(--eiq-border)] bg-[#faf9f4] px-2.5 py-1 text-xs text-[#1a241b] placeholder:text-[#728072]"
+                      className="rounded border border-[var(--mon-border)] bg-[var(--mon-surface-elevated)] px-2.5 py-1 text-xs text-[var(--mon-ink)] placeholder:text-[var(--mon-ink-muted)]"
                     />
                     <select
                       aria-label="Filter by lifecycle status"
                       value={statusFilter}
                       onChange={(e) => setStatusFilter(e.target.value as 'ALL' | EvLifecycleStatus)}
-                      className="rounded-lg border border-[var(--eiq-border)] bg-[#faf9f4] px-2 py-1 text-xs text-[#1a241b]"
+                      className="rounded border border-[var(--mon-border)] bg-[var(--mon-surface-elevated)] px-2 py-1 text-xs text-[var(--mon-ink)]"
                     >
                       {LIFECYCLE_FILTERS.map((st) => (
                         <option key={st} value={st}>
@@ -386,7 +514,7 @@ export function MonitorPage({
                       aria-label="Filter by EV hub"
                       value={hubFilter}
                       onChange={(e) => setHubFilter(e.target.value as 'ALL' | 'ev-west-hub' | 'ev-south-hub')}
-                      className="rounded-lg border border-[var(--eiq-border)] bg-[#faf9f4] px-2 py-1 text-xs text-[#1a241b]"
+                      className="rounded border border-[var(--mon-border)] bg-[var(--mon-surface-elevated)] px-2 py-1 text-xs text-[var(--mon-ink)]"
                     >
                       <option value="ALL">All hubs</option>
                       <option value="ev-west-hub">EV Hub A</option>
@@ -396,8 +524,8 @@ export function MonitorPage({
                 </div>
                 <div className="mt-2 max-h-72 overflow-y-auto">
                   <table className="w-full text-left text-xs">
-                    <thead className="sticky top-0 bg-[var(--eiq-surface)] text-[10.5px] uppercase tracking-wide text-[#5c685c]">
-                      <tr className="border-b border-[#e4e2d6]">
+                    <thead className="sticky top-0 bg-[var(--mon-surface)] text-[10.5px] uppercase tracking-wide text-[var(--mon-ink-muted)]">
+                      <tr className="border-b border-[var(--mon-border)]">
                         <th className="py-1.5 pr-2">ID</th>
                         <th className="py-1.5 pr-2">Model</th>
                         <th className="py-1.5 pr-2">Status</th>
@@ -406,29 +534,29 @@ export function MonitorPage({
                         <th className="py-1.5 text-right">Power</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#efede4] tabular-nums">
+                    <tbody className="divide-y divide-[var(--mon-border-subtle)] tabular-nums">
                       {filteredVehicles.map((v) => (
                         <tr
                           key={v.vehicleId}
                           onClick={() => setSelectedVehicleId(v.vehicleId)}
-                          className={`cursor-pointer transition-colors hover:bg-[#f1f5ed] ${
-                            selectedVehicleId === v.vehicleId ? 'bg-[#e3f1dc]' : ''
+                          className={`cursor-pointer transition-colors hover:bg-[var(--mon-surface-hover)] ${
+                            selectedVehicleId === v.vehicleId ? 'bg-[var(--mon-green-bg)]' : ''
                           }`}
                         >
-                          <td className="py-1.5 pr-2 font-semibold text-[#1a241b]">{v.displayLabel}</td>
-                          <td className="py-1.5 pr-2 text-[#4c584c]">{v.modelName}</td>
-                          <td className="py-1.5 pr-2">{v.status}</td>
-                          <td className="py-1.5 pr-2 text-[#4c584c]">
+                          <td className="py-1.5 pr-2 font-semibold text-[var(--mon-ink)]">{v.displayLabel}</td>
+                          <td className="py-1.5 pr-2 text-[var(--mon-ink-secondary)]">{v.modelName}</td>
+                          <td className="py-1.5 pr-2 text-[var(--mon-ink)]">{v.status}</td>
+                          <td className="py-1.5 pr-2 text-[var(--mon-ink-secondary)]">
                             {getHubDisplayName(v.destinationHubId)}
                             {v.assignedPortId ? ` · ${v.assignedPortId}` : ''}
                           </td>
-                          <td className="py-1.5 pr-2 text-right">{v.currentSocPct.toFixed(0)}%</td>
-                          <td className="py-1.5 text-right font-semibold">{v.chargingPowerKw.toFixed(1)} kW</td>
+                          <td className="py-1.5 pr-2 text-right text-[var(--mon-ink)]">{v.currentSocPct.toFixed(0)}%</td>
+                          <td className="py-1.5 text-right font-semibold text-[var(--mon-ink)]">{v.chargingPowerKw.toFixed(1)} kW</td>
                         </tr>
                       ))}
                       {filteredVehicles.length === 0 && (
                         <tr>
-                          <td colSpan={6} className="py-6 text-center text-[#5c685c]">
+                          <td colSpan={6} className="py-6 text-center text-[var(--mon-ink-muted)]">
                             No active vehicles match the selected filters.
                           </td>
                         </tr>
@@ -438,19 +566,19 @@ export function MonitorPage({
                 </div>
               </section>
 
-              <section className="rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] p-4 shadow-[var(--eiq-shadow-sm)]">
-                <h2 className="text-sm font-bold text-[#1a241b]">Recent EV Lifecycle Events</h2>
-                <ul className="mt-2 max-h-72 divide-y divide-[#efede4] overflow-y-auto text-xs" role="list">
+              <section className="rounded-md border border-[var(--mon-border)] bg-[var(--mon-surface)] p-4 shadow-[var(--mon-shadow)]">
+                <h2 className="text-sm font-bold text-[var(--mon-ink)]">Recent EV Lifecycle Events</h2>
+                <ul className="mt-2 max-h-72 divide-y divide-[var(--mon-border-subtle)] overflow-y-auto text-xs" role="list">
                   {evSim.recentEvents.slice(0, 16).map((evt) => (
                     <li key={evt.eventId} className="flex items-start justify-between gap-2 py-1.5">
                       <div>
-                        <div className="font-medium text-[#1a241b]">{evt.summary}</div>
-                        <div className="text-[10.5px] text-[#5c685c]">
+                        <div className="font-medium text-[var(--mon-ink)]">{evt.summary}</div>
+                        <div className="text-[10.5px] text-[var(--mon-ink-muted)]">
                           {evt.eventType} &middot; {evt.provenance}
                         </div>
                       </div>
                       {evt.powerDeltaKw !== null && evt.powerDeltaKw !== 0 && (
-                        <span className="shrink-0 font-semibold tabular-nums text-[#1a592d]">
+                        <span className="shrink-0 font-semibold tabular-nums text-[var(--mon-green)]">
                           {evt.powerDeltaKw > 0 ? `+${evt.powerDeltaKw.toFixed(1)}` : evt.powerDeltaKw.toFixed(1)} kW
                         </span>
                       )}
@@ -462,16 +590,16 @@ export function MonitorPage({
           )}
 
           {/* 8-Building Authoritative Demand Breakdown */}
-          <section className="rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] p-4 shadow-[var(--eiq-shadow-sm)]">
+          <section className="rounded-md border border-[var(--mon-border)] bg-[var(--mon-surface)] p-4 shadow-[var(--mon-shadow)]">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-sm font-bold text-[#1a241b]">Building Demand Breakdown (8 Buildings)</h2>
-              <span className="text-xs text-[#546054] tabular-nums">
+              <h2 className="text-sm font-bold text-[var(--mon-ink)]">Building Demand Breakdown (8 Buildings)</h2>
+              <span className="text-xs text-[var(--mon-ink-muted)] tabular-nums">
                 Non-lighting: {formatKw(sim.campusNonLightingKw)} &middot; Lighting: {formatKw(sim.campusTotalLightingKw)} &middot; EV: {sim.evChargingKw.toFixed(1)} kW
               </span>
             </div>
             <div className="mt-2 overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="border-b border-[#e4e2d6] text-[10.5px] uppercase tracking-wide text-[#5c685c]">
+                <thead className="border-b border-[var(--mon-border)] text-[10.5px] uppercase tracking-wide text-[var(--mon-ink-muted)]">
                   <tr>
                     <th className="py-1.5 pr-3">Building</th>
                     <th className="py-1.5 pr-3 text-right">Rated (kW)</th>
@@ -480,16 +608,16 @@ export function MonitorPage({
                     <th className="py-1.5 text-right">Total Demand</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#efede4] tabular-nums">
+                <tbody className="divide-y divide-[var(--mon-border-subtle)] tabular-nums">
                   {sim.buildings.map((b) => (
                     <tr key={b.assetId}>
-                      <td className="py-1.5 pr-3 font-semibold text-[#1a241b]">
+                      <td className="py-1.5 pr-3 font-semibold text-[var(--mon-ink)]">
                         {getShortBuildingName(b.assetId, b.name)}
                       </td>
-                      <td className="py-1.5 pr-3 text-right text-[#4c584c]">{b.ratedLoadKw.toFixed(0)}</td>
-                      <td className="py-1.5 pr-3 text-right">{b.interiorLightingKw.toFixed(1)} kW</td>
-                      <td className="py-1.5 pr-3 text-right">{b.exteriorLightingKw.toFixed(1)} kW</td>
-                      <td className="py-1.5 text-right font-bold text-[#1a241b]">{b.totalDemandKw.toFixed(1)} kW</td>
+                      <td className="py-1.5 pr-3 text-right text-[var(--mon-ink-secondary)]">{b.ratedLoadKw.toFixed(0)}</td>
+                      <td className="py-1.5 pr-3 text-right text-[var(--mon-ink-secondary)]">{b.interiorLightingKw.toFixed(1)} kW</td>
+                      <td className="py-1.5 pr-3 text-right text-[var(--mon-ink-secondary)]">{b.exteriorLightingKw.toFixed(1)} kW</td>
+                      <td className="py-1.5 text-right font-bold text-[var(--mon-ink)]">{b.totalDemandKw.toFixed(1)} kW</td>
                     </tr>
                   ))}
                 </tbody>
@@ -498,12 +626,12 @@ export function MonitorPage({
           </section>
 
           {/* Isolated QA Deterministic Fixture Controls */}
-          <details className="rounded-2xl border border-[#e4dec9] bg-[#faf7ec] p-4 text-xs text-[#544d38]">
-            <summary className="cursor-pointer font-bold text-[#5c4009]">
+          <details className="rounded-md border border-[var(--mon-amber-border)] bg-[var(--mon-surface)] p-4 text-xs text-[var(--mon-ink-secondary)]">
+            <summary className="cursor-pointer font-bold text-[var(--mon-amber)]">
               Deterministic Test Fixtures (QA / Lifecycle Verification)
             </summary>
             <p className="mt-2">
-              Runs an isolated, separately labeled <strong>SIMULATED TEST FIXTURE · ACCELERATED</strong> inside this visitor tab only.
+              Runs an isolated, separately labeled <strong className="text-[var(--mon-ink)]">SIMULATED TEST FIXTURE · ACCELERATED</strong> inside this visitor tab only.
               Does not affect live defaults or other visitors.
             </p>
             <div className="mt-3 flex flex-wrap gap-2">
@@ -511,7 +639,7 @@ export function MonitorPage({
                 type="button"
                 disabled={fixtureMutation.isPending}
                 onClick={() => fixtureMutation.mutate({ fixtureId: 'full-lifecycle-single', timeScale: 10 })}
-                className="cursor-pointer rounded-full border border-[#c8a24a] bg-white px-3 py-1 font-semibold text-[#6f3f05] hover:bg-[#fef3d6]"
+                className="cursor-pointer rounded border border-[var(--mon-amber-border)] bg-[var(--mon-amber-bg)] px-3 py-1 font-semibold text-[var(--mon-amber)] hover:brightness-110"
               >
                 Start Single-Vehicle Lifecycle Fixture
               </button>
@@ -519,7 +647,7 @@ export function MonitorPage({
                 type="button"
                 disabled={fixtureMutation.isPending}
                 onClick={() => fixtureMutation.mutate({ fixtureId: 'full-hub-queue', timeScale: 1 })}
-                className="cursor-pointer rounded-full border border-[#c8a24a] bg-white px-3 py-1 font-semibold text-[#6f3f05] hover:bg-[#fef3d6]"
+                className="cursor-pointer rounded border border-[var(--mon-amber-border)] bg-[var(--mon-amber-bg)] px-3 py-1 font-semibold text-[var(--mon-amber)] hover:brightness-110"
               >
                 Start Full 26/26 Queue Fixture
               </button>
@@ -529,7 +657,7 @@ export function MonitorPage({
                     type="button"
                     disabled={stepMutation.isPending}
                     onClick={() => stepMutation.mutate(2)}
-                    className="cursor-pointer rounded-full border border-[#145a32] bg-[#e2f3de] px-3 py-1 font-semibold text-[#145a32] hover:bg-[#d2ebc9]"
+                    className="cursor-pointer rounded border border-[var(--mon-green-border)] bg-[var(--mon-green-bg)] px-3 py-1 font-semibold text-[var(--mon-green)] hover:brightness-110"
                   >
                     Step +2s
                   </button>
@@ -537,7 +665,7 @@ export function MonitorPage({
                     type="button"
                     disabled={stepMutation.isPending}
                     onClick={() => stepMutation.mutate(10)}
-                    className="cursor-pointer rounded-full border border-[#145a32] bg-[#e2f3de] px-3 py-1 font-semibold text-[#145a32] hover:bg-[#d2ebc9]"
+                    className="cursor-pointer rounded border border-[var(--mon-green-border)] bg-[var(--mon-green-bg)] px-3 py-1 font-semibold text-[var(--mon-green)] hover:brightness-110"
                   >
                     Step +10s
                   </button>
@@ -545,7 +673,7 @@ export function MonitorPage({
                     type="button"
                     disabled={exitFixtureMutation.isPending}
                     onClick={() => exitFixtureMutation.mutate()}
-                    className="cursor-pointer rounded-full border border-[#a86a17] bg-white px-3 py-1 font-semibold text-[#6f3f05] hover:bg-[#fae8bc]"
+                    className="cursor-pointer rounded border border-[var(--mon-amber-border)] bg-[var(--mon-surface-elevated)] px-3 py-1 font-semibold text-[var(--mon-amber)] hover:bg-[var(--mon-surface-hover)]"
                   >
                     Return to Live Campus
                   </button>
@@ -556,24 +684,42 @@ export function MonitorPage({
         </div>
       )}
 
-      {/* Tabs 2–4: Public-Safe Grafana OSS Light-Theme Dashboards */}
-      {(activeTab === 'campus-energy' || activeTab === 'ev-operations' || activeTab === 'system-health') && (
-        <GrafanaDashboardPanel
-          descriptor={resolveDescriptor(activeTab)}
-          catalog={dashboardsQuery.data}
-          isLoading={dashboardsQuery.isLoading}
-          onRetry={() => void dashboardsQuery.refetch()}
-        />
+      {/* Tabs 2–4: Public-Safe Grafana OSS Dashboards + Compact Expandable System Readiness */}
+      {activeTab === 'system-health' ? (
+        <div className="flex min-h-0 flex-1 flex-col" data-testid="monitor-panel-system-health">
+          <div className="eiq-status-dark shrink-0">
+            <SystemStatusPanel compact />
+          </div>
+          <GrafanaDashboardPanel
+            descriptor={resolveDescriptor('system-health')}
+            catalog={dashboardsQuery.data}
+            isLoading={dashboardsQuery.isLoading}
+            onRetry={() => void dashboardsQuery.refetch()}
+            iframeMinHeightClassName="min-h-[1640px]"
+          />
+        </div>
+      ) : (
+        isGrafanaTab && (
+          <GrafanaDashboardPanel
+            descriptor={resolveDescriptor(activeTab)}
+            catalog={dashboardsQuery.data}
+            isLoading={dashboardsQuery.isLoading}
+            onRetry={() => void dashboardsQuery.refetch()}
+          />
+        )
       )}
 
       {/* Tab 5: Browser-Local 3D WebGL Renderer Diagnostics */}
       {activeTab === 'renderer' && (
-        <RendererDiagnosticsTab
-          metrics={rendererMetrics}
-          telemetryStatus={telemetryStatus}
-          onOpenCampus={onNavigate ? () => onNavigate('campus') : undefined}
-        />
+        <div className="mx-auto w-full max-w-[1680px] px-3 py-3 sm:px-5">
+          <RendererDiagnosticsTab
+            metrics={rendererMetrics}
+            telemetryStatus={telemetryStatus}
+            onOpenCampus={onNavigate ? () => onNavigate('campus') : undefined}
+          />
+        </div>
       )}
+      </div>
     </div>
   );
 }

@@ -1,25 +1,33 @@
 import { useCallback, useEffect, useState } from 'react';
 
-export type AppRoute = 'campus' | 'assets' | 'monitor' | 'operations';
+export type AppRoute = 'campus' | 'assets' | 'monitor';
 
 const PATH_TO_ROUTE: Record<string, AppRoute> = {
   '/': 'campus',
   '/campus': 'campus',
   '/assets': 'assets',
   '/monitor': 'monitor',
-  '/operations': 'operations',
+  '/operations': 'monitor',
 };
 
 const ROUTE_TO_PATH: Record<AppRoute, string> = {
   campus: '/',
   assets: '/assets',
   monitor: '/monitor',
-  operations: '/operations',
 };
 
+const OPERATIONS_REDIRECT_PATH = '/monitor?tab=system-health';
+
+function normalizePathname(pathname: string): string {
+  return pathname.replace(/\/+$/, '') || '/';
+}
+
 function resolveRoute(pathname: string): AppRoute {
-  const clean = pathname.replace(/\/+$/, '') || '/';
-  return PATH_TO_ROUTE[clean] ?? 'campus';
+  return PATH_TO_ROUTE[normalizePathname(pathname)] ?? 'campus';
+}
+
+export function isLegacyOperationsPath(pathname: string): boolean {
+  return normalizePathname(pathname) === '/operations';
 }
 
 export function useAppRoute() {
@@ -28,7 +36,20 @@ export function useAppRoute() {
   );
 
   useEffect(() => {
-    const onPopState = () => setRoute(resolveRoute(window.location.pathname));
+    if (typeof window === 'undefined') return;
+
+    const redirectIfLegacyOperations = () => {
+      if (isLegacyOperationsPath(window.location.pathname)) {
+        window.history.replaceState(null, '', OPERATIONS_REDIRECT_PATH);
+      }
+    };
+
+    redirectIfLegacyOperations();
+
+    const onPopState = () => {
+      redirectIfLegacyOperations();
+      setRoute(resolveRoute(window.location.pathname));
+    };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);

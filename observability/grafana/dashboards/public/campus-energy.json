@@ -1,7 +1,7 @@
 {
   "uid": "energyiq-campus-energy",
   "title": "EnergyIQ \u2014 Campus Energy",
-  "description": "Global-aggregate simulated campus demand, solar PV generation, net grid import, EV contribution, and conservation drift.",
+  "description": "Simulated campus demand, solar PV generation, net grid import, EV contribution, and conservation drift aggregated globally across active sessions.",
   "tags": [
     "energyiq",
     "public",
@@ -9,10 +9,10 @@
   ],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 1,
-  "refresh": "15s",
+  "version": 2,
+  "refresh": "5s",
   "time": {
-    "from": "now-1h",
+    "from": "now-15m",
     "to": "now"
   },
   "editable": false,
@@ -20,7 +20,7 @@
     {
       "id": 1,
       "type": "stat",
-      "title": "Global Agg Campus Demand",
+      "title": "Campus Demand",
       "description": "",
       "datasource": {
         "type": "prometheus",
@@ -30,7 +30,7 @@
         "x": 0,
         "y": 0,
         "w": 6,
-        "h": 4
+        "h": 3
       },
       "targets": [
         {
@@ -72,7 +72,7 @@
     {
       "id": 2,
       "type": "stat",
-      "title": "Global Agg Solar Generation",
+      "title": "Solar Generation",
       "description": "",
       "datasource": {
         "type": "prometheus",
@@ -82,7 +82,7 @@
         "x": 6,
         "y": 0,
         "w": 6,
-        "h": 4
+        "h": 3
       },
       "targets": [
         {
@@ -124,7 +124,7 @@
     {
       "id": 3,
       "type": "stat",
-      "title": "Global Agg Net Grid Import",
+      "title": "Net Grid Import",
       "description": "",
       "datasource": {
         "type": "prometheus",
@@ -134,7 +134,7 @@
         "x": 12,
         "y": 0,
         "w": 6,
-        "h": 4
+        "h": 3
       },
       "targets": [
         {
@@ -176,7 +176,7 @@
     {
       "id": 4,
       "type": "stat",
-      "title": "Energy Conservation Drift",
+      "title": "Energy Balance Drift",
       "description": "",
       "datasource": {
         "type": "prometheus",
@@ -186,7 +186,7 @@
         "x": 18,
         "y": 0,
         "w": 6,
-        "h": 4
+        "h": 3
       },
       "targets": [
         {
@@ -232,7 +232,7 @@
     {
       "id": 5,
       "type": "timeseries",
-      "title": "Campus Power Balance Over Time (kW, Global Agg)",
+      "title": "Campus Power Balance (kW)",
       "description": "",
       "datasource": {
         "type": "prometheus",
@@ -240,9 +240,9 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 4,
-        "w": 24,
-        "h": 9
+        "y": 3,
+        "w": 12,
+        "h": 8
       },
       "targets": [
         {
@@ -294,16 +294,16 @@
     {
       "id": 6,
       "type": "timeseries",
-      "title": "Total EV Charging Contribution vs Campus Demand (kW)",
+      "title": "EV Charging vs Hub Load (kW)",
       "description": "",
       "datasource": {
         "type": "prometheus",
         "uid": "energyiq-prometheus"
       },
       "gridPos": {
-        "x": 0,
-        "y": 13,
-        "w": 24,
+        "x": 12,
+        "y": 3,
+        "w": 12,
         "h": 8
       },
       "targets": [
@@ -351,6 +351,38 @@
         "tooltip": {
           "mode": "multi"
         }
+      }
+    },
+    {
+      "id": 7,
+      "type": "logs",
+      "title": "Campus Energy Event Stream (Sanitized)",
+      "description": "Sanitized, allowlisted domain events from Loki (zero session IDs, IPs, credentials, or raw container logs).",
+      "datasource": {
+        "type": "loki",
+        "uid": "energyiq-loki"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 11,
+        "w": 24,
+        "h": 12
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "{stream=\"public_events\", channel=\"campus-energy\"}"
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "showLabels": false,
+        "showCommonLabels": false,
+        "wrapLogMessage": true,
+        "prettifyLogMessage": false,
+        "enableLogDetails": false,
+        "dedupStrategy": "none",
+        "sortOrder": "Descending"
       }
     }
   ]

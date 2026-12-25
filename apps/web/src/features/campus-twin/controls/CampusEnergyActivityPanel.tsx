@@ -14,6 +14,7 @@ interface CampusEnergyActivityPanelProps {
   displayMinutes: number;
   recordedSamples: RecordedSessionSample[];
   variant?: 'integrated' | 'compact' | 'full';
+  theme?: 'light' | 'dark';
 }
 
 const STATUS_STYLES: Record<GridOperatingStatus, string> = {
@@ -22,6 +23,14 @@ const STATUS_STYLES: Record<GridOperatingStatus, string> = {
   HIGH: 'bg-[#fbe1dc] text-[#962a1a] border-[#e5b3a9]',
   EXPORTING: 'bg-[#dff5eb] text-[#0e6645] border-[#a8e0c7]',
   UNAVAILABLE: 'bg-[#ece9df] text-[#4c554c] border-[#d6d3c7]',
+};
+
+const STATUS_STYLES_DARK: Record<GridOperatingStatus, string> = {
+  NORMAL: 'bg-[var(--mon-green-bg)] text-[var(--mon-green)] border-[var(--mon-green-border)]',
+  ELEVATED: 'bg-[var(--mon-amber-bg)] text-[var(--mon-amber)] border-[var(--mon-amber-border)]',
+  HIGH: 'bg-[var(--mon-red-bg)] text-[var(--mon-red)] border-[var(--mon-red-border)]',
+  EXPORTING: 'bg-[var(--mon-emerald-bg)] text-[var(--mon-emerald)] border-[var(--mon-emerald-border)]',
+  UNAVAILABLE: 'bg-[var(--mon-surface-elevated)] text-[var(--mon-ink-muted)] border-[var(--mon-border)]',
 };
 
 const STATUS_LABELS: Record<GridOperatingStatus, string> = {
@@ -38,6 +47,14 @@ const METER_FILL: Record<GridOperatingStatus, string> = {
   HIGH: '#c0392b',
   EXPORTING: '#10b981',
   UNAVAILABLE: '#9aa39a',
+};
+
+const METER_FILL_DARK: Record<GridOperatingStatus, string> = {
+  NORMAL: '#3fb950',
+  ELEVATED: '#f0b429',
+  HIGH: '#f85149',
+  EXPORTING: '#34d399',
+  UNAVAILABLE: '#6e7681',
 };
 
 function PulseIcon() {
@@ -70,9 +87,17 @@ export function CampusEnergyActivityPanel({
   displayMinutes,
   recordedSamples,
   variant = 'compact',
+  theme = 'light',
 }: CampusEnergyActivityPanelProps) {
   const isFull = variant === 'full';
   const isIntegrated = variant === 'integrated';
+  const isDark = theme === 'dark';
+  const demandColor = isDark ? '#58a6ff' : '#145a32';
+  const solarColor = isDark ? '#3fb950' : '#18b874';
+  const gridColor = isDark ? '#ff9830' : '#d9860d';
+  const markerColor = isDark ? '#3fb950' : '#1b7f37';
+  const dotBg = isDark ? '#181b1f' : '#fcfbf6';
+  const axisTickFill = isDark ? '#8e98a4' : '#5c685c';
   const util = useMemo(() => computeCampusUtilization(sim), [sim]);
   const isUnavailable = telemetryUnavailable || !util.hasTelemetry;
   const effectiveStatus: GridOperatingStatus = isUnavailable ? 'UNAVAILABLE' : util.status;
@@ -142,7 +167,9 @@ export function CampusEnergyActivityPanel({
       }
       className={
         isFull
-          ? 'space-y-3 rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] p-4 shadow-[var(--eiq-shadow-sm)] sm:p-5'
+          ? isDark
+            ? 'space-y-3 rounded-md border border-[var(--mon-border)] bg-[var(--mon-surface)] p-4 shadow-[var(--mon-shadow)] sm:p-5'
+            : 'space-y-3 rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] p-4 shadow-[var(--eiq-shadow-sm)] sm:p-5'
           : isIntegrated
             ? 'space-y-1.5 border-b border-[#e4e2d6] pb-2'
             : 'space-y-1 rounded-2xl border border-[#dbe4d6] bg-[#f8f7f1] p-2 shadow-[var(--eiq-shadow-sm)]'
@@ -161,7 +188,9 @@ export function CampusEnergyActivityPanel({
           <h3
             className={
               isFull
-                ? 'text-base font-bold tracking-tight text-[#1a241b]'
+                ? isDark
+                  ? 'text-base font-bold tracking-tight text-[var(--mon-ink)]'
+                  : 'text-base font-bold tracking-tight text-[#1a241b]'
                 : 'text-[11.5px] font-bold tracking-tight text-[#1a241b]'
             }
           >
@@ -171,7 +200,7 @@ export function CampusEnergyActivityPanel({
         <span
           className={`inline-flex shrink-0 items-center rounded border px-1.5 py-[1px] font-bold uppercase tracking-wide ${
             isFull ? 'text-[10.5px]' : 'text-[8.5px]'
-          } ${STATUS_STYLES[effectiveStatus]}`}
+          } ${(isDark ? STATUS_STYLES_DARK : STATUS_STYLES)[effectiveStatus]}`}
         >
           {STATUS_LABELS[effectiveStatus]}
         </span>
@@ -184,18 +213,29 @@ export function CampusEnergyActivityPanel({
             isFull ? 'text-xs sm:text-sm' : 'text-[10.5px]'
           }`}
         >
-          <span className="text-[#455145]">
-            Demand <strong className="font-bold text-[#1a241b]">{isUnavailable ? '—' : formatKw(util.demandKw)}</strong>
+          <span className={isDark ? 'text-[var(--mon-ink-secondary)]' : 'text-[#455145]'}>
+            Demand{' '}
+            <strong className={`font-bold ${isDark ? 'text-[var(--mon-ink)]' : 'text-[#1a241b]'}`}>
+              {isUnavailable ? '—' : formatKw(util.demandKw)}
+            </strong>
             {isFull && (
-              <span className="ml-3 text-[#455145]">
-                Solar <strong className="font-bold text-[#1a7532]">{isUnavailable ? '—' : formatKw(util.solarKw)}</strong>
+              <span className={`ml-3 ${isDark ? 'text-[var(--mon-ink-secondary)]' : 'text-[#455145]'}`}>
+                Solar{' '}
+                <strong className={`font-bold ${isDark ? 'text-[var(--mon-green)]' : 'text-[#1a7532]'}`}>
+                  {isUnavailable ? '—' : formatKw(util.solarKw)}
+                </strong>
               </span>
             )}
           </span>
-          <span className="text-right text-[#455145]">
-            Grid import <strong className="font-bold text-[#1a241b]">{isUnavailable ? '—' : gridLabel}</strong>{' '}
+          <span className={`text-right ${isDark ? 'text-[var(--mon-ink-secondary)]' : 'text-[#455145]'}`}>
+            Grid import{' '}
+            <strong className={`font-bold ${isDark ? 'text-[var(--mon-ink)]' : 'text-[#1a241b]'}`}>
+              {isUnavailable ? '—' : gridLabel}
+            </strong>{' '}
             {!isUnavailable && (
-              <span className="font-semibold text-[#1a592d]">({util.utilizationPct.toFixed(0)}%)</span>
+              <span className={`font-semibold ${isDark ? 'text-[var(--mon-green)]' : 'text-[#1a592d]'}`}>
+                ({util.utilizationPct.toFixed(0)}%)
+              </span>
             )}
           </span>
         </div>
@@ -207,21 +247,23 @@ export function CampusEnergyActivityPanel({
           aria-valuemax={100}
           aria-valuenow={isUnavailable ? undefined : Math.round(util.utilizationPct)}
           aria-valuetext={isUnavailable ? 'Unavailable' : undefined}
-          className={`w-full overflow-hidden rounded-full bg-[#e3e2d6] ${isFull ? 'h-3' : 'h-1.5'}`}
+          className={`w-full overflow-hidden rounded-full ${
+            isDark ? 'bg-[var(--mon-track)]' : 'bg-[#e3e2d6]'
+          } ${isFull ? 'h-3' : 'h-1.5'}`}
         >
           <div
             className="h-full rounded-full motion-safe:transition-all motion-safe:duration-300"
             style={{
               width: isUnavailable ? '0%' : `${Math.max(2, util.utilizationPct)}%`,
-              backgroundColor: METER_FILL[effectiveStatus],
+              backgroundColor: (isDark ? METER_FILL_DARK : METER_FILL)[effectiveStatus],
             }}
           />
         </div>
 
         <div
-          className={`flex items-center justify-between text-[#586458] tabular-nums ${
-            isFull ? 'text-xs' : 'text-[9.5px]'
-          }`}
+          className={`flex items-center justify-between tabular-nums ${
+            isDark ? 'text-[var(--mon-ink-muted)]' : 'text-[#586458]'
+          } ${isFull ? 'text-xs' : 'text-[9.5px]'}`}
         >
           <span>Available {isUnavailable ? '—' : formatKw(util.availableCapacityKw)}</span>
           <span>Cap {isUnavailable ? '—' : formatKw(util.gridCapacityKw)}</span>
@@ -230,27 +272,45 @@ export function CampusEnergyActivityPanel({
 
       {/* Synchronized Demand / Solar / Grid 24-Hour Trend Graph */}
       {sim && (
-        <div className={isFull ? 'space-y-2 border-t border-[#e0ded2] pt-3' : 'space-y-0.5 pt-0.5'}>
+        <div
+          className={
+            isFull
+              ? `space-y-2 border-t pt-3 ${isDark ? 'border-[var(--mon-border-subtle)]' : 'border-[#e0ded2]'}`
+              : 'space-y-0.5 pt-0.5'
+          }
+        >
           <div
-            className={`flex items-center justify-between gap-1 font-medium text-[#4d594d] ${
-              isFull ? 'text-xs' : 'text-[8.5px]'
-            }`}
+            className={`flex items-center justify-between gap-1 font-medium ${
+              isDark ? 'text-[var(--mon-ink-secondary)]' : 'text-[#4d594d]'
+            } ${isFull ? 'text-xs' : 'text-[8.5px]'}`}
           >
             <div className="flex items-center gap-2.5">
               <span className="inline-flex items-center gap-1">
-                <span className="inline-block h-[2px] w-2.5 rounded-full bg-[#145a32]" aria-hidden="true" />
+                <span
+                  className="inline-block h-[2px] w-2.5 rounded-full"
+                  style={{ backgroundColor: demandColor }}
+                  aria-hidden="true"
+                />
                 Demand
               </span>
               <span className="inline-flex items-center gap-1">
-                <span className="inline-block h-[2px] w-2.5 rounded-full bg-[#18b874]" aria-hidden="true" />
+                <span
+                  className="inline-block h-[2px] w-2.5 rounded-full"
+                  style={{ backgroundColor: solarColor }}
+                  aria-hidden="true"
+                />
                 Solar
               </span>
               <span className="inline-flex items-center gap-1">
-                <span className="inline-block h-[2px] w-2.5 rounded-full bg-[#d9860d]" aria-hidden="true" />
+                <span
+                  className="inline-block h-[2px] w-2.5 rounded-full"
+                  style={{ backgroundColor: gridColor }}
+                  aria-hidden="true"
+                />
                 Grid
               </span>
             </div>
-            <span className="tabular-nums text-[#5b675b]">kW</span>
+            <span className={`tabular-nums ${isDark ? 'text-[var(--mon-ink-muted)]' : 'text-[#5b675b]'}`}>kW</span>
           </div>
 
           <svg
@@ -263,13 +323,20 @@ export function CampusEnergyActivityPanel({
                 : 'block h-[48px] w-full overflow-visible min-[1440px]:h-[56px]'
             }
           >
-            <line x1={padL} y1={padT} x2={W - padR} y2={padT} stroke="#e3e1d4" strokeWidth={isFull ? 1 : 0.75} />
+            <line
+              x1={padL}
+              y1={padT}
+              x2={W - padR}
+              y2={padT}
+              stroke={isDark ? '#262b33' : '#e3e1d4'}
+              strokeWidth={isFull ? 1 : 0.75}
+            />
             <line
               x1={padL}
               y1={padT + plotH * 0.5}
               x2={W - padR}
               y2={padT + plotH * 0.5}
-              stroke="#e8e6da"
+              stroke={isDark ? '#262b33' : '#e8e6da'}
               strokeWidth={isFull ? 0.9 : 0.65}
             />
             {isFull && (
@@ -279,7 +346,7 @@ export function CampusEnergyActivityPanel({
                   y1={padT + plotH * 0.25}
                   x2={W - padR}
                   y2={padT + plotH * 0.25}
-                  stroke="#f0eee4"
+                  stroke={isDark ? '#1e2229' : '#f0eee4'}
                   strokeWidth="0.7"
                 />
                 <line
@@ -287,7 +354,7 @@ export function CampusEnergyActivityPanel({
                   y1={padT + plotH * 0.75}
                   x2={W - padR}
                   y2={padT + plotH * 0.75}
-                  stroke="#f0eee4"
+                  stroke={isDark ? '#1e2229' : '#f0eee4'}
                   strokeWidth="0.7"
                 />
               </>
@@ -297,11 +364,11 @@ export function CampusEnergyActivityPanel({
               y1={zeroY}
               x2={W - padR}
               y2={zeroY}
-              stroke={minVal < 0 ? '#9fa69f' : '#d5d2c4'}
+              stroke={isDark ? (minVal < 0 ? '#4b5563' : '#3a414d') : minVal < 0 ? '#9fa69f' : '#d5d2c4'}
               strokeWidth={isFull ? 1.1 : 0.85}
             />
 
-            <text x={padL - 4} y={padT + 3} textAnchor="end" fontSize={tickFontSize} fill="#5c685c">
+            <text x={padL - 4} y={padT + 3} textAnchor="end" fontSize={tickFontSize} fill={axisTickFill}>
               {peakLabel}
             </text>
             {isFull && (
@@ -310,12 +377,12 @@ export function CampusEnergyActivityPanel({
                 y={padT + plotH * 0.5 + 3}
                 textAnchor="end"
                 fontSize={tickFontSize}
-                fill="#5c685c"
+                fill={axisTickFill}
               >
                 {`${(((maxVal + minVal) * 0.5) / 1000).toFixed(1)}k`}
               </text>
             )}
-            <text x={padL - 4} y={mapY(minVal) + 2.5} textAnchor="end" fontSize={tickFontSize} fill="#5c685c">
+            <text x={padL - 4} y={mapY(minVal) + 2.5} textAnchor="end" fontSize={tickFontSize} fill={axisTickFill}>
               {minLabel}
             </text>
 
@@ -326,7 +393,7 @@ export function CampusEnergyActivityPanel({
                 y={H - (isFull ? 6 : 2)}
                 textAnchor={m === 0 ? 'start' : m === 1440 ? 'end' : 'middle'}
                 fontSize={tickFontSize}
-                fill="#5c685c"
+                fill={axisTickFill}
               >
                 {isFull ? `${String(m / 60).padStart(2, '0')}:00` : String(m / 60).padStart(2, '0')}
               </text>
@@ -334,14 +401,14 @@ export function CampusEnergyActivityPanel({
 
             <polyline
               fill="none"
-              stroke="#18b874"
+              stroke={solarColor}
               strokeWidth={isFull ? 2.2 : 1.4}
               strokeLinejoin="round"
               points={solarLine}
             />
             <polyline
               fill="none"
-              stroke="#d9860d"
+              stroke={gridColor}
               strokeWidth={isFull ? 2.0 : 1.35}
               strokeDasharray={isFull ? '5 3' : '3 2'}
               strokeLinejoin="round"
@@ -349,7 +416,7 @@ export function CampusEnergyActivityPanel({
             />
             <polyline
               fill="none"
-              stroke="#145a32"
+              stroke={demandColor}
               strokeWidth={isFull ? 2.4 : 1.75}
               strokeLinejoin="round"
               points={demandLine}
@@ -361,8 +428,8 @@ export function CampusEnergyActivityPanel({
                 cx={mapX(s.minutes)}
                 cy={mapY(s.demandKw)}
                 r={isFull ? 3.5 : 1.8}
-                fill="#fcfbf6"
-                stroke="#145a32"
+                fill={dotBg}
+                stroke={demandColor}
                 strokeWidth={isFull ? 1.5 : 1.0}
               />
             ))}
@@ -372,16 +439,20 @@ export function CampusEnergyActivityPanel({
               y1={padT}
               x2={markerX}
               y2={H - padB}
-              stroke="#1b7f37"
+              stroke={markerColor}
               strokeWidth={isFull ? 1.3 : 0.9}
               strokeDasharray="2.5 2"
             />
-            <circle cx={markerX} cy={demandY} r={isFull ? 4.2 : 2.4} fill="#145a32" stroke="#fcfbf6" strokeWidth="1" />
-            <circle cx={markerX} cy={solarY} r={isFull ? 3.8 : 2.2} fill="#18b874" stroke="#fcfbf6" strokeWidth="0.9" />
-            <circle cx={markerX} cy={gridY} r={isFull ? 3.8 : 2.2} fill="#d9860d" stroke="#fcfbf6" strokeWidth="0.9" />
+            <circle cx={markerX} cy={demandY} r={isFull ? 4.2 : 2.4} fill={demandColor} stroke={dotBg} strokeWidth="1" />
+            <circle cx={markerX} cy={solarY} r={isFull ? 3.8 : 2.2} fill={solarColor} stroke={dotBg} strokeWidth="0.9" />
+            <circle cx={markerX} cy={gridY} r={isFull ? 3.8 : 2.2} fill={gridColor} stroke={dotBg} strokeWidth="0.9" />
           </svg>
 
-          <p className={`leading-tight text-[#5e6a5e] ${isFull ? 'text-xs' : 'text-[8.5px]'}`}>
+          <p
+            className={`leading-tight ${
+              isDark ? 'text-[var(--mon-ink-muted)]' : 'text-[#5e6a5e]'
+            } ${isFull ? 'text-xs' : 'text-[8.5px]'}`}
+          >
             Calculated 24h profile (SIMULATED) &middot; {matchingRecorded.length} recorded sample
             {matchingRecorded.length === 1 ? '' : 's'}
             {isFull ? ` · Current marker at ${sim.timeLabel}` : ''}

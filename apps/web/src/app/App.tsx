@@ -12,14 +12,12 @@ import { WeatherIcon } from '../features/campus-twin/controls/WeatherIcon';
 import { CampusPage } from '../pages/CampusPage';
 import { AssetsPage } from '../pages/AssetsPage';
 import { MonitorPage } from '../pages/MonitorPage';
-import { OperationsPage } from '../pages/OperationsPage';
 import { useAppRoute, type AppRoute } from './useAppRoute';
 
 const NAV_ITEMS: Array<{ id: AppRoute; label: string; href: string }> = [
   { id: 'campus', label: 'Campus', href: '/' },
   { id: 'assets', label: 'Assets', href: '/assets' },
   { id: 'monitor', label: 'Monitor', href: '/monitor' },
-  { id: 'operations', label: 'Operations', href: '/operations' },
 ];
 
 const SEASON_OPTIONS: Array<{ id: Season; label: string }> = [
@@ -199,7 +197,9 @@ export function App() {
   return (
     <div
       className={`flex flex-col bg-[var(--eiq-bg)] text-[var(--eiq-ink)] ${
-        route === 'campus' ? 'min-h-screen lg:h-screen lg:overflow-hidden' : 'min-h-screen'
+        route === 'campus' || route === 'monitor'
+          ? 'min-h-screen lg:h-screen lg:overflow-hidden'
+          : 'min-h-screen'
       }`}
     >
       <a
@@ -209,7 +209,6 @@ export function App() {
         Skip to main content
       </a>
 
-      {/* Authoritative Single-Row Warm Ivory Header matching approved reference design */}
       <header className="z-30 shrink-0 border-b border-[var(--eiq-border)] bg-[var(--eiq-surface)] px-3 py-1.5 shadow-[var(--eiq-shadow-sm)] xl:px-4 xl:py-2">
         <div className="mx-auto flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 min-[1560px]:flex-nowrap">
           {/* Left: Brand Lockup + University Title + Primary Nav */}
@@ -455,16 +454,11 @@ export function App() {
             }}
           />
         )}
-        {route === 'operations' && <OperationsPage />}
       </main>
 
-      {route !== 'campus' && (
+      {route !== 'campus' && route !== 'monitor' && (
         <footer className="border-t border-[var(--eiq-border)] bg-[var(--eiq-surface)]">
-          <div
-            className={`mx-auto flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs text-[var(--eiq-ink-muted)] sm:px-6 ${
-              route === 'monitor' ? 'w-[95%] max-w-[1680px]' : 'max-w-6xl'
-            }`}
-          >
+          <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs text-[var(--eiq-ink-muted)] sm:px-6">
             <span>
               Gautam University is a fictional university. All campus energy records are SIMULATED reference data, not real-world telemetry.
             </span>

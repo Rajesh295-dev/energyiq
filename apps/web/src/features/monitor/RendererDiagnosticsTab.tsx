@@ -31,21 +31,21 @@ export function RendererDiagnosticsTab({
   const statusBadge = isUnavailable
     ? {
         label: 'WebGL Unavailable',
-        cls: 'border-[#e6cc93] bg-[#fdf1d4] text-[#7c4908]',
+        cls: 'border-[var(--mon-amber-border)] bg-[var(--mon-amber-bg)] text-[var(--mon-amber)]',
       }
     : hasRecordedFrames
       ? {
           label: 'Last Recorded · Idle',
-          cls: 'border-[#badcb0] bg-[#e2f3de] text-[#17592a]',
+          cls: 'border-[var(--mon-green-border)] bg-[var(--mon-green-bg)] text-[var(--mon-green)]',
         }
       : isInitializing
         ? {
             label: 'Initializing',
-            cls: 'border-[var(--eiq-border)] bg-[#f4f2e8] text-[#4c584c]',
+            cls: 'border-[var(--mon-border)] bg-[var(--mon-surface-elevated)] text-[var(--mon-ink-secondary)]',
           }
         : {
             label: 'Idle · No Samples Yet',
-            cls: 'border-[var(--eiq-border)] bg-[#f4f2e8] text-[#4c584c]',
+            cls: 'border-[var(--mon-border)] bg-[var(--mon-surface-elevated)] text-[var(--mon-ink-secondary)]',
           };
 
   const subtitle = isUnavailable
@@ -58,17 +58,17 @@ export function RendererDiagnosticsTab({
     <section
       aria-label="3D renderer and performance diagnostics"
       data-testid="monitor-renderer-diagnostics"
-      className="space-y-4 rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] p-4 shadow-[var(--eiq-shadow-sm)] sm:p-5"
+      className="space-y-4 rounded-md border border-[var(--mon-border)] bg-[var(--mon-surface)] p-4 shadow-[var(--mon-shadow)] sm:p-5"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e5e3d6] pb-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--mon-border-subtle)] pb-3">
         <div>
-          <h2 className="text-lg font-bold text-[#1a241b]">Browser-Local 3D Renderer Diagnostics</h2>
-          <p className="text-xs text-[#546054]">{subtitle}</p>
+          <h2 className="text-lg font-bold text-[var(--mon-ink)]">Browser-Local 3D Renderer Diagnostics</h2>
+          <p className="text-xs text-[var(--mon-ink-muted)]">{subtitle}</p>
         </div>
         <div className="flex items-center gap-2">
           <span
             data-testid="renderer-availability-badge"
-            className={`rounded-full border px-2.5 py-0.5 text-[10.5px] font-bold uppercase tracking-wide ${statusBadge.cls}`}
+            className={`rounded border px-2.5 py-0.5 text-[10.5px] font-bold uppercase tracking-wide ${statusBadge.cls}`}
           >
             {statusBadge.label}
           </span>
@@ -76,7 +76,7 @@ export function RendererDiagnosticsTab({
             <button
               type="button"
               onClick={onOpenCampus}
-              className="cursor-pointer rounded-full border border-[#145a32] bg-[#145a32] px-3 py-1 text-xs font-semibold text-white hover:bg-[#114b29]"
+              className="cursor-pointer rounded border border-[var(--mon-green-border)] bg-[var(--mon-green-bg)] px-3 py-1 text-xs font-semibold text-[var(--mon-green)] transition-colors hover:bg-[#145a32] hover:text-white"
             >
               Open 3D Campus
             </button>
@@ -85,12 +85,12 @@ export function RendererDiagnosticsTab({
       </div>
 
       <dl className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-3 lg:grid-cols-6 tabular-nums">
-        <div className="rounded-xl border border-[#e6e4d8] bg-[#faf9f4] p-3">
-          <dt className="text-[10.5px] font-semibold uppercase tracking-wide text-[#5c685c]">Frame Rate</dt>
-          <dd className="mt-1 text-lg font-bold text-[#1a241b]">
+        <div className="rounded border border-[var(--mon-border)] bg-[var(--mon-surface-elevated)] p-3">
+          <dt className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--mon-ink-muted)]">Frame Rate</dt>
+          <dd className="mt-1 text-lg font-bold text-[var(--mon-ink)]">
             {hasRecordedFrames ? `${metrics.fps} fps` : isUnavailable ? 'N/A' : '—'}
           </dd>
-          <dd className="text-[11px] text-[#546054]">
+          <dd className="text-[11px] text-[var(--mon-ink-muted)]">
             {hasRecordedFrames
               ? `avg ${metrics.frameTimeMs} ms · p95 ${metrics.p95FrameTimeMs} ms`
               : isUnavailable
@@ -98,50 +98,50 @@ export function RendererDiagnosticsTab({
                 : 'Awaiting first render'}
           </dd>
         </div>
-        <div className="rounded-xl border border-[#e6e4d8] bg-[#faf9f4] p-3">
-          <dt className="text-[10.5px] font-semibold uppercase tracking-wide text-[#5c685c]">Draw Calls</dt>
-          <dd className="mt-1 text-lg font-bold text-[#1a241b]">
+        <div className="rounded border border-[var(--mon-border)] bg-[var(--mon-surface-elevated)] p-3">
+          <dt className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--mon-ink-muted)]">Draw Calls</dt>
+          <dd className="mt-1 text-lg font-bold text-[var(--mon-ink)]">
             {hasRecordedFrames ? metrics.drawCalls : '—'}
           </dd>
-          <dd className="text-[11px] text-[#546054]">
+          <dd className="text-[11px] text-[var(--mon-ink-muted)]">
             {hasRecordedFrames ? `${metrics.triangles.toLocaleString()} tris` : 'Idle'}
           </dd>
         </div>
-        <div className="rounded-xl border border-[#e6e4d8] bg-[#faf9f4] p-3">
-          <dt className="text-[10.5px] font-semibold uppercase tracking-wide text-[#5c685c]">GPU Buffers</dt>
-          <dd className="mt-1 text-lg font-bold text-[#1a241b]">
+        <div className="rounded border border-[var(--mon-border)] bg-[var(--mon-surface-elevated)] p-3">
+          <dt className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--mon-ink-muted)]">GPU Buffers</dt>
+          <dd className="mt-1 text-lg font-bold text-[var(--mon-ink)]">
             {hasRecordedFrames ? `${metrics.geometries} geo / ${metrics.textures} tex` : '—'}
           </dd>
-          <dd className="text-[11px] text-[#546054]">
+          <dd className="text-[11px] text-[var(--mon-ink-muted)]">
             {hasRecordedFrames ? `${metrics.programs} shader programs` : metrics.renderMode}
           </dd>
         </div>
-        <div className="rounded-xl border border-[#e6e4d8] bg-[#faf9f4] p-3">
-          <dt className="text-[10.5px] font-semibold uppercase tracking-wide text-[#5c685c]">3D Asset Load</dt>
-          <dd className="mt-1 text-lg font-bold text-[#1a241b]">
+        <div className="rounded border border-[var(--mon-border)] bg-[var(--mon-surface-elevated)] p-3">
+          <dt className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--mon-ink-muted)]">3D Asset Load</dt>
+          <dd className="mt-1 text-lg font-bold text-[var(--mon-ink)]">
             {metrics.loadedAssetCount > 0 ? `${metrics.assetLoadDurationMs} ms` : '—'}
           </dd>
-          <dd className="text-[11px] text-[#546054]">
+          <dd className="text-[11px] text-[var(--mon-ink-muted)]">
             {metrics.loadedAssetCount > 0
               ? `${metrics.loadedAssetCount} GLB loads${metrics.loadedAssetBytes > 0 ? ` · ${(metrics.loadedAssetBytes / 1024).toFixed(0)} KB` : ''}`
               : 'Not loaded yet'}
           </dd>
         </div>
-        <div className="rounded-xl border border-[#e6e4d8] bg-[#faf9f4] p-3">
-          <dt className="text-[10.5px] font-semibold uppercase tracking-wide text-[#5c685c]">JS Memory</dt>
-          <dd className="mt-1 text-lg font-bold text-[#1a241b]">
+        <div className="rounded border border-[var(--mon-border)] bg-[var(--mon-surface-elevated)] p-3">
+          <dt className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--mon-ink-muted)]">JS Memory</dt>
+          <dd className="mt-1 text-lg font-bold text-[var(--mon-ink)]">
             {metrics.jsHeapUsedMb !== null ? `${metrics.jsHeapUsedMb} MB` : 'N/A'}
           </dd>
-          <dd className="text-[11px] text-[#546054]">
+          <dd className="text-[11px] text-[var(--mon-ink-muted)]">
             {metrics.jsHeapLimitMb !== null ? `of ${metrics.jsHeapLimitMb} MB heap` : 'Browser-restricted'}
           </dd>
         </div>
-        <div className="rounded-xl border border-[#e6e4d8] bg-[#faf9f4] p-3">
-          <dt className="text-[10.5px] font-semibold uppercase tracking-wide text-[#5c685c]">Stream &amp; GPU</dt>
-          <dd className="mt-1 text-sm font-bold text-[#1a241b]">
+        <div className="rounded border border-[var(--mon-border)] bg-[var(--mon-surface-elevated)] p-3">
+          <dt className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--mon-ink-muted)]">Stream &amp; GPU</dt>
+          <dd className="mt-1 text-sm font-bold text-[var(--mon-ink)]">
             {telemetryStatus} &middot; {metrics.activeRenderFrames} frames
           </dd>
-          <dd className="truncate text-[11px] text-[#546054]" title={metrics.gpuRenderer}>
+          <dd className="truncate text-[11px] text-[var(--mon-ink-muted)]" title={metrics.gpuRenderer}>
             {metrics.gpuRenderer}
           </dd>
         </div>

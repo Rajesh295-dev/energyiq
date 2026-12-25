@@ -14,6 +14,7 @@ import type {
   ObservabilityDashboardsResponse,
 } from '../types/api';
 import { MonitorPage } from './MonitorPage';
+import { App } from '../app/App';
 
 function makePorts(hubId: string, count: number, occupiedVehicleId: string | null): EvChargingPortDto[] {
   return Array.from({ length: count }, (_, idx) => ({
@@ -241,21 +242,21 @@ function makeDashboards(grafanaReachable: boolean): ObservabilityDashboardsRespo
         title: 'Campus Energy',
         category: 'Energy & Grid',
         description: 'Campus demand, solar PV, grid import, and energy drift.',
-        publicPath: '/public-dashboards/e1900001000040008000000000000001?kiosk&theme=light',
+        publicPath: '/public-dashboards/e1900001000040008000000000000001?kiosk&theme=dark',
       },
       {
         id: 'ev-operations',
         title: 'EV Operations',
         category: 'EV Fleet',
         description: 'Hub power, waiting queues, and EV lifecycle activity.',
-        publicPath: '/public-dashboards/e1900002000040008000000000000002?kiosk&theme=light',
+        publicPath: '/public-dashboards/e1900002000040008000000000000002?kiosk&theme=dark',
       },
       {
         id: 'system-health',
         title: 'System Health',
         category: 'Platform SLA',
         description: 'Service availability and API latency.',
-        publicPath: '/public-dashboards/e1900003000040008000000000000003?kiosk&theme=light',
+        publicPath: '/public-dashboards/e1900003000040008000000000000003?kiosk&theme=dark',
       },
     ],
   };
@@ -270,7 +271,21 @@ function renderWithClient(
   const dash = makeDashboards(grafanaReachable);
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-    const payload = url.includes('/api/v1/system/dashboards') ? dash : sim;
+    const payload = url.includes('/api/v1/system/dashboards')
+      ? dash
+      : url.includes('/api/v1/system/status')
+        ? {
+            schemaVersion: '1.0.0',
+            overallStatus: 'UP',
+            checkedAt: '2026-12-25T00:00:00Z',
+            dataClassification: 'OPERATIONAL_STATUS',
+            services: [
+              { service: 'core-api', status: 'UP', latencyMs: 1, checkedAt: '2026-12-25T00:00:00Z', message: 'Core API operational.' },
+              { service: 'database', status: 'UP', latencyMs: 2, checkedAt: '2026-12-25T00:00:00Z', message: 'Database connection valid.' },
+              { service: 'ai-engine', status: 'UP', latencyMs: 4, checkedAt: '2026-12-25T00:00:00Z', message: 'Ready.' },
+            ],
+          }
+        : sim;
     return new Response(JSON.stringify(payload), {
       status: 200,
       headers: { 'Content-Type': 'application/json' },
@@ -302,11 +317,24 @@ describe('MonitorPage 5-tab Grafana + interactive twin integration', () => {
     vi.restoreAllMocks();
   });
 
-  it('defaults to Live Twin & EV tab with all 26 ports, vehicle filtering, and Follow in 3D navigation', async () => {
+  it('defaults to System Health and supports Live Twin & EV with all 26 ports, vehicle filtering, and Follow in 3D navigation', async () => {
     const user = userEvent.setup();
     const { onFocusVehicleInCampus } = renderWithClient(false);
 
     expect(await screen.findByTestId('monitor-page')).toBeInTheDocument();
+    expect(screen.getByTestId('monitor-tab-system-health')).toHaveAttribute('aria-selected', 'true');
+
+    // Verify exact tab order: System Health -> Campus Energy -> EV Operations -> Live Twin & EV -> 3D Renderer
+    const tabLabels = screen.getAllByRole('tab').map((t) => t.textContent);
+    expect(tabLabels).toEqual([
+      'System Health',
+      'Campus Energy',
+      'EV Operations',
+      'Live Twin & EV',
+      '3D Renderer',
+    ]);
+
+    await user.click(screen.getByTestId('monitor-tab-twin'));
     expect(screen.getByTestId('campus-energy-full')).toBeInTheDocument();
     expect(screen.getAllByTestId(/^port-tile-/)).toHaveLength(26);
 
@@ -336,16 +364,32 @@ describe('MonitorPage 5-tab Grafana + interactive twin integration', () => {
     expect(screen.getByText(/Spring Boot & JVM Performance/i)).toBeInTheDocument();
   });
 
-  it('embeds public-safe Grafana OSS Light-Theme iframes when Grafana is reachable and preserves 3D Renderer diagnostics tab', async () => {
+  it('embeds public-safe Grafana OSS dark-theme iframes when Grafana is reachable and preserves 3D Renderer diagnostics tab', async () => {
     const user = userEvent.setup();
     renderWithClient(true);
 
     await screen.findByTestId('monitor-page');
+    expect(screen.queryByRole('heading', { name: /Live Monitor/i })).not.toBeInTheDocument();
+
+    // Keyboard navigation works across ordered tabs (System Health -> Campus Energy -> EV Operations -> Live Twin & EV -> 3D Renderer)
+    const healthTab = screen.getByTestId('monitor-tab-system-health');
+    healthTab.focus();
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByTestId('monitor-tab-campus-energy')).toHaveAttribute('aria-selected', 'true');
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByTestId('monitor-tab-ev-operations')).toHaveAttribute('aria-selected', 'true');
+
+    await user.click(screen.getByTestId('monitor-tab-twin'));
+    expect(screen.getByText(/Visitor Session Scope/i)).toBeInTheDocument();
+
     await user.click(screen.getByTestId('monitor-tab-ev-operations'));
+    expect(await screen.findByRole('button', { name: /Fullscreen/i })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Open in Grafana/i })).toBeInTheDocument();
+    expect(screen.getByText(/^Aggregated simulation data$/i)).toBeInTheDocument();
     const iframe = await screen.findByTitle(/EV Operations — Grafana OSS Public Dashboard/i);
     expect(iframe).toHaveAttribute(
       'src',
-      'http://127.0.0.1:3001/public-dashboards/e1900002000040008000000000000002?kiosk&theme=light',
+      'http://127.0.0.1:3001/public-dashboards/e1900002000040008000000000000002?kiosk&theme=dark',
     );
 
     await user.click(screen.getByTestId('monitor-tab-renderer'));
@@ -366,9 +410,151 @@ describe('MonitorPage 5-tab Grafana + interactive twin integration', () => {
 
     markRendererUnavailable('WebGL disabled in headless test');
     await waitFor(() => {
-  expect(screen.getByTestId('renderer-availability-badge'))
-    .toHaveTextContent(/WebGL Unavailable/i);
-});
-   
+      expect(screen.getByTestId('renderer-availability-badge'))
+        .toHaveTextContent(/WebGL Unavailable/i);
+    });
+  });
+
+  it('uses the shared campus header on /monitor and allows changing season, weather, and day/night without leaving Monitor', async () => {
+    const user = userEvent.setup();
+    let currentSim = makeSimResponse();
+    const dash = makeDashboards(false);
+    const patchPayloads: Array<Record<string, unknown>> = [];
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('/api/v1/simulation/campus') && !url.includes('/reset') && init?.method === 'PUT') {
+        const body = typeof init.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : {};
+        patchPayloads.push(body);
+        currentSim = {
+          ...currentSim,
+          ...(body as Partial<CampusSimulationResponse>),
+          sequence: currentSim.sequence + 1,
+        };
+        return new Response(JSON.stringify(currentSim), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      const payload = url.includes('/api/v1/system/dashboards')
+        ? dash
+        : url.includes('/api/v1/system/status')
+          ? {
+              schemaVersion: '1.0.0',
+              overallStatus: 'UP',
+              checkedAt: '2026-12-25T00:00:00Z',
+              provenance: 'OPERATIONAL_STATUS',
+              services: [],
+            }
+          : url.includes('/api/v1/campus') && !url.includes('/simulation/')
+            ? { id: 'gautam-university', name: 'Gautam University', isFictional: true, provenance: 'SIMULATED', assetCount: 14, linkCount: 14, scenarioCount: 7 }
+            : currentSim;
+      return new Response(JSON.stringify(payload), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    window.history.pushState({}, '', '/monitor');
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <App />
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByTestId('monitor-page')).toBeInTheDocument();
+    expect(screen.queryByTestId('monitor-header')).not.toBeInTheDocument();
+    expect(await screen.findByText('Gautam University')).toBeInTheDocument();
+    expect(screen.getByText(/SIMULATED ·/i)).toBeInTheDocument();
+    expect(screen.getByLabelText('Season')).toBeInTheDocument();
+    expect(screen.getByLabelText('Weather')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Day' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Night' })).toBeInTheDocument();
+
+    // All 5 Monitor sub-navigation tabs remain intact
+    expect(screen.getByTestId('monitor-tab-twin')).toBeInTheDocument();
+    expect(screen.getByTestId('monitor-tab-campus-energy')).toBeInTheDocument();
+    expect(screen.getByTestId('monitor-tab-ev-operations')).toBeInTheDocument();
+    expect(screen.getByTestId('monitor-tab-system-health')).toBeInTheDocument();
+    expect(screen.getByTestId('monitor-tab-renderer')).toBeInTheDocument();
+
+    // Changing season, weather, and day/night updates simulation in place without leaving /monitor
+    await user.selectOptions(screen.getByLabelText('Season'), 'WINTER');
+    await user.selectOptions(screen.getByLabelText('Weather'), 'RAIN');
+    await user.click(screen.getByRole('button', { name: 'Night' }));
+
+    await waitFor(() => {
+      expect(patchPayloads).toEqual([
+        { season: 'WINTER' },
+        { weatherCondition: 'RAIN' },
+        { timeOfDayMinutes: 1320 },
+      ]);
+    });
+    expect(window.location.pathname).toBe('/monitor');
+    expect(screen.getByTestId('monitor-page')).toBeInTheDocument();
+
+    // Primary nav contains Campus, Assets, Monitor (no Operations)
+    expect(screen.getByRole('link', { name: 'Campus' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Assets' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Monitor' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Operations' })).not.toBeInTheDocument();
+
+    // System Health tab renders compact System Readiness bar with Diagnostics toggle
+    await user.click(screen.getByTestId('monitor-tab-system-health'));
+    expect(await screen.findByRole('heading', { name: /System Readiness/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Refresh status/i })).toBeInTheDocument();
+    const diagBtn = screen.getByRole('button', { name: /Diagnostics/i });
+    expect(diagBtn).toHaveAttribute('aria-expanded', 'false');
+    await user.click(diagBtn);
+    expect(screen.getByRole('button', { name: /Hide details/i })).toHaveAttribute('aria-expanded', 'true');
+
+    window.history.pushState({}, '', '/');
+  });
+
+  it('redirects legacy /operations route to /monitor?tab=system-health with System Health active', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const payload = url.includes('/api/v1/system/dashboards')
+        ? makeDashboards(false)
+        : url.includes('/api/v1/system/status')
+          ? {
+              schemaVersion: '1.0.0',
+              overallStatus: 'DEGRADED',
+              checkedAt: '2026-12-25T00:00:00Z',
+              dataClassification: 'OPERATIONAL_STATUS',
+              services: [
+                { service: 'core-api', status: 'UP', latencyMs: 1, checkedAt: '2026-12-25T00:00:00Z', message: 'Core API operational.' },
+                { service: 'database', status: 'UP', latencyMs: 2, checkedAt: '2026-12-25T00:00:00Z', message: 'Database connection valid.' },
+                { service: 'ai-engine', status: 'DEGRADED', latencyMs: 0, checkedAt: '2026-12-25T00:00:00Z', message: 'AI service unavailable.' },
+              ],
+            }
+          : url.includes('/api/v1/campus') && !url.includes('/simulation/')
+            ? { id: 'gautam-university', name: 'Gautam University', isFictional: true, provenance: 'SIMULATED', assetCount: 14, linkCount: 14, scenarioCount: 7 }
+            : makeSimResponse();
+      return new Response(JSON.stringify(payload), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    window.history.pushState({}, '', '/operations');
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <App />
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByTestId('monitor-page')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(window.location.pathname).toBe('/monitor');
+      expect(window.location.search).toBe('?tab=system-health');
+      expect(screen.getByTestId('monitor-tab-system-health')).toHaveAttribute('aria-selected', 'true');
+      expect(screen.getAllByText('DEGRADED').length).toBeGreaterThanOrEqual(2);
+    });
+
+    window.history.pushState({}, '', '/');
   });
 });

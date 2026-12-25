@@ -1,10 +1,10 @@
 import type { EvHubStateDto, EvPortStatus } from '../../types/api';
 
 const PORT_STYLES: Record<EvPortStatus, string> = {
-  AVAILABLE: 'border-[#d6d4c7] bg-[#faf9f4] text-[#4c584c]',
-  RESERVED: 'border-[#cbb9f2] bg-[#efeafd] text-[#4d2cb3]',
-  CHARGING: 'border-[#a7d6a0] bg-[#e2f3de] text-[#155728]',
-  COMPLETE: 'border-[#9adcc1] bg-[#dff5eb] text-[#0e6645]',
+  AVAILABLE: 'border-[var(--mon-border)] bg-[var(--mon-surface-elevated)] text-[var(--mon-ink-secondary)]',
+  RESERVED: 'border-[var(--mon-purple-border)] bg-[var(--mon-purple-bg)] text-[var(--mon-purple)]',
+  CHARGING: 'border-[var(--mon-green-border)] bg-[var(--mon-green-bg)] text-[var(--mon-green)]',
+  COMPLETE: 'border-[var(--mon-emerald-border)] bg-[var(--mon-emerald-bg)] text-[var(--mon-emerald)]',
 };
 
 interface EvHubMatrixCardProps {
@@ -28,12 +28,12 @@ export function EvHubMatrixCard({
     <section
       aria-label={`${hub.displayName} charging port matrix`}
       data-testid={`monitor-hub-${hub.hubId}`}
-      className="space-y-3 rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] p-4 shadow-[var(--eiq-shadow-sm)]"
+      className="space-y-3 rounded-md border border-[var(--mon-border)] bg-[var(--mon-surface)] p-4 shadow-[var(--mon-shadow)]"
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h2 className="text-base font-bold text-[#1a241b]">{hub.displayName}</h2>
-          <p className="text-xs text-[#546054] tabular-nums">
+          <h2 className="text-base font-bold text-[var(--mon-ink)]">{hub.displayName}</h2>
+          <p className="text-xs text-[var(--mon-ink-muted)] tabular-nums">
             {hub.occupiedPorts}/{hub.totalPorts} occupied &middot; {hub.chargingPorts} charging &middot;{' '}
             {hub.availablePorts} available
             {hub.waitingCount > 0 ? ` · ${hub.waitingCount} waiting` : ''}
@@ -41,11 +41,11 @@ export function EvHubMatrixCard({
         </div>
         <div className="flex items-center gap-1.5">
           {hub.hubCurtailed && (
-            <span className="rounded border border-[#e8cc93] bg-[#faedd1] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#96530a]">
+            <span className="rounded border border-[var(--mon-amber-border)] bg-[var(--mon-amber-bg)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[var(--mon-amber)]">
               Curtailed
             </span>
           )}
-          <span className="rounded border border-[#badcb0] bg-[#d8efcf] px-2 py-0.5 text-[10.5px] font-bold tabular-nums text-[#17592a]">
+          <span className="rounded border border-[var(--mon-green-border)] bg-[var(--mon-green-bg)] px-2 py-0.5 text-[10.5px] font-bold tabular-nums text-[var(--mon-green)]">
             {hub.livePowerKw.toFixed(1)} / {hub.ratedPowerKw.toFixed(0)} kW
           </span>
         </div>
@@ -59,17 +59,17 @@ export function EvHubMatrixCard({
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={Math.round(powerPct)}
-          className="h-2 w-full overflow-hidden rounded-full bg-[#e3e2d6]"
+          className="h-2 w-full overflow-hidden rounded-full bg-[var(--mon-track)]"
         >
           <div
             className="h-full rounded-full motion-safe:transition-all motion-safe:duration-300"
             style={{
               width: `${Math.max(powerPct > 0 ? 2 : 0, powerPct)}%`,
-              backgroundColor: hub.hubCurtailed ? '#d98a1c' : '#1b7f37',
+              backgroundColor: hub.hubCurtailed ? '#f0b429' : '#3fb950',
             }}
           />
         </div>
-        <div className="flex justify-between text-[11px] text-[#5c685c] tabular-nums">
+        <div className="flex justify-between text-[11px] text-[var(--mon-ink-muted)] tabular-nums">
           <span>Flexibility ratio {Math.round(hub.flexibleLoadRatio * 100)}%</span>
           <span>{powerPct.toFixed(0)}% of hub limit</span>
         </div>
@@ -86,9 +86,9 @@ export function EvHubMatrixCard({
               data-testid={`port-tile-${port.portId}`}
               disabled={!port.occupyingVehicleId}
               onClick={() => port.occupyingVehicleId && onSelectVehicle(port.occupyingVehicleId)}
-              className={`rounded-xl border p-2 text-left transition-colors ${PORT_STYLES[port.status]} ${
-                port.occupyingVehicleId ? 'cursor-pointer hover:brightness-95' : 'cursor-default opacity-85'
-              } ${isSelected ? 'ring-2 ring-[#145a32]' : ''}`}
+              className={`rounded border p-2 text-left transition-colors ${PORT_STYLES[port.status]} ${
+                port.occupyingVehicleId ? 'cursor-pointer hover:brightness-110' : 'cursor-default opacity-80'
+              } ${isSelected ? 'ring-2 ring-[var(--mon-green)]' : ''}`}
             >
               <div className="flex items-center justify-between gap-1 text-[11px] font-bold">
                 <span>{port.portId}</span>
@@ -108,14 +108,14 @@ export function EvHubMatrixCard({
 
       {/* Waiting FIFO Queue */}
       {hub.queueVehicleIds.length > 0 && (
-        <div className="rounded-xl border border-[#e8cc93] bg-[#fef7e4] px-3 py-2 text-xs text-[#6f3f05]">
+        <div className="rounded border border-[var(--mon-amber-border)] bg-[var(--mon-amber-bg)] px-3 py-2 text-xs text-[var(--mon-amber)]">
           <span className="font-bold">Waiting Queue ({hub.queueVehicleIds.length}): </span>
           {hub.queueVehicleIds.map((vid, idx) => (
             <button
               key={vid}
               type="button"
               onClick={() => onSelectVehicle(vid)}
-              className="mr-2 cursor-pointer font-semibold underline decoration-[#c69539] hover:text-[#4c2b03]"
+              className="mr-2 cursor-pointer font-semibold underline decoration-[var(--mon-amber-border)] hover:text-[var(--mon-ink)]"
             >
               #{idx + 1} {vid}
             </button>
