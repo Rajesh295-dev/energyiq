@@ -123,5 +123,39 @@ describe('Cloud same-origin API, polling fallback, and Grafana guard', () => {
 
     expect(screen.getByTestId('grafana-offline-campus-energy')).toBeInTheDocument();
     expect(screen.queryByTitle(/Grafana OSS Public Dashboard/)).not.toBeInTheDocument();
+    expect(screen.getByText('Cloud Observability Unavailable')).toBeInTheDocument();
+    expect(screen.getByText(/is not provisioned in cloud staging/i)).toBeInTheDocument();
+    expect(screen.queryByText(/docker compose/i)).not.toBeInTheDocument();
+  });
+
+  it('preserves local Docker Compose guidance when Grafana is offline in local mode', () => {
+    vi.stubEnv('VITE_API_BASE_URL', 'http://127.0.0.1:8081');
+
+    render(
+      <GrafanaDashboardPanel
+        descriptor={{
+          id: 'campus-energy',
+          title: 'Campus Energy',
+          category: 'Energy & Grid',
+          description: 'Desc',
+          publicPath: '/public-dashboards/e1900001000040008000000000000001?kiosk&theme=light',
+        }}
+        catalog={{
+          schemaVersion: '1.0.0',
+          checkedAt: '2026-12-24T00:00:00Z',
+          grafanaConfigured: false,
+          grafanaReachable: false,
+          publicBaseUrl: 'http://127.0.0.1:3001',
+          theme: 'light',
+          privateAdminNote: 'Private',
+          publicDashboards: [],
+        }}
+        isLoading={false}
+        onRetry={() => {}}
+      />,
+    );
+
+    expect(screen.getByText('Observability Overlay Offline')).toBeInTheDocument();
+    expect(screen.getByText(/docker compose -f docker-compose\.yml -f docker-compose\.observability\.yml up -d/)).toBeInTheDocument();
   });
 });

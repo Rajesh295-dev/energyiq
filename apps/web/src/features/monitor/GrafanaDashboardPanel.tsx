@@ -1,4 +1,5 @@
 import type { ObservabilityDashboardsResponse, PublicDashboardDescriptor } from '../../types/api';
+import { isSameOriginApiMode } from '../../lib/api/client';
 
 interface GrafanaDashboardPanelProps {
   descriptor: PublicDashboardDescriptor;
@@ -33,10 +34,11 @@ export function GrafanaDashboardPanel({
   isLoading,
   onRetry,
 }: GrafanaDashboardPanelProps) {
+  const isCloudMode = isSameOriginApiMode() || isCloudHttpsOrigin();
   const rawBaseUrl =
     catalog?.publicBaseUrl ??
     ((import.meta.env.VITE_GRAFANA_PUBLIC_BASE_URL as string | undefined)?.replace(/\/+$/, '') ?? '');
-  const blockedLocalhostInCloud = Boolean(rawBaseUrl && isCloudHttpsOrigin() && isLocalhostUrl(rawBaseUrl));
+  const blockedLocalhostInCloud = Boolean(rawBaseUrl && isCloudMode && isLocalhostUrl(rawBaseUrl));
   const baseUrl = blockedLocalhostInCloud ? '' : rawBaseUrl;
   const embedUrl = baseUrl ? `${baseUrl}${descriptor.publicPath}` : '';
   const available = Boolean(catalog?.grafanaReachable && baseUrl && !blockedLocalhostInCloud);
@@ -98,15 +100,23 @@ export function GrafanaDashboardPanel({
         >
           <div className="space-y-2.5 rounded-xl border border-[#e3dec8] bg-[#faf8ef] p-4 lg:col-span-2">
             <div className="inline-flex items-center gap-1.5 rounded-full border border-[#e6cc93] bg-[#fdf1d4] px-2.5 py-0.5 text-[10.5px] font-bold uppercase tracking-wide text-[#7c4908]">
-              Observability Overlay Offline
+              {isCloudMode ? 'Cloud Observability Unavailable' : 'Observability Overlay Offline'}
             </div>
             <h3 className="text-sm font-bold text-[#1a241b]">
-              Start Prometheus &amp; Grafana OSS to stream {descriptor.title}
+              {isCloudMode
+                ? `${descriptor.title} is not provisioned in cloud staging`
+                : `Start Prometheus & Grafana OSS to stream ${descriptor.title}`}
             </h3>
-            <p className="text-xs text-[#4f5b50]">{descriptor.description}</p>
-            <pre className="overflow-x-auto rounded-lg border border-[#dedbc8] bg-white p-2.5 text-[11px] text-[#1c261d]">
-              docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d
-            </pre>
+            <p className="text-xs text-[#4f5b50]">
+              {isCloudMode
+                ? 'Prometheus and Grafana OSS are intentionally omitted from the zero-cost cloud staging footprint. Interactive campus energy telemetry, 26-port EV operations, and browser-local 3D diagnostics remain active in Live Twin & EV and 3D Renderer.'
+                : descriptor.description}
+            </p>
+            {!isCloudMode && (
+              <pre className="overflow-x-auto rounded-lg border border-[#dedbc8] bg-white p-2.5 text-[11px] text-[#1c261d]">
+                docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d
+              </pre>
+            )}
           </div>
 
           <div className="space-y-2 rounded-xl border border-[var(--eiq-border)] bg-[#faf9f4] p-4 text-xs">
@@ -116,7 +126,7 @@ export function GrafanaDashboardPanel({
               PromQL Explore remain disabled publicly.
             </p>
             <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5c685c]">
-              Admin-Only Engineering Dashboards ({baseUrl || 'Grafana private instance'})
+              Admin-Only Engineering Dashboards ({isCloudMode ? 'Private Grafana instance' : baseUrl || 'Grafana private instance'})
             </div>
             <ul className="list-disc space-y-1 pl-4 text-[11.5px] text-[#3d493e]">
               {PRIVATE_DASHBOARDS.map((name) => (

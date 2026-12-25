@@ -1,6 +1,12 @@
 import { useSyncExternalStore } from 'react';
 
-export type RendererAvailability = 'IDLE_UNINITIALIZED' | 'LAST_RECORDED' | 'UNAVAILABLE';
+export type RendererAvailability =
+  | 'IDLE_UNINITIALIZED'
+  | 'INITIALIZING'
+  | 'ACTIVE'
+  | 'DISPOSED'
+  | 'LAST_RECORDED'
+  | 'UNAVAILABLE';
 
 export interface RendererPerformanceMetrics {
   availability: RendererAvailability;
@@ -99,7 +105,7 @@ export function recordRendererFrameSample(sample: {
 
   currentMetrics = {
     ...currentMetrics,
-    availability: 'LAST_RECORDED',
+    availability: 'ACTIVE',
     unavailableReason: null,
     renderMode: sample.renderMode,
     gpuRenderer: sample.gpuRenderer || currentMetrics.gpuRenderer,
@@ -127,6 +133,43 @@ export function recordAssetLoadSample(durationMs: number, byteLength = 0): void 
     loadedAssetBytes: currentMetrics.loadedAssetBytes + Math.max(0, byteLength),
     lastUpdatedIso: new Date().toISOString(),
   };
+  emit();
+}
+
+export function markRendererInitializing(): void {
+  currentMetrics = {
+    ...currentMetrics,
+    availability: 'INITIALIZING',
+    unavailableReason: null,
+    gpuRenderer:
+      currentMetrics.gpuRenderer === 'WebGL Unavailable' ||
+      currentMetrics.gpuRenderer === 'Idle (Campus View not opened)'
+        ? 'Initializing WebGL context…'
+        : currentMetrics.gpuRenderer,
+    lastUpdatedIso: new Date().toISOString(),
+  };
+  emit();
+}
+
+export function markRendererDisposed(): void {
+  if (currentMetrics.availability === 'UNAVAILABLE') {
+    return;
+  }
+  if (currentMetrics.activeRenderFrames > 0) {
+    currentMetrics = {
+      ...currentMetrics,
+      availability: 'DISPOSED',
+      unavailableReason: null,
+      lastUpdatedIso: new Date().toISOString(),
+    };
+  } else {
+    currentMetrics = {
+      ...currentMetrics,
+      availability: 'IDLE_UNINITIALIZED',
+      unavailableReason: null,
+      gpuRenderer: 'Idle (Campus View not opened)',
+    };
+  }
   emit();
 }
 
