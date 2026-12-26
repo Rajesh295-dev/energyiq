@@ -209,7 +209,7 @@ assert ev.get("testClass") == "com.energyiq.core.campus.PostgresMigrationIT", f"
 assert "postgresql" in str(ev.get("databaseProduct", "")).lower(), f"non-PostgreSQL product: {ev}"
 assert ev.get("databaseName") == it_db, f"databaseName mismatch: {ev.get('databaseName')} != {it_db}"
 assert ev.get("jdbcUrl", "").startswith(it_url), f"jdbcUrl mismatch: {ev.get('jdbcUrl')} vs {it_url}"
-assert ev.get("flywaySchemaVersion") == "5", f"unexpected flywaySchemaVersion: {ev}"
+assert ev.get("flywaySchemaVersion") == "6", f"unexpected flywaySchemaVersion: {ev}"
 assert ev.get("campusCount") == 1 and ev.get("assetCount") == 14 and ev.get("linkCount") == 14 and ev.get("scenarioCount") == 7, f"unexpected counts: {ev}"
 assert ev.get("lightingZoneCount") == 20, f"unexpected lightingZoneCount: {ev}"
 

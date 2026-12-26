@@ -2,7 +2,7 @@
 
 ## Current Status Summary
 
-- **Current Phase**: **Phase 8C: Final Railway Deployment Acceptance (`specs/010-cloud-deployment/`) on `6982cbd` (`4` ahead of `origin/main` `01ecd95`) — Approval Gate B `HOLD` Pending Owner Live Staging Checks & `keep_vars` Checkpoint** *(Oracle Always Free migration deferred due to host capacity/throttling; no push, deploy, or public release performed)*
+- **Current Phase**: **Phase 8C CI Reconciliation on `947f2df` — V6 IT & Locked Python CI Extras Fixed (`33/33` Clean Venv PASS); Awaiting Owner Commit/Push to Unblock Railway Wait-for-CI** *(Gate B live staging verification follows green CI)*
 - **Initial Git Checkpoint**: `7cc2248` (`chore: establish EnergyIQ product specification and engineering foundation`)
 - **Constitution**: `.specify/memory/constitution.md` **`v2.0.1`**
 - **Phase 2–3 Specification**: [`specs/002-campus-twin-lighting/`](../specs/002-campus-twin-lighting/spec.md) (`Three.js` + `React Three Fiber v9`, `ADR-0004` superseding `ADR-0002`; Phase 2B+2C implemented in working tree on top of `eeb7bd6`).

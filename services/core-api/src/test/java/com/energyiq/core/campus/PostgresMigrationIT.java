@@ -67,7 +67,7 @@ class PostgresMigrationIT {
         // Re-running migrations must remain idempotent with zero duplicate records
         flyway.migrate();
         String schemaVersion = flyway.info().current().getVersion().getVersion();
-        assertThat(schemaVersion).isEqualTo("5");
+        assertThat(schemaVersion).isEqualTo("6");
         long campusCount = campusRepository.count();
         long assetCount = assetRepository.count();
         long linkCount = linkRepository.count();
@@ -131,6 +131,31 @@ class PostgresMigrationIT {
                 "INSERT INTO distribution_link (id, campus_id, source_asset_id, target_asset_id, tier, capacity_kw, line_loss_factor, provenance) "
                         + "VALUES ('bad-dup', 'gautam-university', 'grid-main-substation', 'bld-admin', 'MV_FEEDER', 100, 0.01, 'SIMULATED')"))
                 .isInstanceOf(DataIntegrityViolationException.class);
+
+        // V6 advisor_action_proposals table invariants (PK uniqueness, NOT NULL, clean rollback)
+        Long proposalCountBefore = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM advisor_action_proposals", Long.class);
+        assertThat(proposalCountBefore).isNotNull();
+        jdbcTemplate.update(
+                "INSERT INTO advisor_action_proposals "
+                        + "(proposal_id, session_id, session_token_hash, action_type, canonical_payload, payload_sha256, status, expected_sequence, summary, created_at, expires_at) "
+                        + "VALUES ('prop-it-v6-test', 's-it-session-01', '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', "
+                        + "'UPDATE_SIMULATION', '{\"season\":\"WINTER\"}', 'fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210', "
+                        + "'PENDING', 1, 'IT proposal check', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP + INTERVAL '10 minutes')");
+        assertThatThrownBy(() -> jdbcTemplate.update(
+                "INSERT INTO advisor_action_proposals "
+                        + "(proposal_id, session_id, session_token_hash, action_type, canonical_payload, payload_sha256, status, expected_sequence, summary, created_at, expires_at) "
+                        + "VALUES ('prop-it-v6-test', 's-it-session-01', '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', "
+                        + "'UPDATE_SIMULATION', '{\"season\":\"WINTER\"}', 'fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210', "
+                        + "'PENDING', 1, 'Duplicate PK', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP + INTERVAL '10 minutes')"))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> jdbcTemplate.update(
+                "INSERT INTO advisor_action_proposals "
+                        + "(proposal_id, session_id, session_token_hash, action_type, canonical_payload, payload_sha256, status, expected_sequence, summary, created_at, expires_at) "
+                        + "VALUES ('prop-it-v6-null', 's-it-session-01', NULL, "
+                        + "'UPDATE_SIMULATION', '{}', 'abc', 'PENDING', 1, 'Null hash', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        jdbcTemplate.update("DELETE FROM advisor_action_proposals WHERE proposal_id = 'prop-it-v6-test'");
 
         if (evidenceFilePath != null && !evidenceFilePath.isBlank()) {
             Map<String, Object> evidence = new LinkedHashMap<>();

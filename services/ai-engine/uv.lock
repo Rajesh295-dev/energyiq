@@ -183,6 +183,7 @@ dependencies = [
 
 [package.optional-dependencies]
 forecasting = [
+    { name = "joblib" },
     { name = "numpy" },
     { name = "pandas" },
     { name = "scikit-learn" },
@@ -206,6 +207,7 @@ dev = [
 requires-dist = [
     { name = "fastapi", specifier = ">=0.115.0,<1.0.0" },
     { name = "httpx", specifier = ">=0.27.0,<1.0.0" },
+    { name = "joblib", marker = "extra == 'forecasting'", specifier = ">=1.4.0,<2.0.0" },
     { name = "mcp", marker = "extra == 'mcp'", specifier = ">=1.2.0,<2.0.0" },
     { name = "numpy", marker = "extra == 'forecasting'", specifier = ">=2.0.0,<3.0.0" },
     { name = "ortools", marker = "extra == 'optimization'", specifier = ">=9.11.0,<10.0.0" },
