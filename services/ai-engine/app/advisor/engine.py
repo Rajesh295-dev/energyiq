@@ -29,6 +29,34 @@ from app.mcp.tools import (
 MAX_TOOL_ITERATIONS = 3
 MAX_FALLBACK_EXTRA_TOOLS = 2
 
+QUOTA_FALLBACK_REASONS = frozenset(
+    {
+        "GLOBAL_TPM_LIMIT",
+        "GLOBAL_TPD_LIMIT",
+        "GLOBAL_RPM_LIMIT",
+        "GLOBAL_RPD_LIMIT",
+        "RATE_LIMITED",
+        "SESSION_RATE_LIMITED",
+    }
+)
+COMPLETABLE_FALLBACK_REASONS = QUOTA_FALLBACK_REASONS | frozenset(
+    {
+        "MAX_ITERATIONS_REACHED",
+        "TIMEOUT",
+        "CONCURRENCY_LIMIT",
+        "PROVIDER_UNAVAILABLE",
+        "OLLAMA_UNAVAILABLE",
+    }
+)
+
+
+def _is_completable_fallback(reason: str | None) -> bool:
+    if not reason:
+        return False
+    return reason in COMPLETABLE_FALLBACK_REASONS or reason.startswith(
+        ("PROVIDER_HTTP_", "OLLAMA_HTTP_")
+    )
+
 INJECTION_PATTERNS = [
     re.compile(r"ignore\s+(all\s+)?(previous|prior|above)\s+instructions", re.IGNORECASE),
     re.compile(
@@ -362,7 +390,7 @@ class AdvisorEngine:
             for tool_name, tool_args in _plan_deterministic_tools(req.message):
                 data, audit = executor.execute(tool_name, tool_args)
                 record_tool_result(tool_name, data, audit)
-        elif fallback_reason == "MAX_ITERATIONS_REACHED":
+        elif _is_completable_fallback(fallback_reason):
             succeeded = {a.toolName for a in audits if a.status == "OK"}
             missing = [
                 (name, args)
@@ -384,18 +412,23 @@ class AdvisorEngine:
         if not lines:
             answer = "Unable to retrieve grounded telemetry at this time."
         else:
+            suffix = "; completed missing essential local checks" if completed_missing_tools else ""
             if fallback_reason in (None, "NO_API_KEY", "DISABLED"):
                 prefix = "Grounded local summary (no external LLM used): "
             elif fallback_reason == "MAX_ITERATIONS_REACHED":
                 prefix = (
                     "Grounded local summary (reached the AI tool-step limit before final "
-                    "synthesis; completed missing essential local checks): "
-                    if completed_missing_tools
-                    else "Grounded local summary (reached the AI tool-step limit before final "
-                    "synthesis): "
+                    f"synthesis{suffix}): "
+                )
+            elif fallback_reason in QUOTA_FALLBACK_REASONS:
+                prefix = (
+                    f"Grounded local summary (free-tier AI quota/rate limit reached{suffix}): "
                 )
             else:
-                prefix = "Grounded local fallback summary (cloud AI temporarily unavailable): "
+                prefix = (
+                    "Grounded local fallback summary (cloud AI temporarily unavailable"
+                    f"{suffix}): "
+                )
             answer = prefix + " ".join(lines)
 
         usage_payload = (

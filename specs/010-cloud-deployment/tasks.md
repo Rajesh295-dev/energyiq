@@ -22,6 +22,7 @@
 - [x] `T1012c` Add `"keep_vars": true` to `apps/web/wrangler.jsonc`; verify `wrangler deploy --dry-run` (`21.17 KiB / 6.35 KiB`), `workerGateway.test.ts` (`10/10`), `validate_contracts.py` (`6/6`), and `HYGIENE_AND_WHITESPACE=PASS`
 - [x] `T1012d` Reconcile Railway Hobby service names (`energyiq-core-api`, `energyiq-ai-engine`, `energyiq-db`), local-only observability scope, and deferred Oracle Cloud Always Free capacity investigation
 - [x] `T1012e` **CI Reconciliation (`947f2df`)**: Update `PostgresMigrationIT.java` & `phase1-runtime-acceptance.sh` (`V5`→`V6` + proposal invariants), declare explicit `joblib` in `pyproject.toml`/`uv.lock`, align `.github/workflows/ci.yml` extras + `--no-sync` (`33/33` fresh venv PASS)
+- [x] `T1012f` **Live Advisor Quota Fallback Fix (`8887161`)**: Extend bounded missing-essential-tool completion to quota/availability fallbacks with distinct messaging + security preservation tests (`35/35` pytest PASS)
 - [ ] `T1012b` **Owner Check**: Verify actual deployed revisions vs `6982cbd` (`4` commits ahead of `origin/main`), Railway Hobby billing/RAM/CPU/volume, and confirm `energyiq-db` public TCP proxy removed + `energyiq-ai-engine` private-only
 - [ ] `T1013` **Owner Approval**: Push `main` & redeploy Railway + Cloudflare Worker (`keep_vars: true`) if running older revisions
 - [ ] `T1014` **Owner Live Acceptance**: Execute G2 security probes + G3 authenticated browser checklist behind Cloudflare Access (`2s` REST polling, `426` WS)
