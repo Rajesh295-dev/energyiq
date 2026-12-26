@@ -36,6 +36,7 @@ function buildContext(sim?: CampusSimulationResponse): AdvisorCampusContext {
     solarGenerationKw: sim?.solarGenerationKw ?? 820,
     batterySocPct: batterySoc,
     gridImportKw: sim?.netGridImportKw ?? 1630,
+    gridCapacityKw: sim?.gridImportCapacityKw ?? 5000,
     outdoorTempC: sim?.outdoorTempC ?? 25,
     evHubAActiveKw: hubA?.livePowerKw ?? 0,
     evHubBActiveKw: hubB?.livePowerKw ?? 0,

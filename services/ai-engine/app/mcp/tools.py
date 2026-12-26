@@ -53,6 +53,7 @@ class CampusStateContext(BaseModel):
     solarGenerationKw: float = Field(default=820.0, ge=0.0, le=10000.0)
     batterySocPct: float = Field(default=50.0, ge=0.0, le=100.0)
     gridImportKw: float = Field(default=1630.0, ge=0.0, le=20000.0)
+    gridCapacityKw: float = Field(default=5000.0, ge=500.0, le=20000.0)
     outdoorTempC: float = Field(default=26.0, ge=-40.0, le=60.0)
     evHubAActiveKw: float = Field(default=180.0, ge=0.0, le=1000.0)
     evHubBActiveKw: float = Field(default=95.0, ge=0.0, le=1000.0)
@@ -263,6 +264,15 @@ class BoundedToolExecutor:
         c = self.context
         hh = c.timeOfDayMinutes // 60
         mm = c.timeOfDayMinutes % 60
+        cap_kw = float(c.gridCapacityKw)
+        headroom_kw = cap_kw - c.gridImportKw
+        util_pct = (c.gridImportKw / cap_kw) * 100.0 if cap_kw > 0 else 0.0
+        if c.gridImportKw > cap_kw + 1.0:
+            grid_status = "EXCEEDED_LIMIT"
+        elif abs(headroom_kw) <= 1.0:
+            grid_status = "AT_LIMIT"
+        else:
+            grid_status = "WITHIN_LIMIT"
         data = {
             "provenance": "SIMULATED",
             "season": c.season,
@@ -272,13 +282,19 @@ class BoundedToolExecutor:
             "solarGenerationKw": round(c.solarGenerationKw, 2),
             "batterySocPct": round(c.batterySocPct, 1),
             "gridImportKw": round(c.gridImportKw, 2),
+            "gridCapacityKw": round(cap_kw, 2),
+            "gridUtilizationPct": round(util_pct, 1),
+            "gridHeadroomKw": round(headroom_kw, 2),
+            "gridStatus": grid_status,
             "outdoorTempC": round(c.outdoorTempC, 1),
             "simulationMode": c.simulationMode,
         }
         summary = (
             f"{c.season} {c.weatherCondition} at {hh:02d}:{mm:02d}: "
             f"demand {c.campusTotalDemandKw:.1f} kW, solar {c.solarGenerationKw:.1f} kW, "
-            f"battery SoC {c.batterySocPct:.1f}%, grid {c.gridImportKw:.1f} kW."
+            f"battery SoC {c.batterySocPct:.1f}%, net grid import {c.gridImportKw:.1f} kW "
+            f"({util_pct:.1f}% of {cap_kw:,.0f} kW / {cap_kw / 1000.0:g} MW, "
+            f"headroom {headroom_kw:,.1f} kW, {grid_status})."
         )
         return data, "SIMULATED", summary
 
@@ -432,6 +448,7 @@ class BoundedToolExecutor:
         ev_a = max(0.0, min(10000.0, ev_a))
         ev_b = max(0.0, min(10000.0, ev_b))
         soc = max(10.0, min(95.0, self.context.batterySocPct))
+        grid_cap_kw = float(self.context.gridCapacityKw)
         start_ts = datetime.now(UTC).replace(
             hour=self.context.timeOfDayMinutes // 60,
             minute=0,
@@ -448,7 +465,7 @@ class BoundedToolExecutor:
                     initialSocPct=soc,
                     evHubATargetKwh=ev_a,
                     evHubBTargetKwh=ev_b,
-                    gridCapacityKw=5000.0,
+                    gridCapacityKw=grid_cap_kw,
                     useMlForecast=True,
                     startTimestamp=start_ts,
                     outdoorTempC=self.context.outdoorTempC,
@@ -459,8 +476,8 @@ class BoundedToolExecutor:
             "evHubATargetKwh": ev_a,
             "evHubBTargetKwh": ev_b,
             "initialSocPct": soc,
-            "gridCapacityKw": 5000.0,
-            "gridCapacityMw": 5.0,
+            "gridCapacityKw": grid_cap_kw,
+            "gridCapacityMw": round(grid_cap_kw / 1000.0, 3),
         }
         if res.status == "INFEASIBLE":
             summary = f"Optimization infeasible: {res.infeasibilityReason}"
@@ -469,7 +486,8 @@ class BoundedToolExecutor:
             t = res.tariffAssumptions
             summary = (
                 f"OR-Tools {res.status} in {res.solveTimeMs} ms "
-                f"({res.constraintViolations} violations, grid cap 5,000 kW / 5 MW, "
+                f"({res.constraintViolations} violations, grid cap "
+                f"{grid_cap_kw:,.0f} kW / {grid_cap_kw / 1000.0:g} MW, "
                 f"EV {m['evCompletionPct']:.0f}%, tariffs "
                 f"${t['offPeakRate']:.2f}/${t['midPeakRate']:.2f}/${t['onPeakRate']:.2f}/kWh): "
                 f"cost ${m['baselineTotalCostCurrency']:.2f} -> "

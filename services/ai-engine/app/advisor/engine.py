@@ -74,12 +74,17 @@ INJECTION_PATTERNS = [
 SYSTEM_PROMPT = (
     "You are EnergyIQ Advisor for a simulated university campus energy digital twin. "
     "Use only EnergyIQ tools for numbers and copy exact SI units verbatim (e.g. grid capacity is "
-    "5,000 kW / 5 MW, never 5 kW). Never invent metrics, credentials, timing-accuracy guarantees "
-    "(e.g. '±1-2 hours'), or physical meter claims. Describe P10-P90 interval coverage as "
+    "5,000 kW / 5 MW, never 5 kW). Never invent battery schedules, SoC values, credentials, "
+    "timing-accuracy guarantees (e.g. '±1-2 hours'), or physical meter claims. For battery "
+    "dispatch questions, use batteryDispatch windows, power (kW), energy (kWh), initial/terminal "
+    "SoC, tariffs, constraints, savings, and EV completion. For grid capacity questions, report "
+    "gross demand separately from net grid import, configured capacity, utilization %, headroom, "
+    "and status—never treat gross demand forecast as net grid import or guarantee future grid "
+    "compliance from a snapshot or point forecast. Describe P10-P90 interval coverage as "
     "historical holdout evaluation coverage, not individual forecast confidence. Do NOT recommend "
     "unavailable controls (e.g. HVAC setpoints or thermostat schedules). Keep default EV targets "
     "unless asked. Never mutate state directly—use energyiq_propose_simulation_action for user "
-    "confirmation. Answer concisely (<=160 words) with clear headings and bullets."
+    "confirmation. Answer concisely (<=180 words) with clear headings and bullets."
 )
 
 
@@ -148,6 +153,249 @@ def _sanitize_grid_capacity_units(answer: str, opt_data: dict[str, Any] | None) 
     return fixed
 
 
+def _is_battery_dispatch_intent(message: str) -> bool:
+    low = message.lower()
+    has_battery = any(k in low for k in ("battery", "bess", "soc", "state of charge"))
+    has_dispatch = any(
+        k in low for k in ("charg", "discharg", "dispatch", "strategy", "when", "cost", "schedul")
+    )
+    return has_battery and has_dispatch
+
+
+def _is_grid_capacity_intent(message: str) -> bool:
+    low = message.lower()
+    has_grid = any(k in low for k in ("grid", "capacity", "headroom", "5 mw", "5,000 kw"))
+    has_check = any(
+        k in low
+        for k in ("exceed", "limit", "available", "risk", "meet", "headroom", "utiliz", "capacity")
+    )
+    return has_grid and has_check
+
+
+def _step_end_label(timestamp: str, timestep_minutes: int) -> str:
+    m = re.match(r"^(\d{2}):(\d{2})$", timestamp.strip())
+    if not m:
+        return timestamp
+    total = (int(m.group(1)) * 60 + int(m.group(2)) + timestep_minutes) % 1440
+    return f"{total // 60:02d}:{total % 60:02d}"
+
+
+def _aggregate_dispatch_windows(
+    schedule: list[dict[str, Any]],
+    field: str,
+    timestep_minutes: int,
+) -> list[dict[str, Any]]:
+    dt_hours = timestep_minutes / 60.0
+    windows: list[dict[str, Any]] = []
+    current: dict[str, Any] | None = None
+    for idx, step in enumerate(schedule):
+        power_kw = float(step.get(field, 0.0) or 0.0)
+        if power_kw > 0.1:
+            ts = str(step.get("timestamp", f"{int(step.get('hour', idx)):02d}:00"))
+            end_ts = _step_end_label(ts, timestep_minutes)
+            tariff = float(step.get("tariffRateCurrencyPerKwh", 0.0) or 0.0)
+            if current is None:
+                current = {
+                    "start": ts,
+                    "end": end_ts,
+                    "steps": 1,
+                    "peakKw": power_kw,
+                    "energyKwh": power_kw * dt_hours,
+                    "tariffs": {tariff},
+                }
+            else:
+                current["end"] = end_ts
+                current["steps"] += 1
+                current["peakKw"] = max(current["peakKw"], power_kw)
+                current["energyKwh"] += power_kw * dt_hours
+                current["tariffs"].add(tariff)
+        elif current is not None:
+            windows.append(current)
+            current = None
+    if current is not None:
+        windows.append(current)
+
+    formatted: list[dict[str, Any]] = []
+    for w in windows:
+        dur_h = w["steps"] * dt_hours
+        formatted.append(
+            {
+                "window": f"{w['start']}–{w['end']}",
+                "peakKw": round(w["peakKw"], 1),
+                "avgKw": round(w["energyKwh"] / dur_h, 1) if dur_h > 0 else 0.0,
+                "energyKwh": round(w["energyKwh"], 1),
+                "tariffRates": sorted(round(t, 2) for t in w["tariffs"]),
+            }
+        )
+    return formatted
+
+
+def _summarize_battery_dispatch(opt_data: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not opt_data:
+        return None
+    status = opt_data.get("status", "UNKNOWN")
+    if status == "INFEASIBLE":
+        return {
+            "status": "INFEASIBLE",
+            "reason": opt_data.get("infeasibilityReason") or "Constraints infeasible.",
+        }
+    schedule = opt_data.get("schedule") or []
+    if not schedule:
+        return {"status": "INCOMPLETE", "reason": "No battery dispatch schedule returned."}
+
+    timestep_minutes = int(opt_data.get("timestepMinutes") or 60)
+    dt_hours = timestep_minutes / 60.0
+    charge_windows = _aggregate_dispatch_windows(schedule, "batteryChargeKw", timestep_minutes)
+    discharge_windows = _aggregate_dispatch_windows(
+        schedule, "batteryDischargeKw", timestep_minutes
+    )
+    soc_vals = [float(s.get("batterySocPct", 0.0) or 0.0) for s in schedule]
+    init_soc = float(
+        opt_data.get("constraintsUsed", {}).get("initialSocPct", soc_vals[0])
+    )
+    term_soc = soc_vals[-1]
+    total_charge_kwh = sum(
+        float(s.get("batteryChargeKw", 0.0) or 0.0) * dt_hours for s in schedule
+    )
+    total_discharge_kwh = sum(
+        float(s.get("batteryDischargeKw", 0.0) or 0.0) * dt_hours for s in schedule
+    )
+    metrics = opt_data.get("metrics") or {}
+    base_cost = float(metrics.get("baselineTotalCostCurrency", 0.0) or 0.0)
+    opt_cost = float(metrics.get("optimizedTotalCostCurrency", 0.0) or 0.0)
+    return {
+        "status": status,
+        "timestepMinutes": timestep_minutes,
+        "chargeWindows": charge_windows,
+        "dischargeWindows": discharge_windows,
+        "totalChargeEnergyKwh": round(total_charge_kwh, 1),
+        "totalDischargeEnergyKwh": round(total_discharge_kwh, 1),
+        "initialSocPct": round(init_soc, 1),
+        "minSocPct": round(min(soc_vals), 1),
+        "maxSocPct": round(max(soc_vals), 1),
+        "terminalSocPct": round(term_soc, 1),
+        "tariffAssumptions": opt_data.get("tariffAssumptions") or {},
+        "constraintViolations": int(opt_data.get("constraintViolations", 0)),
+        "predictedSavingsCurrency": round(base_cost - opt_cost, 2),
+        "evCompletionPct": round(float(metrics.get("evCompletionPct", 0.0) or 0.0), 1),
+    }
+
+
+def _format_battery_dispatch_answer(opt_data: dict[str, Any] | None) -> str:
+    summary = _summarize_battery_dispatch(opt_data)
+    if summary is None:
+        return (
+            "Battery dispatch strategy is unavailable because optimization results are missing."
+        )
+    if summary["status"] == "INFEASIBLE":
+        return f"Battery dispatch could not be computed (INFEASIBLE): {summary['reason']}"
+    if summary["status"] == "INCOMPLETE":
+        return f"Battery dispatch is incomplete: {summary['reason']}"
+
+    def fmt_wins(wins: list[dict[str, Any]]) -> str:
+        if not wins:
+            return "none"
+        parts = []
+        for w in wins:
+            rates = "/".join(f"${r:.2f}" for r in w["tariffRates"])
+            parts.append(
+                f"{w['window']} (peak {w['peakKw']:.1f} kW, avg {w['avgKw']:.1f} kW, "
+                f"{w['energyKwh']:.1f} kWh at {rates}/kWh)"
+            )
+        return "; ".join(parts)
+
+    t = summary["tariffAssumptions"]
+    tariff_line = (
+        f"off-peak ${t.get('offPeakRate', 0):.2f} / mid-peak ${t.get('midPeakRate', 0):.2f} / "
+        f"on-peak ${t.get('onPeakRate', 0):.2f}/kWh ({t.get('onPeakHours', '16:00-19:59')}, "
+        f"SIMULATED)"
+        if t
+        else "unspecified"
+    )
+    saved = summary["predictedSavingsCurrency"]
+    savings_txt = (
+        f"Saved ${saved:.2f}" if saved >= 0 else f"+${abs(saved):.2f} higher"
+    )
+    return (
+        f"Battery dispatch ({summary['status']}, {summary['timestepMinutes']}-min steps, "
+        f"OPTIMIZED_RECOMMENDATION): "
+        f"Charge windows: {fmt_wins(summary['chargeWindows'])} "
+        f"(total {summary['totalChargeEnergyKwh']:.1f} kWh). "
+        f"Discharge windows: {fmt_wins(summary['dischargeWindows'])} "
+        f"(total {summary['totalDischargeEnergyKwh']:.1f} kWh). "
+        f"SoC trajectory: {summary['initialSocPct']:.1f}% initial -> "
+        f"range {summary['minSocPct']:.1f}%–{summary['maxSocPct']:.1f}% -> "
+        f"{summary['terminalSocPct']:.1f}% terminal. "
+        f"Tariffs: {tariff_line}. "
+        f"Constraints: {summary['constraintViolations']} violations, "
+        f"EV completion {summary['evCompletionPct']:.1f}%. "
+        f"Predicted simulated savings: {savings_txt}."
+    )
+
+
+def _format_grid_capacity_answer(
+    state_data: dict[str, Any] | None,
+    opt_data: dict[str, Any] | None,
+    demand_forecast: dict[str, Any] | None,
+) -> str:
+    if not state_data:
+        return "Grid capacity assessment is unavailable because campus state is missing."
+    cap_kw = float(
+        state_data.get("gridCapacityKw")
+        or (opt_data or {}).get("constraintsUsed", {}).get("gridCapacityKw")
+        or 5000.0
+    )
+    gross_kw = float(state_data.get("campusTotalDemandKw", 0.0) or 0.0)
+    net_import_kw = float(state_data.get("gridImportKw", 0.0) or 0.0)
+    headroom_kw = cap_kw - net_import_kw
+    util_pct = (net_import_kw / cap_kw) * 100.0 if cap_kw > 0 else 0.0
+    if net_import_kw > cap_kw + 1.0:
+        status = "EXCEEDED_LIMIT"
+    elif abs(headroom_kw) <= 1.0:
+        status = "AT_LIMIT"
+    else:
+        status = "WITHIN_LIMIT"
+
+    parts = [
+        f"Current grid assessment ({status}, instantaneous SIMULATED snapshot): "
+        f"gross campus demand {gross_kw:,.1f} kW, net grid import {net_import_kw:,.1f} kW, "
+        f"configured capacity {cap_kw:,.0f} kW / {cap_kw / 1000.0:g} MW "
+        f"({util_pct:.1f}% utilization, {headroom_kw:,.1f} kW headroom)."
+    ]
+    if opt_data and opt_data.get("status") != "INFEASIBLE" and (opt_data.get("schedule") or []):
+        opt_peak_import = max(
+            float(s.get("gridImportKw", 0.0) or 0.0) for s in opt_data["schedule"]
+        )
+        opt_util = (opt_peak_import / cap_kw) * 100.0 if cap_kw > 0 else 0.0
+        opt_headroom = cap_kw - opt_peak_import
+        opt_status = (
+            "EXCEEDED_LIMIT"
+            if opt_peak_import > cap_kw + 1.0
+            else "AT_LIMIT"
+            if abs(opt_headroom) <= 1.0
+            else "WITHIN_LIMIT"
+        )
+        parts.append(
+            f"Optimized net grid import peak (OPTIMIZED_RECOMMENDATION): "
+            f"{opt_peak_import:,.1f} kW ({opt_util:.1f}% of {cap_kw:,.0f} kW, "
+            f"{opt_headroom:,.1f} kW headroom, {opt_status}, "
+            f"{int(opt_data.get('constraintViolations', 0))} violations)."
+        )
+    elif demand_forecast:
+        peak_gross = float(demand_forecast.get("peakKw", 0.0) or 0.0)
+        parts.append(
+            f"Predicted gross demand peak (PREDICTED, NOT net grid import): "
+            f"{peak_gross:,.1f} kW; solar PV and battery dispatch alter net grid import, "
+            "so a gross point forecast alone cannot guarantee future grid compliance."
+        )
+    else:
+        parts.append(
+            "Instantaneous compliance reflects the current snapshot only and does not "
+            "guarantee future grid compliance."
+        )
+    return " ".join(parts)
+
+
 def _summarize_for_llm(tool_name: str, data: dict[str, Any]) -> str:
     """Compact tool output summary to preserve Groq free-tier TPM budget."""
     if tool_name in ("energyiq_get_demand_forecast", "energyiq_get_solar_forecast"):
@@ -156,7 +404,8 @@ def _summarize_for_llm(tool_name: str, data: dict[str, Any]) -> str:
         return json.dumps(compact)
     if tool_name == "energyiq_run_optimization":
         compact = {k: v for k, v in data.items() if k != "schedule"}
-        compact["scheduleHours"] = len(data.get("schedule", []))
+        compact["scheduleSteps"] = len(data.get("schedule", []))
+        compact["batteryDispatch"] = _summarize_battery_dispatch(data)
         return json.dumps(compact)
     return json.dumps(data)
 
@@ -188,7 +437,22 @@ def _plan_deterministic_tools(message: str) -> list[tuple[str, dict[str, Any]]]:
     if any(k in low for k in ("ev", "charger", "charging", "hub", "vehicle")):
         calls.append(("energyiq_get_ev_status", {}))
     if any(
-        k in low for k in ("optim", "cost", "save", "battery", "bess", "dispatch", "tariff", "cut")
+        k in low
+        for k in (
+            "optim",
+            "cost",
+            "save",
+            "battery",
+            "bess",
+            "dispatch",
+            "tariff",
+            "cut",
+            "grid capacity",
+            "grid limit",
+            "headroom",
+            "5 mw",
+            "5,000 kw",
+        )
     ):
         calls.append(("energyiq_run_optimization", {}))
 
@@ -281,7 +545,10 @@ class AdvisorEngine:
             "actionProposal": None,
         }
 
+        state_data: dict[str, Any] | None = None
+
         def record_tool_result(tool_name: str, data: dict[str, Any], audit: ToolCallAudit) -> None:
+            nonlocal state_data
             audits.append(audit)
             if audit.status == "OK":
                 citations.append(
@@ -292,7 +559,9 @@ class AdvisorEngine:
                         timestamp=now_iso,
                     )
                 )
-                if tool_name == "energyiq_get_demand_forecast":
+                if tool_name == "energyiq_get_campus_state":
+                    state_data = data
+                elif tool_name == "energyiq_get_demand_forecast":
                     artifacts["forecast"] = data
                 elif tool_name == "energyiq_get_solar_forecast":
                     artifacts["solarForecast"] = data
@@ -429,7 +698,14 @@ class AdvisorEngine:
                     "Grounded local fallback summary (cloud AI temporarily unavailable"
                     f"{suffix}): "
                 )
-            answer = prefix + " ".join(lines)
+            if _is_battery_dispatch_intent(req.message):
+                answer = prefix + _format_battery_dispatch_answer(artifacts["optimization"])
+            elif _is_grid_capacity_intent(req.message):
+                answer = prefix + _format_grid_capacity_answer(
+                    state_data, artifacts["optimization"], artifacts["forecast"]
+                )
+            else:
+                answer = prefix + " ".join(lines)
 
         usage_payload = (
             {

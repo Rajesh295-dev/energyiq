@@ -209,6 +209,100 @@ export function OptimizationSummaryCard({ optimization }: { optimization: Optimi
               Baseline EV profile clipped by {(m.baselineEvShortfallKwh ?? 0).toFixed(1)} kWh; cost comparison is non-comparable at this extreme target.
             </p>
           )}
+          {optimization.schedule && optimization.schedule.length > 0 && (() => {
+            const sched = optimization.schedule;
+            const dtH = (optimization.timestepMinutes ?? 60) / 60;
+            const totalChgKwh = sched.reduce((acc, s) => acc + (s.batteryChargeKw || 0) * dtH, 0);
+            const totalDisKwh = sched.reduce((acc, s) => acc + (s.batteryDischargeKw || 0) * dtH, 0);
+            const initSoc = optimization.constraintsUsed?.initialSocPct ?? sched[0].batterySocPct;
+            const termSoc = sched[sched.length - 1].batterySocPct;
+            const maxPwr = Math.max(
+              50,
+              ...sched.map((s) => Math.max(s.batteryChargeKw || 0, s.batteryDischargeKw || 0)),
+            );
+            const gridCapKw = optimization.constraintsUsed?.gridCapacityKw ?? 5000;
+            const peakGridKw = Math.max(...sched.map((s) => s.gridImportKw || 0));
+            const gridUtilPct = gridCapKw > 0 ? (peakGridKw / gridCapKw) * 100 : 0;
+            const gridHeadroomKw = gridCapKw - peakGridKw;
+            const gridTone =
+              peakGridKw > gridCapKw + 1
+                ? 'bg-[#b43c2a]'
+                : Math.abs(gridHeadroomKw) <= 1
+                  ? 'bg-[#b87d14]'
+                  : 'bg-[#1b7f37]';
+            const w = 316;
+            const h = 58;
+            const padL = 24;
+            const padR = 6;
+            const padT = 6;
+            const padB = 12;
+            const innerW = w - padL - padR;
+            const innerH = h - padT - padB;
+            const xOf = (i: number) => padL + (sched.length > 1 ? (i / (sched.length - 1)) * innerW : innerW / 2);
+            const ySoc = (v: number) => padT + innerH - (Math.max(0, Math.min(100, v)) / 100) * innerH;
+            const socPath = sched
+              .map((s, i) => `${i === 0 ? 'M' : 'L'}${xOf(i).toFixed(1)},${ySoc(s.batterySocPct).toFixed(1)}`)
+              .join(' ');
+            const barW = Math.max(2, (innerW / sched.length) * 0.72);
+            return (
+              <div className="mt-2 space-y-2 border-t border-[#d6e0d4] pt-2">
+                <div data-testid="advisor-battery-dispatch-chart">
+                  <div className="mb-0.5 flex flex-wrap items-center justify-between gap-1 text-[9.5px] text-[#3d4d40]">
+                    <span className="font-semibold">Battery Dispatch &amp; SoC</span>
+                    <span>
+                      {initSoc.toFixed(0)}% → {termSoc.toFixed(0)}% &middot; Chg{' '}
+                      <strong>{totalChgKwh.toFixed(0)}</strong> / Dis{' '}
+                      <strong>{totalDisKwh.toFixed(0)} kWh</strong>
+                    </span>
+                  </div>
+                  <svg
+                    viewBox={`0 0 ${w} ${h}`}
+                    className="w-full"
+                    role="img"
+                    aria-label="Battery charge discharge schedule and state of charge trajectory"
+                  >
+                    <line x1={padL} y1={ySoc(100)} x2={padL + innerW} y2={ySoc(100)} stroke="#e0e5dc" strokeWidth="0.7" />
+                    <line x1={padL} y1={ySoc(0)} x2={padL + innerW} y2={ySoc(0)} stroke="#c8d0c3" strokeWidth="0.9" />
+                    <text x={padL - 3} y={padT + 5} textAnchor="end" fontSize="7" fill="#526054">100%</text>
+                    <text x={padL - 3} y={padT + innerH} textAnchor="end" fontSize="7" fill="#526054">0%</text>
+                    {sched.map((s, i) => {
+                      const chgH = ((s.batteryChargeKw || 0) / maxPwr) * (innerH * 0.45);
+                      const disH = ((s.batteryDischargeKw || 0) / maxPwr) * (innerH * 0.45);
+                      const x = xOf(i) - barW / 2;
+                      return (
+                        <g key={`${s.timestamp}-${i}`}>
+                          {chgH > 0.5 && (
+                            <rect x={x} y={padT + innerH - chgH} width={barW} height={chgH} fill="#1b7f37" fillOpacity="0.45" />
+                          )}
+                          {disH > 0.5 && (
+                            <rect x={x} y={padT + innerH - disH} width={barW} height={disH} fill="#c07a12" fillOpacity="0.55" />
+                          )}
+                        </g>
+                      );
+                    })}
+                    <path d={socPath} fill="none" stroke="#183820" strokeWidth="1.6" />
+                    <text x={padL} y={h - 2} textAnchor="start" fontSize="7" fill="#526054">{sched[0].timestamp}</text>
+                    <text x={padL + innerW} y={h - 2} textAnchor="end" fontSize="7" fill="#526054">{sched[sched.length - 1].timestamp}</text>
+                  </svg>
+                </div>
+                <div data-testid="advisor-grid-utilization-bar">
+                  <div className="mb-0.5 flex flex-wrap items-center justify-between gap-1 text-[9.5px] text-[#3d4d40]">
+                    <span className="font-semibold">Peak Net Grid Import</span>
+                    <span>
+                      <strong>{peakGridKw.toFixed(0)}</strong> / {gridCapKw.toFixed(0)} kW ({gridUtilPct.toFixed(1)}%) &middot;{' '}
+                      {gridHeadroomKw >= 0 ? `${gridHeadroomKw.toFixed(0)} kW headroom` : `${Math.abs(gridHeadroomKw).toFixed(0)} kW over`}
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#e2e7df]">
+                    <div
+                      className={`h-full rounded-full ${gridTone}`}
+                      style={{ width: `${Math.min(100, Math.max(0, gridUtilPct)).toFixed(1)}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
         </>
       )}
     </div>

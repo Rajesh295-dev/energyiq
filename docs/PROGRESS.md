@@ -2,7 +2,7 @@
 
 ## Current Status Summary
 
-- **Current Phase**: **Phase 8C Final Live Advisor Fallback Fix on `8887161` — Partial-Tool Quota/Outage Completion Verified (`35/35` pytest PASS); Ready for Owner Review & Commit**
+- **Current Phase**: **Phase 8C Final Advisor Battery & Grid Qualification on `07541bf` — `40/40` Python & `59/59` Frontend PASS; Ready for Owner Review & Final Checkpoint**
 - **Initial Git Checkpoint**: `7cc2248` (`chore: establish EnergyIQ product specification and engineering foundation`)
 - **Constitution**: `.specify/memory/constitution.md` **`v2.0.1`**
 - **Phase 2–3 Specification**: [`specs/002-campus-twin-lighting/`](../specs/002-campus-twin-lighting/spec.md) (`Three.js` + `React Three Fiber v9`, `ADR-0004` superseding `ADR-0002`; Phase 2B+2C implemented in working tree on top of `eeb7bd6`).

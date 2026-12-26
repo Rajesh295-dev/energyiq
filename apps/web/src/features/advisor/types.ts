@@ -55,19 +55,37 @@ export interface AnomalyPayloadDto {
   findings: AnomalyFindingDto[];
 }
 
+export interface OptimizationScheduleStepDto {
+  timestamp: string;
+  batteryChargeKw: number;
+  batteryDischargeKw: number;
+  batterySocPct: number;
+  gridImportKw: number;
+  tariffRateCurrencyPerKwh?: number;
+}
+
 export interface OptimizationPayloadDto {
   provenance: Provenance;
   status: 'OPTIMAL' | 'FEASIBLE' | 'INFEASIBLE';
   solver: string;
   solveTimeMs: number;
   constraintViolations: number;
+  timestepMinutes?: number;
   inputSource?: 'DETERMINISTIC_SEASONAL_PROFILE' | 'ML_FORECAST' | 'CUSTOM_ARRAY';
   forecastModelVersion?: string | null;
   forecastIssuedAt?: string | null;
   isColdStart?: boolean;
   fallbackReason?: string | null;
   infeasibilityReason?: string | null;
+  constraintsUsed?: {
+    gridCapacityKw?: number;
+    gridCapacityMw?: number;
+    evHubATargetKwh?: number;
+    evHubBTargetKwh?: number;
+    initialSocPct?: number;
+  };
   metrics: Record<string, number>;
+  schedule?: OptimizationScheduleStepDto[];
 }
 
 export interface ActionProposalDto {
@@ -92,6 +110,7 @@ export interface AdvisorCampusContext {
   solarGenerationKw: number;
   batterySocPct: number;
   gridImportKw: number;
+  gridCapacityKw?: number;
   outdoorTempC: number;
   evHubAActiveKw: number;
   evHubBActiveKw: number;

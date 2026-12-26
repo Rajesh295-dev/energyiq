@@ -57,6 +57,8 @@ describe('AdvisorDrawer', () => {
         solver: 'OR-Tools CBC_MIXED_INTEGER_PROGRAMMING',
         solveTimeMs: 14,
         constraintViolations: 0,
+        timestepMinutes: 60,
+        constraintsUsed: { gridCapacityKw: 5000, initialSocPct: 50 },
         metrics: {
           baselineTotalCostCurrency: 11938.24,
           optimizedTotalCostCurrency: 11511.33,
@@ -68,6 +70,10 @@ describe('AdvisorDrawer', () => {
           evCompletionPct: 100,
           baselineComparable: 1,
         },
+        schedule: [
+          { timestamp: '04:00', batteryChargeKw: 250, batteryDischargeKw: 0, batterySocPct: 62, gridImportKw: 2584 },
+          { timestamp: '17:00', batteryChargeKw: 0, batteryDischargeKw: 300, batterySocPct: 48, gridImportKw: 3285 },
+        ],
       },
       actionProposal: {
         proposalId: 'prop-1',
@@ -94,6 +100,9 @@ describe('AdvisorDrawer', () => {
     await waitFor(() => {
       expect(screen.getByTestId('advisor-forecast-chart')).toBeInTheDocument();
       expect(screen.getByTestId('advisor-optimization-card')).toBeInTheDocument();
+      expect(screen.getByTestId('advisor-battery-dispatch-chart')).toBeInTheDocument();
+      expect(screen.getByTestId('advisor-grid-utilization-bar')).toHaveTextContent(/3285 \/ 5000 kW/);
+      expect(screen.getByTestId('advisor-grid-utilization-bar')).toHaveTextContent(/65\.7%/);
       expect(screen.getByText(/Saved \$426\.91/)).toBeInTheDocument();
       expect(screen.getByText(/225\.8 kW cut/)).toBeInTheDocument();
       expect(screen.getByText(/Demand Forecast · PREDICTED/)).toBeInTheDocument();
