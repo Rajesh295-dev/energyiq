@@ -2,6 +2,7 @@
   "name": "energyiq",
   "main": "./worker.ts",
   "compatibility_date": "2026-12-23",
+  "keep_vars": true,
   "assets": {
     "directory": "./dist",
     "not_found_handling": "single-page-application",

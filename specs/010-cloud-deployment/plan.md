@@ -13,8 +13,8 @@
 - **G4 (Done locally)**: Measure representative WS/REST snapshot sizes (raw & gzip), egress/visitor-hour, and AI engine `1/5/10/25`-concurrency latencies + peak RSS.
 - **G5 (Done locally)**: Document cloud observability degradation (`GrafanaDashboardPanel` honest offline message), incident/budget kill switch, secret rotation, and rollback runbook.
 - **G6 (CLOSED — Approval Gate A `PASS`, `2026-12-25`)**: All local suites + owner-host Java `54/54`, `512 MiB` Railway simulation, measured gzip (`84.6%–84.7%`), and bounded `25`-visitor `30s` wave (`375/375 HTTP 200`, `p95=102.8 ms`, `0` restarts) verified. *(Bounded test only — not sustained soak or max production capacity.)*
-- **G7 (Gated on owner Railway plan/volume/budget confirmation)**: Deploy private staging behind Cloudflare Access; run live E2E security, browser, cold-start, and bounded performance acceptance; stop at Approval Gate B.
-- **G8 (Pending G7)**: Final closeout docs, atomic Git checkpoint, Go/No-Go release recommendation.
+- **G7 (Approval Gate B — `HOLD` / Owner Live Verification Pending)**: Reconcile existing Railway Hobby (`$5/mo` included usage) services (`energyiq-core-api`, `energyiq-ai-engine`, `energyiq-db`), push/deploy `6982cbd` + `wrangler.jsonc` `keep_vars: true` if approved, run live E2E security/browser/billing acceptance behind Cloudflare Access, and approve before any public release.
+- **G8 (Pending G7 owner sign-off)**: Final closeout docs, sanitized cloud acceptance artifacts, and Go/No-Go release recommendation.
 
 ## Operational Runbook Summary
 

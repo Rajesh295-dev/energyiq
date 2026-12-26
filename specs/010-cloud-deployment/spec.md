@@ -1,7 +1,7 @@
 # Spec 010 — Phase 8C: Secure Cloud Deployment & Operational Acceptance
 
-- **Status**: Approval Gate A **`PASS`** (Local Qualification Closed `2026-12-25`; `G7` private staging awaiting owner Railway account/budget check & execution)
-- **Baseline**: `797e19b` on `main`
+- **Status**: Approval Gate B **`HOLD` / Pending Owner Live Verification** (Gate A Local Qualification `PASS` at `6982cbd`; live Railway/Cloudflare revisions, security probes, browser QA, and billing **`UNVERIFIED`** from offline sandbox)
+- **Baseline**: `6982cbd` on `main` (`4` commits ahead of `origin/main` `01ecd95`; uncommitted `apps/web/wrangler.jsonc` `keep_vars: true`)
 - **Constitution**: `.specify/memory/constitution.md` **`v2.0.1`**
 - **Extends**: `ADR-0008` (Secure Cloud Integration), `ADR-0009` (Server-Enforced Proposals & MCP), `ADR-0010` (Forecast-Driven Optimization)
 
@@ -14,9 +14,9 @@ Qualify EnergyIQ for secure, reliable, cost-controlled cloud deployment as a rec
 | Layer | Resource (Reuse Existing) | Ingress / Network | Replicas | Purpose |
 |---|---|---|---|---|
 | Frontend + API Gateway | Cloudflare Worker `energyiq` (`energyiq.rajeshgautam766.workers.dev`) | Public HTTPS gated by Cloudflare Access in staging | Edge | Static React/Vite assets (`37` files, `8.3 MB` incl. `.glb` + decoders), SPA routing, JWT-verified API proxy, `403` reserved-route blocking |
-| Core API | Railway `core-api` (Java 21 Spring Boot, `SPRING_PROFILES_ACTIVE=cloud`) | Public Railway HTTPS protected by fail-closed `X-EnergyIQ-Origin-Auth` | `1` (required for in-memory sessions) | REST API, Flyway `V1`–`V6`, session auth, proposal lifecycle, WS locally / `2s` gzip REST polling in cloud |
-| AI Engine | Railway `ai-engine` (Python 3.12 FastAPI, non-root) | **Private networking only** (`http://ai-engine.railway.internal:8000`) | `1` (required for in-memory quota budget) | ML forecasting (`1.4 MB` models), OR-Tools CBC MILP, Advisor + backend-only `GROQ_API_KEY` |
-| Database | Railway `energyiq-db` (PostgreSQL 16) | **Private networking only** | `1` | Seeded campus model, simulation runs, `advisor_action_proposals` (`V6`) |
+| Core API | Railway `energyiq-core-api` (Java 21 Spring Boot, `SPRING_PROFILES_ACTIVE=cloud`) | Public Railway HTTPS protected by fail-closed `X-EnergyIQ-Origin-Auth` | `1` (required for in-memory sessions) | REST API, Flyway `V1`–`V6`, session auth, proposal lifecycle, WS locally / `2s` gzip REST polling in cloud (`AI_ENGINE_READ_TIMEOUT_MS=12000`) |
+| AI Engine | Railway `energyiq-ai-engine` (Python 3.12 FastAPI, non-root) | **Private networking only** (no public domain) | `1` (required for in-memory quota budget) | ML forecasting (`1.14 MiB` models), OR-Tools CBC MILP, Advisor + backend-only `GROQ_API_KEY` |
+| Database | Railway `energyiq-db` (PostgreSQL 16) | **Private networking only** (public TCP proxy removed) | `1` | Seeded campus model, simulation runs, `advisor_action_proposals` (`V6`) |
 | Observability | Local Docker Compose only (`Prometheus` / `Grafana` / `Loki`) | `127.0.0.1` local only | Excluded in cloud | Zero-cost cloud staging uses Railway logs/metrics + sanitized `/actuator/health` |
 
 ## 3. Free-Tier Feasibility & Budget Assessment
@@ -48,4 +48,15 @@ Qualify EnergyIQ for secure, reliable, cost-controlled cloud deployment as a rec
 
 - **Frontend/Gateway**: `npx wrangler rollback` (restores prior Worker version while keeping secrets/vars; **never** rolls back below Phase 8A auth rules without disabling upstream access).
 - **Backend**: Disable Railway public networking on `core-api`, or rotate `ORIGIN_AUTH_SECRET` to sever unauthorized ingress. Zero destructive Flyway down-migrations (`V1`–`V6` are forward-only).
-- **Budget / Incident Kill Switch**: Stop `core-api` public domain / remove Worker `CORE_API_ORIGIN` binding; set `AI_ENGINE_LLM_PROVIDER=none` to stop GroqCloud calls while preserving ML/OR-Tools.
+- **Budget / Incident Kill Switch**: Stop `energyiq-core-api` public domain / remove Worker `CORE_API_ORIGIN` binding; set `AI_ENGINE_LLM_PROVIDER=none` to stop GroqCloud calls while preserving ML/OR-Tools.
+
+## 6. Deferred Infrastructure Investigation — Oracle Cloud Always Free
+
+- Free account and Ampere ARM64 quota verified; Ubuntu ARM64 image and secure SSH config prepared.
+- Provisioning blocked by Oracle host capacity shortages and tenancy request throttling.
+- Zero instances successfully provisioned; zero paid account upgrades authorized.
+- **Decision**: Oracle migration is **deferred** as an independent future infrastructure improvement; not a Phase 8C blocker.
+
+## 7. Wrangler Variable Preservation
+
+- `apps/web/wrangler.jsonc` sets `"keep_vars": true` so dashboard-managed runtime variables (`CORE_API_ORIGIN`, `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD`, `ALLOWED_OPERATOR_EMAIL`, `ALLOWED_ORIGINS`, `RATE_LIMIT_MAX_REQUESTS`) and encrypted secrets (`ORIGIN_AUTH_SECRET`) persist across Wrangler deployments.

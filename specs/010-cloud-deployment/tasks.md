@@ -17,10 +17,12 @@
 - [x] `T1011b` **Owner Host Load Sample**: `25` visitors / `30s` / `2s` polling (`0` Groq calls) — `375/375` `HTTP 200`, `p95=102.8 ms`, avg `5,936.3 B / 38,455.3 B` (`84.6%`), cross-session `PASS`, `6/6` optimize `200`, RAM `314.4→324.7 / 182.8→189.2 / 19.0→28.55 MiB`, `0` restarts *(bounded test, not soak/max capacity)*
 - [x] `T1012` **Approval Gate A — `PASS` (Local Qualification Closed)**
 
-## G7–G8 (Gated on Owner Railway Account/Budget Check & Explicit Approval)
+## G7–G8 (Approval Gate B — Owner Live Railway & Cloudflare Acceptance)
 
-- [ ] `T1012b` Owner verifies live Railway plan/credits, DB volume allocation, and monthly budget before provisioning/deploying
-- [ ] `T1013` Deploy `core-api`, `ai-engine`, `energyiq-db` (private networking), and Cloudflare Worker `energyiq` (private Access staging)
-- [ ] `T1014` Execute live G7 E2E browser, security, direct-origin denial, cold-start, and bounded performance acceptance
-- [ ] `T1015` **Approval Gate B**: Owner reviews measured staging results before any public release
-- [ ] `T1016` Complete G8 closeout docs, sanitized evidence artifacts, and final atomic Git checkpoint
+- [x] `T1012c` Add `"keep_vars": true` to `apps/web/wrangler.jsonc`; verify `wrangler deploy --dry-run` (`21.17 KiB / 6.35 KiB`), `workerGateway.test.ts` (`10/10`), `validate_contracts.py` (`6/6`), and `HYGIENE_AND_WHITESPACE=PASS`
+- [x] `T1012d` Reconcile Railway Hobby service names (`energyiq-core-api`, `energyiq-ai-engine`, `energyiq-db`), local-only observability scope, and deferred Oracle Cloud Always Free capacity investigation
+- [ ] `T1012b` **Owner Check**: Verify actual deployed revisions vs `6982cbd` (`4` commits ahead of `origin/main`), Railway Hobby billing/RAM/CPU/volume, and confirm `energyiq-db` public TCP proxy removed + `energyiq-ai-engine` private-only
+- [ ] `T1013` **Owner Approval**: Push `main` & redeploy Railway + Cloudflare Worker (`keep_vars: true`) if running older revisions
+- [ ] `T1014` **Owner Live Acceptance**: Execute G2 security probes + G3 authenticated browser checklist behind Cloudflare Access (`2s` REST polling, `426` WS)
+- [ ] `T1015` **Approval Gate B**: Owner reviews live staging results (`PASS` / `CONDITIONAL PASS` / `HOLD`) before any public release
+- [ ] `T1016` Complete G8 closeout docs, sanitized cloud acceptance artifacts, and final atomic Git checkpoint
