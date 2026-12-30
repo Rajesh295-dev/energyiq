@@ -98,7 +98,14 @@ Audited files:
 - `pg_stat_activity_count{datname="energyiq"}` (panel 18, filtered by `state="active"`, `state="idle"`)
 - `pg_settings_max_connections` (panel 18)
 
-**Note for cloud mode**: Until a private internal Alloy collector runs inside the Railway private network alongside `ai-engine` and an internal `postgres-exporter`, those `ai-engine` and PostgreSQL panels will gracefully show `Unavailable` / `No data` while all `core-api` panels and Loki log panels work immediately.
+**Cloud relay architecture (Option 2B, disabled by default via `PRIVATE_METRICS_RELAY_ENABLED=false`):**
+To keep PostgreSQL and `ai-engine` private without provisioning an additional Railway service, `core-api` provides an opt-in asynchronous collector serving two dedicated Bearer-authenticated relay endpoints (`OBSERVABILITY_SCRAPE_TOKEN`, exact `GET` only):
+- `GET /internal/observability/ai-engine/metrics` → scraped by Oracle Alloy as `job="ai-engine"` (`10s` interval, `64 KiB` bounded read, strict metric/label allowlist, counter resets & histogram `le` buckets preserved verbatim).
+- `GET /internal/observability/postgres/metrics` → scraped by Oracle Alloy as logical **`job="postgres-exporter"`** (**note: in cloud mode, this job is backed by the Core API relay, NOT an independent `postgres-exporter` process**). Reads only catalog metadata for `current_database()` inside a read-only transaction with `statement_timeout=1500ms` and `lock_timeout=1000ms` (zero SQL query text, client IPs, role names, or user tables).
+- Both endpoints emit `energyiq_relay_source_collection_timestamp_seconds{source="ai-engine"|"postgres"}` so operators can distinguish cached upstream collection freshness from Alloy's scrape timestamp, and return **`HTTP 503`** whenever uncollected or older than `staleAfterMs` (`25s`) so Alloy records `up=0` truthfully.
+- **Shared failure domain:** If `core-api` itself goes down, all three scrape jobs report `up=0` even if `ai-engine` or PostgreSQL remain running independently.
+- **Local Docker unchanged:** With `PRIVATE_METRICS_RELAY_ENABLED=false`, no scheduled relay collection workers start and both endpoints return `404`; `docker-compose.observability.yml` continues scraping `ai-engine:8000/metrics` and standalone `postgres-exporter:9187/metrics` directly.
+- **`system-health.json` honesty fix:** Removed `or vector(0)` from panels 10 and 11 (`Service CPU` / `Service Memory`) so instant aggregate queries no longer substitute zero for missing AI Engine telemetry; historical stat reduction behavior still requires failure-mode verification. Updated `datname` selectors to `datname=~"energyiq|railway"` (deployed relay metrics confirmed the Railway database label is `railway`).
 
 ---
 
@@ -162,3 +169,41 @@ It preserves:
 - Visitor session tokens remain in-memory (`2h` TTL) on `core-api` and reset on redeployment.
 - Free-tier quotas/capacity remain operational constraints with no SLA guarantees.
 - Sanitized Oracle VM Nginx config, live Alloy config, and probe outputs are still needed in Git for full reproducibility (see [cloud-and-ops-draft.md](../docs/case-study/cloud-and-ops-draft.md#evidence-collection-checklist-owner-provided-sanitized-artifacts-needed-for-reproducibility)).
+
+
+## Private-Service Relay — Deployed Verification (2026-12-30)
+
+### Implementation and local validation
+
+- Backend implementation committed as `ebce3c2`.
+- Java application suite: 81 passed, 1 skipped, zero failures.
+- Focused authentication regression suite: 10/10 passed.
+- Secret scan passed for tracked and non-ignored source files.
+- Isolated 512 MiB, 1 CPU benchmark: 60/60 HTTP 200 responses with the relay disabled and enabled.
+- Average sampled container memory: 286.6 MiB disabled versus 291.3 MiB enabled (+4.75 MiB).
+- Peak sampled container memory: 293.3 MiB disabled versus 293.8 MiB enabled.
+- API p95 latency: 22.08 ms disabled versus 22.00 ms enabled.
+- No OOM termination in either run.
+
+### Production integration
+
+- Railway relay explicitly enabled through `PRIVATE_METRICS_RELAY_ENABLED=true`.
+- Unauthenticated requests rejected with HTTP 401.
+- Authenticated relay requests returned HTTP 404 while disabled and HTTP 200 after activation.
+- Oracle Alloy configuration backed up, validated, and reloaded successfully.
+- AI Engine and logical PostgreSQL scrape jobs added at 10-second intervals.
+- Existing Core API scrape job preserved at its original 5-second interval.
+- Grafana Cloud returned all three scrape jobs with `up=1`.
+- Observed private-service collection age approximately 0–16 seconds.
+- Existing System Health dashboard updated in place with its UID and public access preserved.
+- Live Monitor verified with AI Engine CPU, memory, throughput and latency; PostgreSQL transaction rates, row operations and connection activity; and all three telemetry age indicators.
+
+### Remaining trade-offs and limitations
+
+- Core API is a shared dependency for private-service telemetry.
+- No additional cloud service was provisioned; actual consumption remains subject to provider quotas and billing policies.
+- Benchmark memory values are sampled container memory, not JVM RSS.
+- Short benchmark runs do not establish statistically significant performance improvements.
+- Collector database transactions contribute to measured database activity; their overhead was not independently isolated.
+- Extended production load and outage behavior remain unverified.
+- Sanitized live infrastructure configuration archival remains pending.
