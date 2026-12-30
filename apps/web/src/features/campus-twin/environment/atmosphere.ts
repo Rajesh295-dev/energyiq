@@ -1,4 +1,9 @@
 import type { AtmospherePalette, EnvironmentState } from './types';
+import {
+  resolveRenderDiagnosticSpec,
+  resolveSunnyCalibrationPreset,
+  type SunnyWarmthPreset,
+} from '../lib/renderingConfig';
 
 function clamp01(v: number): number {
   return Math.max(0, Math.min(1, v));
@@ -38,20 +43,38 @@ export function computeSunPosition(
   return [x, y, z];
 }
 
-export function resolveAtmosphere(env: EnvironmentState): AtmospherePalette {
+export function resolveAtmosphere(
+  env: EnvironmentState,
+  warmthPreset?: SunnyWarmthPreset,
+): AtmospherePalette {
   const elev = env.solarElevationDeg;
   const isMorning = env.timeOfDayMinutes < 720;
   const nightFactor = clamp01((-elev + 5) / 15);
   const twilightBlend = clamp01(1 - Math.abs(elev - 2) / 12);
+  const sunnyCal = warmthPreset
+    ? resolveSunnyCalibrationPreset(undefined, warmthPreset)
+    : resolveRenderDiagnosticSpec().daylight;
 
-  // Distinct weather optical modifiers (strong shadows on Sunny, diffuse on Cloudy, low-visibility Fog/Rain)
+  // Continuous solar-elevation & time-of-day warmth progression:
+  // high midday zenith retains subtle golden glow, lower morning/afternoon & winter sun shifts noticeably warmer,
+  // and afternoons pick up subtle warm aerosol skew over equal-elevation mornings.
+  const airmassWarmth = clamp01((54 - Math.max(8, elev)) / 42);
+  const afternoonWarmth = isMorning ? 0 : clamp01((env.timeOfDayMinutes - 720) / 360) * 0.22;
+  const daytimeWarmBlend = clamp01(airmassWarmth * 0.78 + afternoonWarmth);
+  const activeDaySunColor = lerpHex(sunnyCal.noonSunColor, sunnyCal.lowSunColor, daytimeWarmBlend);
+
+  // Cool crisp azure sky zenith & clear blue horizon matching outdoor architectural photography
+  const clearSkyTop = lerpHex('#1d64be', '#315d9c', airmassWarmth * 0.45);
+  const clearSkyHorizon = lerpHex('#82bce9', '#d2beaa', clamp01(airmassWarmth - 0.35) * 0.55);
+
+  // Distinct weather optical modifiers calibrated independently relative to active CLEAR daylight profile
   const wMod = {
-    CLEAR: { sun: 1.08, amb: 0.96, hemi: 1.0, fogNear: 195, fogFar: 410, skyDesat: 0.0, skyTint: '#000000' },
-    PARTLY_CLOUDY: { sun: 0.72, amb: 1.15, hemi: 1.08, fogNear: 145, fogFar: 330, skyDesat: 0.35, skyTint: '#aebccb' },
-    OVERCAST: { sun: 0.44, amb: 1.32, hemi: 1.15, fogNear: 112, fogFar: 255, skyDesat: 0.65, skyTint: '#8e9ba8' },
-    FOG: { sun: 0.34, amb: 1.42, hemi: 1.22, fogNear: 38, fogFar: 142, skyDesat: 0.85, skyTint: '#c2cbd4' },
-    RAIN: { sun: 0.30, amb: 1.16, hemi: 1.04, fogNear: 78, fogFar: 192, skyDesat: 0.75, skyTint: '#596778' },
-    SNOW: { sun: 0.56, amb: 1.38, hemi: 1.22, fogNear: 88, fogFar: 215, skyDesat: 0.7, skyTint: '#cdd8e4' },
+    CLEAR: { sun: 1.0, amb: 1.0, hemi: 1.0, fogNear: 360, fogFar: 740, skyDesat: 0.0, skyTint: '#000000' },
+    PARTLY_CLOUDY: { sun: 0.48, amb: 1.27, hemi: 1.29, fogNear: 235, fogFar: 490, skyDesat: 0.30, skyTint: '#aebccb' },
+    OVERCAST: { sun: 0.20, amb: 1.87, hemi: 1.76, fogNear: 155, fogFar: 330, skyDesat: 0.62, skyTint: '#8e9dab' },
+    FOG: { sun: 0.12, amb: 2.07, hemi: 1.86, fogNear: 42, fogFar: 148, skyDesat: 0.84, skyTint: '#c4ced7' },
+    RAIN: { sun: 0.15, amb: 1.47, hemi: 1.50, fogNear: 145, fogFar: 315, skyDesat: 0.72, skyTint: '#596b7e' },
+    SNOW: { sun: 0.52, amb: 1.60, hemi: 1.53, fogNear: 225, fogFar: 460, skyDesat: 0.48, skyTint: '#d0ddeb' },
   }[env.weather];
 
   let skyTop: string;
@@ -65,42 +88,54 @@ export function resolveAtmosphere(env: EnvironmentState): AtmospherePalette {
   let hemiIntensity: number;
 
   if (elev <= -8) {
-    skyTop = '#0b1525';
-    skyHorizon = '#16253b';
-    sunColor = '#93b0d9';
-    sunIntensity = 0.54 * (env.weather === 'CLEAR' ? 1.0 : 0.68);
-    ambientColor = '#1c2c46';
-    ambientIntensity = 0.33 * wMod.amb;
-    hemiSkyColor = '#283f5f';
-    hemiGroundColor = '#111820';
-    hemiIntensity = 0.44;
+    skyTop = '#081220';
+    skyHorizon = '#142339';
+    sunColor = '#93b2dc';
+    sunIntensity = 0.48 * (env.weather === 'CLEAR' ? 1.0 : 0.65);
+    ambientColor = '#1a2b46';
+    ambientIntensity = 0.14;
+    hemiSkyColor = '#284164';
+    hemiGroundColor = '#101822';
+    hemiIntensity = 0.24;
   } else if (elev < 14) {
     const t = clamp01((elev + 8) / 22);
-    const warmTop = isMorning ? '#496a93' : '#3a476b';
-    const warmHorizon = isMorning ? '#efb78c' : '#e68c61';
-    skyTop = lerpHex('#0b1525', warmTop, Math.min(1, t * 1.15));
-    skyHorizon = lerpHex('#16253b', warmHorizon, Math.sin(t * Math.PI) * 0.92 + t * 0.25);
-    skyTop = lerpHex(skyTop, '#5b95cf', clamp01((elev - 4) / 10));
-    skyHorizon = lerpHex(skyHorizon, '#d8e9f5', clamp01((elev - 4) / 10));
+    const warmTop = isMorning ? '#446896' : '#2f426a';
+    const warmHorizon = isMorning ? '#f3ba80' : '#eb824d';
+    skyTop = lerpHex('#081220', warmTop, Math.min(1, t * 1.15));
+    skyHorizon = lerpHex('#142339', warmHorizon, Math.sin(t * Math.PI) * 0.94 + t * 0.24);
+    skyTop = lerpHex(skyTop, clearSkyTop, clamp01((elev - 4) / 10));
+    skyHorizon = lerpHex(skyHorizon, clearSkyHorizon, clamp01((elev - 4) / 10));
 
-    sunColor = lerpHex('#93b0d9', '#ffb97c', twilightBlend);
-    sunColor = lerpHex(sunColor, '#fff4df', clamp01((elev - 4) / 10));
-    sunIntensity = lerp(0.54, 2.75, t) * wMod.sun;
-    ambientColor = lerpHex('#1c2c46', '#e8d7c5', t);
-    ambientIntensity = lerp(0.33, 0.54, t) * wMod.amb;
-    hemiSkyColor = lerpHex('#283f5f', '#b8d4ea', t);
-    hemiGroundColor = lerpHex('#111820', '#5a6152', t);
-    hemiIntensity = lerp(0.44, 0.84, t) * wMod.hemi;
+    const duskSun = isMorning ? '#ffb468' : '#ff9848';
+    sunColor = lerpHex('#93b2dc', duskSun, twilightBlend);
+    sunColor = lerpHex(sunColor, activeDaySunColor, clamp01((elev - 3) / 11));
+    sunIntensity = lerp(0.48, sunnyCal.sunIntensity * 0.88, t) * wMod.sun;
+    ambientColor = lerpHex('#1a2b46', sunnyCal.ambientColor, t);
+    ambientIntensity = lerp(0.14, sunnyCal.ambientIntensity, t) * wMod.amb;
+    hemiSkyColor = lerpHex('#284164', sunnyCal.hemiSkyColor, t);
+    hemiGroundColor = lerpHex('#101822', sunnyCal.hemiGroundColor, t);
+    hemiIntensity = lerp(0.24, sunnyCal.hemiIntensity, t) * wMod.hemi;
   } else {
-    skyTop = '#4b8fd4';
-    skyHorizon = '#cfe5f7';
-    sunColor = '#fff6df';
-    sunIntensity = 2.88 * wMod.sun;
-    ambientColor = '#f4f7fb';
-    ambientIntensity = 0.50 * wMod.amb;
-    hemiSkyColor = '#b9d8f2';
-    hemiGroundColor = '#66705c';
-    hemiIntensity = 0.86 * wMod.hemi;
+    skyTop = clearSkyTop;
+    skyHorizon = clearSkyHorizon;
+    // Neutralize heavy amber slightly during rainy/overcast conditions while keeping crisp warm sunny daylight
+    sunColor =
+      env.weather === 'CLEAR' || env.weather === 'PARTLY_CLOUDY'
+        ? activeDaySunColor
+        : env.weather === 'SNOW'
+          ? lerpHex(activeDaySunColor, '#fff1dc', 0.45)
+          : lerpHex(activeDaySunColor, '#edf2f7', 0.65);
+    // Gentle diurnal elevation curve for intensity (bright overhead midday, warmer golden low sun)
+    const elevScale =
+      env.weather === 'CLEAR' || env.weather === 'PARTLY_CLOUDY'
+        ? lerp(0.88, 1.08, clamp01((elev - 14) / 56))
+        : lerp(0.88, 1.02, clamp01((elev - 14) / 45));
+    sunIntensity = sunnyCal.sunIntensity * elevScale * wMod.sun;
+    ambientColor = sunnyCal.ambientColor;
+    ambientIntensity = sunnyCal.ambientIntensity * wMod.amb;
+    hemiSkyColor = sunnyCal.hemiSkyColor;
+    hemiGroundColor = env.weather === 'SNOW' ? '#6c8094' : sunnyCal.hemiGroundColor;
+    hemiIntensity = sunnyCal.hemiIntensity * wMod.hemi;
   }
 
   // Apply weather desaturation & night fog tints cleanly across Day and Night

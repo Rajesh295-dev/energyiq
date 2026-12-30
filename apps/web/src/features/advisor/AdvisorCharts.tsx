@@ -60,7 +60,17 @@ export function ForecastBandChart({
     >
       <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1.5">
         <span className="text-[11px] font-semibold text-[#1f2920]">{title}</span>
-        <ProvenanceBadge provenance="PREDICTED" />
+        <div className="flex flex-wrap items-center gap-1">
+          {forecast.isColdStart && (
+            <span
+              className="rounded border border-[#d6c28f] bg-[#fbf5df] px-1.5 py-0.5 text-[9.5px] font-semibold text-[#6f500e]"
+              title={forecast.coldStartReason ?? 'Insufficient causal demand history (<24h)'}
+            >
+              Cold-start estimate
+            </span>
+          )}
+          <ProvenanceBadge provenance="PREDICTED" />
+        </div>
       </div>
       <svg
         viewBox={`0 0 ${w} ${h}`}
@@ -115,6 +125,14 @@ export function ForecastBandChart({
         <span>Band: P10–P90</span>
         <span className="text-[#5d675f]">- - Baseline</span>
       </div>
+      {forecast.timezone && (
+        <p className="mt-0.5 text-[9.5px] text-[#637065]">
+          Simulated local time ({forecast.timezone})
+          {typeof forecast.causalHistoryCount === 'number'
+            ? ` · ${forecast.causalHistoryCount}h causal history`
+            : ''}
+        </p>
+      )}
     </div>
   );
 }

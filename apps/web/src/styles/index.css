@@ -197,6 +197,460 @@
   transition: transform 150ms ease;
 }
 
+/* Campus-scoped frosted glassmorphism over full-viewport 3D canvas (Day = neutral frosted white, Night = deep forest) */
+.eiq-campus-glass-surface {
+  background-color: rgba(255, 255, 255, 0.68);
+  border-color: rgba(255, 255, 255, 0.62);
+  -webkit-backdrop-filter: blur(20px) saturate(75%);
+  backdrop-filter: blur(20px) saturate(75%);
+  box-shadow: 0 8px 28px rgba(15, 24, 18, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.78);
+}
+
+.eiq-campus-glass-shell:not(.eiq-campus-night) [data-testid="camera-preset-dropdown-menu"].eiq-campus-glass-surface {
+  background-color: rgba(255, 255, 255, 0.74);
+}
+
+.eiq-campus-glass-footer {
+  background-color: rgba(27, 53, 40, 0.82);
+  border-color: rgba(255, 255, 255, 0.16);
+  -webkit-backdrop-filter: blur(18px) saturate(90%);
+  backdrop-filter: blur(18px) saturate(90%);
+}
+
+/* Clean low-noise nested cards in Day glass mode (avoids green tint & milky double-glass stacking) */
+.eiq-campus-glass-shell:not(.eiq-campus-night) aside section:not([data-testid="campus-energy-integrated"]),
+.eiq-campus-glass-shell:not(.eiq-campus-night) aside ul[role="list"],
+.eiq-campus-glass-shell:not(.eiq-campus-night) aside p[class*="bg-[#fcfbf6]"],
+.eiq-campus-glass-shell:not(.eiq-campus-night) aside div[data-testid="selected-vehicle-detail"] {
+  background-color: rgba(255, 255, 255, 0.42);
+  border-color: rgba(20, 30, 24, 0.10);
+  box-shadow: none;
+}
+
+.eiq-campus-glass-shell:not(.eiq-campus-night) aside div[class*="bg-[#f8f7f1]"],
+.eiq-campus-glass-shell:not(.eiq-campus-night) aside div[class*="bg-[#f8f6ef]"] {
+  background-color: rgba(255, 255, 255, 0.34);
+  border-color: rgba(20, 30, 24, 0.08);
+  box-shadow: none;
+}
+
+.eiq-campus-glass-shell:not(.eiq-campus-night) aside section[data-testid="campus-energy-integrated"] {
+  background-color: transparent;
+}
+
+.eiq-campus-glass-shell:not(.eiq-campus-night) aside section[class*="bg-[#eef5ea]"],
+.eiq-campus-glass-shell:not(.eiq-campus-night) aside div[class*="bg-[#eef5ea]"] {
+  background-color: rgba(255, 255, 255, 0.50);
+  border-color: rgba(20, 90, 50, 0.16);
+}
+
+.eiq-campus-glass-shell:not(.eiq-campus-night) aside div[class*="border-t border-[#e4e2d6]"],
+.eiq-campus-glass-shell:not(.eiq-campus-night) aside div[class*="border-t border-[#d8e3d2]"],
+.eiq-campus-glass-shell:not(.eiq-campus-night) aside div[class*="border-x border-[#e4e2d6]"] {
+  border-color: rgba(20, 30, 24, 0.11);
+}
+
+.eiq-campus-glass-shell:not(.eiq-campus-night) aside button[class*="bg-[#f6f4ec]"],
+.eiq-campus-glass-shell:not(.eiq-campus-night) section[aria-label="24-hour simulated campus timeline"] button[class*="bg-[#f7f5ed]"]:not([data-testid="advisor-toggle-button"]) {
+  background-color: rgba(255, 255, 255, 0.58);
+  border-color: rgba(20, 30, 24, 0.14);
+  box-shadow: none;
+}
+
+.eiq-campus-glass-shell:not(.eiq-campus-night) section[aria-label="24-hour simulated campus timeline"] button[aria-label="Sync with My Environment"] {
+  background-color: rgba(232, 245, 236, 0.80);
+  border-color: rgba(20, 90, 50, 0.55);
+}
+
+.eiq-campus-glass-shell:not(.eiq-campus-night) header select,
+.eiq-campus-glass-shell:not(.eiq-campus-night) header [role="group"],
+.eiq-campus-glass-shell:not(.eiq-campus-night) header label {
+  background-color: rgba(255, 255, 255, 0.54);
+  border-color: rgba(20, 30, 24, 0.13);
+  box-shadow: none;
+}
+
+.eiq-campus-glass-shell:not(.eiq-campus-night) header select {
+  background-color: transparent;
+}
+
+.eiq-campus-glass-shell:not(.eiq-campus-night) .eiq-campus-legend [class*="border-t"] {
+  border-color: rgba(20, 30, 24, 0.12);
+}
+
+/* Daytime secondary text, chart axis/curves, progress track, and EV segment readability */
+.eiq-campus-glass-shell:not(.eiq-campus-night) :is(
+  [class*="text-[#3f4a3f]"],
+  [class*="text-[#3f4b40]"],
+  [class*="text-[#455046]"],
+  [class*="text-[#455145]"],
+  [class*="text-[#4a564a]"],
+  [class*="text-[#4c554c]"],
+  [class*="text-[#4c584c]"],
+  [class*="text-[#4c5a4c]"],
+  [class*="text-[#4d594d]"],
+  [class*="text-[#4e5a4e]"],
+  [class*="text-[#4f5b50]"],
+  [class*="text-[#4f5d50]"],
+  [class*="text-[#525d52]"],
+  [class*="text-[#526052]"],
+  [class*="text-[#546054]"],
+  [class*="text-[#556155]"],
+  [class*="text-[#586458]"],
+  [class*="text-[#5a665a]"],
+  [class*="text-[#5b675b]"],
+  [class*="text-[#5c665c]"],
+  [class*="text-[#5c685c]"],
+  [class*="text-[#5e6a5e]"]
+) {
+  color: #2b352d;
+}
+
+.eiq-campus-glass-shell:not(.eiq-campus-night) [data-testid="campus-energy-integrated"] svg text {
+  fill: #263028;
+  font-weight: 500;
+}
+
+.eiq-campus-glass-shell:not(.eiq-campus-night) [data-testid="campus-energy-integrated"] line[stroke="#e3e1d4"],
+.eiq-campus-glass-shell:not(.eiq-campus-night) [data-testid="campus-energy-integrated"] line[stroke="#e8e6da"] {
+  stroke: rgba(20, 30, 24, 0.19);
+}
+
+.eiq-campus-glass-shell:not(.eiq-campus-night) [data-testid="campus-energy-integrated"] line[stroke="#f0eee4"] {
+  stroke: rgba(20, 30, 24, 0.12);
+}
+
+.eiq-campus-glass-shell:not(.eiq-campus-night) [data-testid="campus-energy-integrated"] line[stroke="#d5d2c4"] {
+  stroke: rgba(20, 30, 24, 0.28);
+}
+
+.eiq-campus-glass-shell:not(.eiq-campus-night) [data-testid="campus-energy-integrated"] polyline[stroke="#145a32"] {
+  stroke: #0e4a28;
+  stroke-width: 2.05;
+}
+
+.eiq-campus-glass-shell:not(.eiq-campus-night) [data-testid="campus-energy-integrated"] polyline[stroke="#16a34a"] {
+  stroke-width: 1.7;
+}
+
+.eiq-campus-glass-shell:not(.eiq-campus-night) [data-testid="campus-energy-integrated"] polyline[stroke="#b95314"] {
+  stroke-width: 1.6;
+}
+
+.eiq-campus-glass-shell:not(.eiq-campus-night) [role="progressbar"] {
+  background-color: rgba(20, 32, 24, 0.15);
+}
+
+.eiq-campus-glass-shell:not(.eiq-campus-night) [data-testid^="hub-segments-"] span[style*="220, 217, 204"],
+.eiq-campus-glass-shell:not(.eiq-campus-night) [data-testid^="hub-segments-"] span[style*="#dcd9cc"] {
+  background-color: rgba(22, 34, 26, 0.16) !important;
+  box-shadow: inset 0 0 0 1px rgba(22, 34, 26, 0.08);
+}
+
+/* Header vertical separators only — NEVER apply background-color to .border-l container divs */
+.eiq-campus-glass-shell:not(.eiq-campus-night) header .border-l {
+  border-color: rgba(20, 30, 24, 0.15);
+  background-color: transparent;
+}
+
+.eiq-campus-glass-shell:not(.eiq-campus-night) header .bg-\[var\(--eiq-border\)\] {
+  background-color: rgba(20, 30, 24, 0.16);
+}
+
+/* Night mode: translucent deep forest surfaces with crisp readable text & chart colors */
+.eiq-campus-night .eiq-campus-glass-surface {
+  background-color: rgba(17, 34, 25, 0.80);
+  border-color: rgba(98, 138, 110, 0.36);
+  box-shadow: 0 6px 24px rgba(4, 12, 8, 0.38);
+  color: #eff5ee;
+  color-scheme: dark;
+}
+
+.eiq-campus-night .eiq-campus-glass-footer {
+  background-color: rgba(16, 32, 24, 0.88);
+  border-color: rgba(92, 130, 104, 0.42);
+}
+
+.eiq-campus-night.eiq-campus-glass-shell header,
+.eiq-campus-night.eiq-campus-glass-shell aside,
+.eiq-campus-night.eiq-campus-glass-shell section[aria-label="24-hour simulated campus timeline"],
+.eiq-campus-night [data-testid="camera-preset-dropdown-trigger"],
+.eiq-campus-night [data-testid="camera-preset-dropdown-menu"],
+.eiq-campus-night .eiq-campus-legend {
+  background-color: rgba(17, 34, 25, 0.80) !important;
+  border-color: rgba(98, 138, 110, 0.38) !important;
+  color: #eff5ee !important;
+  -webkit-backdrop-filter: blur(20px) saturate(135%);
+  backdrop-filter: blur(20px) saturate(135%);
+}
+
+.eiq-campus-night.eiq-campus-glass-shell aside section:not([data-testid="campus-energy-integrated"]),
+.eiq-campus-night.eiq-campus-glass-shell aside ul[role="list"],
+.eiq-campus-night.eiq-campus-glass-shell aside p[class*="bg-[#fcfbf6]"],
+.eiq-campus-night.eiq-campus-glass-shell aside div[data-testid="selected-vehicle-detail"],
+.eiq-campus-night.eiq-campus-glass-shell aside div[class*="bg-[#f8f7f1]"],
+.eiq-campus-night.eiq-campus-glass-shell aside div[class*="bg-[#f8f6ef]"] {
+  background-color: rgba(24, 47, 34, 0.68) !important;
+  border-color: rgba(98, 138, 110, 0.34) !important;
+}
+
+.eiq-campus-night.eiq-campus-glass-shell aside section[class*="bg-[#eef5ea]"] {
+  background-color: rgba(31, 61, 43, 0.76) !important;
+  border-color: rgba(114, 166, 128, 0.42) !important;
+}
+
+.eiq-campus-night.eiq-campus-glass-shell aside section[data-testid="campus-energy-integrated"],
+.eiq-campus-night.eiq-campus-glass-shell aside div[class*="border-t border-[#e4e2d6]"],
+.eiq-campus-night.eiq-campus-glass-shell aside div[class*="border-t border-[#d8e3d2]"],
+.eiq-campus-night.eiq-campus-glass-shell aside div[class*="border-x border-[#e4e2d6]"] {
+  border-color: rgba(98, 138, 110, 0.30) !important;
+}
+
+.eiq-campus-night.eiq-campus-glass-shell header label,
+.eiq-campus-night.eiq-campus-glass-shell header [role="group"],
+.eiq-campus-night.eiq-campus-glass-shell header select option,
+.eiq-campus-night.eiq-campus-glass-shell section[aria-label="24-hour simulated campus timeline"] button[aria-expanded],
+.eiq-campus-night.eiq-campus-glass-shell aside button[class*="bg-[#f6f4ec]"] {
+  background-color: rgba(27, 52, 38, 0.78) !important;
+  border-color: rgba(102, 144, 115, 0.42) !important;
+  color: #edf4ed !important;
+}
+
+.eiq-campus-night.eiq-campus-glass-shell header select,
+.eiq-campus-night.eiq-campus-glass-shell header nav a:not([aria-current="page"]),
+.eiq-campus-night.eiq-campus-glass-shell header [role="group"] button:not([aria-pressed="true"]),
+.eiq-campus-night [data-testid="camera-preset-dropdown-menu"] button:not([aria-selected="true"]) {
+  color: #dce9dc !important;
+}
+
+.eiq-campus-night.eiq-campus-glass-shell header nav a:not([aria-current="page"]):hover,
+.eiq-campus-night.eiq-campus-glass-shell header [role="group"] button:not([aria-pressed="true"]):hover,
+.eiq-campus-night.eiq-campus-glass-shell aside button:hover,
+.eiq-campus-night [data-testid="camera-preset-dropdown-menu"] button:not([aria-selected="true"]):hover {
+  background-color: rgba(46, 82, 59, 0.55) !important;
+}
+
+/* Primary & muted typography contrast in Night glass mode */
+.eiq-campus-night.eiq-campus-glass-shell :is(
+  [class*="text-[#1c261d]"],
+  [class*="text-[#1b241c]"],
+  [class*="text-[#1a241b]"],
+  [class*="text-[#142516]"],
+  [class*="text-[#1d2b1f]"],
+  [class*="text-[#1e291f]"],
+  [class*="text-[#1f2c21]"],
+  [class*="text-[#212b22]"],
+  [class*="text-[#232e24]"],
+  [class*="text-[#252417]"],
+  [class*="text-[#252b25]"],
+  [class*="text-[#283429]"],
+  [class*="text-[#2a2f2a]"],
+  [class*="text-[#2a342b]"],
+  [class*="text-[#2c362d]"],
+  [class*="text-[#2d2b1d]"],
+  [class*="text-[#2d382e]"],
+  [class*="text-[#39453a]"]
+) {
+  color: #eff5ee !important;
+}
+
+.eiq-campus-night.eiq-campus-glass-shell :is(
+  [class*="text-[#3f4a3f]"],
+  [class*="text-[#3f4b40]"],
+  [class*="text-[#455046]"],
+  [class*="text-[#455145]"],
+  [class*="text-[#4a564a]"],
+  [class*="text-[#4c554c]"],
+  [class*="text-[#4c584c]"],
+  [class*="text-[#4c5a4c]"],
+  [class*="text-[#4e5a4e]"],
+  [class*="text-[#4f5b50]"],
+  [class*="text-[#4f5d50]"],
+  [class*="text-[#525d52]"],
+  [class*="text-[#526052]"],
+  [class*="text-[#546054]"],
+  [class*="text-[#556155]"],
+  [class*="text-[#586458]"],
+  [class*="text-[#5a665a]"],
+  [class*="text-[#5c665c]"],
+  [class*="text-[#5c685c]"],
+  [class*="text-[#5e6a5e]"]
+) {
+  color: #b7ccba !important;
+}
+
+.eiq-campus-night.eiq-campus-glass-shell :is(
+  [class*="text-[#145a32]"],
+  [class*="text-[#19612d]"],
+  [class*="text-[#1a592d]"],
+  [class*="text-[#1a6130]"],
+  [class*="text-[#1a6b2f]"],
+  [class*="text-[#1a7532]"]
+) {
+  color: #7ee29a !important;
+}
+
+.eiq-campus-night.eiq-campus-glass-shell [data-testid="live-ev-activity-panel"] > button,
+.eiq-campus-night.eiq-campus-glass-shell aside section > button[aria-expanded="true"],
+.eiq-campus-night.eiq-campus-glass-shell aside section > button[aria-expanded="true"] span.truncate {
+  color: #eff5ee !important;
+}
+
+/* Status pills & tinted action buttons in Night glass mode (keep dark-mode fill + crisp foreground contrast) */
+.eiq-campus-night.eiq-campus-glass-shell [class*="bg-[#e2f1dc]"],
+.eiq-campus-night.eiq-campus-glass-shell button[aria-label="Sync with My Environment"] {
+  background-color: rgba(30, 76, 48, 0.88) !important;
+  border-color: rgba(110, 231, 160, 0.56) !important;
+  color: #a8f3c3 !important;
+}
+
+.eiq-campus-night.eiq-campus-glass-shell button[aria-label="Sync with My Environment"]:hover {
+  background-color: rgba(38, 94, 60, 0.94) !important;
+}
+
+.eiq-campus-night.eiq-campus-glass-shell [class*="bg-[#faedd1]"] {
+  background-color: rgba(72, 50, 14, 0.84) !important;
+  border-color: rgba(255, 208, 131, 0.48) !important;
+  color: #ffd68a !important;
+}
+
+.eiq-campus-night.eiq-campus-glass-shell [class*="bg-[#ece9df]"] {
+  background-color: rgba(42, 62, 50, 0.80) !important;
+  border-color: rgba(130, 162, 138, 0.36) !important;
+  color: #d8e4da !important;
+}
+
+.eiq-campus-night.eiq-campus-glass-shell [class*="bg-[#d8efcf]"] {
+  background-color: rgba(24, 72, 42, 0.84) !important;
+  border-color: rgba(110, 231, 160, 0.44) !important;
+  color: #8ff0ac !important;
+}
+
+.eiq-campus-night.eiq-campus-glass-shell [class*="bg-[#e7dffa]"] {
+  background-color: rgba(54, 38, 94, 0.82) !important;
+  border-color: rgba(182, 158, 245, 0.44) !important;
+  color: #d4c5ff !important;
+}
+
+.eiq-campus-night.eiq-campus-glass-shell [class*="bg-[#e3f1dc]"],
+.eiq-campus-night.eiq-campus-glass-shell [class*="bg-[#e5f2e1]"] {
+  background-color: rgba(36, 80, 52, 0.82) !important;
+  color: #eff5ee !important;
+}
+
+.eiq-campus-night.eiq-campus-glass-shell [class*="text-[#b85214]"] {
+  color: #ffb169 !important;
+}
+
+.eiq-campus-night.eiq-campus-glass-shell [class*="text-[#9c5609]"],
+.eiq-campus-night.eiq-campus-glass-shell [class*="text-[#96530a]"] {
+  color: #ffd083 !important;
+}
+
+.eiq-campus-night.eiq-campus-glass-shell .eiq-campus-legend [class*="border-t"] {
+  border-color: rgba(98, 138, 110, 0.36) !important;
+}
+
+.eiq-campus-night.eiq-campus-glass-shell .eiq-timeline-range::-webkit-slider-thumb {
+  background: #173022;
+  border-color: #4bd172;
+}
+
+.eiq-campus-night.eiq-campus-glass-shell header .border-l {
+  border-color: rgba(98, 138, 110, 0.36) !important;
+  background-color: transparent !important;
+}
+
+.eiq-campus-night.eiq-campus-glass-shell header .bg-\[var\(--eiq-border\)\] {
+  background-color: rgba(98, 138, 110, 0.36) !important;
+}
+
+.eiq-campus-night.eiq-campus-glass-shell svg text {
+  fill: #b8ceb9 !important;
+}
+
+.eiq-campus-night.eiq-campus-glass-shell [data-testid="campus-energy-integrated"] polyline[stroke="#145a32"] {
+  stroke: #6ee7a0;
+}
+
+.eiq-campus-night.eiq-campus-glass-shell [data-testid="campus-energy-integrated"] circle[fill="#fcfbf6"] {
+  fill: #142a1e;
+}
+
+.eiq-campus-night.eiq-campus-glass-shell [data-testid="campus-energy-integrated"] line[stroke="#d9d6c8"],
+.eiq-campus-night.eiq-campus-glass-shell [data-testid="campus-energy-integrated"] line[stroke="#e4e2d6"] {
+  stroke: rgba(154, 194, 166, 0.25);
+}
+
+.eiq-campus-night.eiq-campus-glass-shell [role="progressbar"] {
+  background-color: rgba(255, 255, 255, 0.14) !important;
+}
+
+.eiq-campus-night .eiq-campus-label-btn {
+  background-color: rgba(17, 34, 25, 0.84) !important;
+  border-color: rgba(98, 138, 110, 0.44) !important;
+  color: #eff5ee !important;
+}
+
+/* Publication-scoped Inside EnergyIQ editorial tokens (Track A) */
+.eiq-publication {
+  --pub-bg: #f5f3ea;
+  --pub-paper: #faf8f2;
+  --pub-surface-muted: #ebe8dc;
+  --pub-border: #d8d4c5;
+  --pub-border-strong: #beb8a6;
+  --pub-ink: #172119;
+  --pub-ink-muted: #4f5a50;
+  --pub-forest: #1b3528;
+  --pub-forest-deep: #14261c;
+  --pub-forest-line: #355041;
+  --pub-forest-muted: #a9c2b0;
+  --pub-solar: #1a7532;
+  --pub-solar-dark: #4ade80;
+  --pub-ml: #5335a6;
+  --pub-ml-dark: #a78bfa;
+  --pub-warn: #9c5609;
+  --pub-warn-dark: #fbbf24;
+  --pub-err: #9a2c1c;
+  --pub-serif: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, serif;
+  --pub-motion-fast: 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --pub-motion-std: 240ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.eiq-pub-serif {
+  font-family: var(--pub-serif);
+  letter-spacing: -0.025em;
+}
+
+@keyframes eiq-dash-flow {
+  from {
+    stroke-dashoffset: 28;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.eiq-flow-line {
+  stroke-dasharray: 6 8;
+  animation: eiq-dash-flow 1.4s linear infinite;
+}
+
+@keyframes eiq-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.eiq-pub-enter {
+  animation: eiq-fade-up 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

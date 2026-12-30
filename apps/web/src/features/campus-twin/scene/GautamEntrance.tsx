@@ -1,7 +1,11 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useThree } from '@react-three/fiber';
+import type * as THREE from 'three';
 import type { Season } from '../../../types/api';
 import { ARCHITECTURAL_COLORS, createSignTexture } from './materials';
 import { useBuildingGlb, type ArchitecturalPbrSuite } from './lib/architecturalMaterials';
+import { loadNormalizedGlbVariants, type NormalizedGlbVariant } from '../lib/pbrAssets';
+import { resolveRenderDiagnosticSpec } from '../lib/renderingConfig';
 import { buildShrubClusterGeometry } from './vegetation/branchGeometry';
 
 interface GautamEntranceProps {
@@ -27,9 +31,50 @@ export function GautamEntrance({
   selected,
   onSelect,
 }: GautamEntranceProps) {
+  const diagSpec = useMemo(() => resolveRenderDiagnosticSpec(), []);
+  const { gl, invalidate } = useThree();
   const lampFactor = Math.max(0, Math.min(1, streetDimPct / 100));
-  const glbRoot = useBuildingGlb('/assets/models/entrance-gateway.glb', pbrSuite, snowCap);
+  const glbRoot = useBuildingGlb(
+    '/assets/models/entrance-gateway.glb',
+    pbrSuite,
+    snowCap,
+    diagSpec.demoAreaUpgrades,
+  );
   const planterShrubGeo = useMemo(() => buildShrubClusterGeometry(), []);
+  const [demoShrubVariant, setDemoShrubVariant] = useState<NormalizedGlbVariant | null>(null);
+
+  useEffect(() => {
+    if (!diagSpec.demoAreaUpgrades) return;
+    let cancelled = false;
+    loadNormalizedGlbVariants('/assets/demo_archviz/models/shrub_03_opt.glb', gl)
+      .then((vars) => {
+        if (!cancelled && vars[0]) {
+          setDemoShrubVariant(vars[0]);
+          invalidate();
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [diagSpec.demoAreaUpgrades, gl, invalidate]);
+
+  const planterMaterial = useMemo(() => {
+    const firstPartMat = demoShrubVariant?.parts[0]?.material;
+    if (!firstPartMat) return null;
+    const baseMat = Array.isArray(firstPartMat) ? firstPartMat[0] : firstPartMat;
+    const clone = (baseMat as THREE.MeshStandardMaterial).clone();
+    clone.color.set(snowCap ? '#dce6ef' : season === 'FALL' ? '#b87638' : '#387224');
+    clone.roughness = 0.85;
+    clone.needsUpdate = true;
+    return clone;
+  }, [demoShrubVariant, season, snowCap]);
+
+  useEffect(() => {
+    return () => {
+      planterMaterial?.dispose();
+    };
+  }, [planterMaterial]);
 
   useEffect(() => {
     return () => {
@@ -103,9 +148,30 @@ export function GautamEntrance({
                   emissiveIntensity={lampFactor * 2.0}
                 />
               </mesh>
-              <mesh position={[x < 0 ? -1.8 : 1.8, 0.62, 1.3]} geometry={planterShrubGeo} scale={[0.92, 0.85, 0.92]} castShadow>
-                <meshStandardMaterial color={planterColor} roughness={0.86} />
-              </mesh>
+              {diagSpec.demoAreaUpgrades && demoShrubVariant && planterMaterial && !snowCap ? (
+                <group position={[x < 0 ? -1.8 : 1.8, 0.40, 1.3]}>
+                  <mesh
+                    geometry={demoShrubVariant.parts[0].geometry}
+                    material={planterMaterial}
+                    scale={[1.45, 0.95, 1.45]}
+                    castShadow
+                    receiveShadow
+                  />
+                  <mesh
+                    geometry={demoShrubVariant.parts[0].geometry}
+                    material={planterMaterial}
+                    position={[0.42, 0, -0.18]}
+                    rotation={[0, 1.7, 0]}
+                    scale={[1.15, 0.80, 1.15]}
+                    castShadow
+                    receiveShadow
+                  />
+                </group>
+              ) : (
+                <mesh position={[x < 0 ? -1.8 : 1.8, 0.62, 1.3]} geometry={planterShrubGeo} scale={[0.92, 0.85, 0.92]} castShadow>
+                  <meshStandardMaterial color={planterColor} roughness={0.86} />
+                </mesh>
+              )}
             </group>
           ))}
         </>
@@ -160,9 +226,30 @@ export function GautamEntrance({
                 <boxGeometry args={[2.4, 0.44, 1.8]} />
                 <meshStandardMaterial color={ARCHITECTURAL_COLORS.limestone} roughness={0.82} />
               </mesh>
-              <mesh position={[x < 0 ? -1.8 : 1.8, 0.62, 1.3]} geometry={planterShrubGeo} scale={[0.92, 0.85, 0.92]} castShadow>
-                <meshStandardMaterial color={planterColor} roughness={0.86} />
-              </mesh>
+              {diagSpec.demoAreaUpgrades && demoShrubVariant && planterMaterial && !snowCap ? (
+                <group position={[x < 0 ? -1.8 : 1.8, 0.40, 1.3]}>
+                  <mesh
+                    geometry={demoShrubVariant.parts[0].geometry}
+                    material={planterMaterial}
+                    scale={[1.45, 0.95, 1.45]}
+                    castShadow
+                    receiveShadow
+                  />
+                  <mesh
+                    geometry={demoShrubVariant.parts[0].geometry}
+                    material={planterMaterial}
+                    position={[0.42, 0, -0.18]}
+                    rotation={[0, 1.7, 0]}
+                    scale={[1.15, 0.80, 1.15]}
+                    castShadow
+                    receiveShadow
+                  />
+                </group>
+              ) : (
+                <mesh position={[x < 0 ? -1.8 : 1.8, 0.62, 1.3]} geometry={planterShrubGeo} scale={[0.92, 0.85, 0.92]} castShadow>
+                  <meshStandardMaterial color={planterColor} roughness={0.86} />
+                </mesh>
+              )}
             </group>
           ))}
 

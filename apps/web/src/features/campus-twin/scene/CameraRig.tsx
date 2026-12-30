@@ -3,15 +3,33 @@ import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { EvVehicleStateDto } from '../../../types/api';
-import { CAMPUS_CAMERA_PRESETS, type CampusSelectionId } from './CampusMasterplan';
+import { CAMPUS_CAMERA_PRESETS, type CameraPreset, type CampusSelectionId } from './CampusMasterplan';
+
+const DIAGNOSTIC_CAMERA_VIEWS: Record<string, CameraPreset> = {
+  // Frames full Founders Admin Hall spire, front & quad lawns, flanking trees, T-junction road & concrete sidewalk cleanly
+  demo: { pos: [10.5, 14.8, 55.5], target: [-0.5, 6.0, 23.6] },
+  // Slightly lower cinematic aerial showing architectural elevations, landscape depth, and blue sky horizon
+  aerial: { pos: [-26, 30, 98], target: [0, 6.0, 4] },
+  admin: CAMPUS_CAMERA_PRESETS['bld-admin'],
+  entrance: CAMPUS_CAMERA_PRESETS.entrance,
+  overview: CAMPUS_CAMERA_PRESETS.overview,
+};
 
 export interface CameraGoal {
   id: CampusSelectionId;
   nonce: number;
 }
 
+export interface StageViewportRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 interface CameraRigProps {
   goal: CameraGoal | null;
+  stageRect?: StageViewportRect | null;
   followedVehicle?: EvVehicleStateDto | null;
   followEvActive?: boolean;
   onUserInterrupt?: () => void;
@@ -31,12 +49,13 @@ function easeInOutCubic(t: number): number {
  */
 export function CameraRig({
   goal,
+  stageRect = null,
   followedVehicle = null,
   followEvActive = false,
   onUserInterrupt,
   reducedMotion,
 }: CameraRigProps) {
-  const { camera, gl, invalidate } = useThree();
+  const { camera, gl, size, invalidate } = useThree();
   const controlsRef = useRef<OrbitControls | null>(null);
   const transitionRef = useRef<{
     startPos: THREE.Vector3;
@@ -51,7 +70,14 @@ export function CameraRig({
   interruptRef.current = onUserInterrupt;
 
   useEffect(() => {
-    const initial = CAMPUS_CAMERA_PRESETS.overview;
+    const rawCam =
+      typeof window !== 'undefined'
+        ? new URLSearchParams(window.location.search).get('cam')?.toLowerCase().trim()
+        : undefined;
+    const initial =
+      (rawCam && DIAGNOSTIC_CAMERA_VIEWS[rawCam]) ||
+      (rawCam && (CAMPUS_CAMERA_PRESETS as Record<string, CameraPreset | undefined>)[rawCam]) ||
+      CAMPUS_CAMERA_PRESETS.overview;
     camera.position.set(...initial.pos);
     const controls = new OrbitControls(camera, gl.domElement);
     controls.target.set(...initial.target);
@@ -89,6 +115,35 @@ export function CameraRig({
       controlsRef.current = null;
     };
   }, [camera, gl, invalidate, reducedMotion]);
+
+  // Preserve exact university screen position & apparent size across edge-to-edge full viewport
+  useEffect(() => {
+    if (!(camera instanceof THREE.PerspectiveCamera)) return;
+    if (
+      stageRect &&
+      stageRect.width > 80 &&
+      stageRect.height > 80 &&
+      size.width > stageRect.width + 20
+    ) {
+      const baseFovRad = (40 * Math.PI) / 180;
+      const fPx = (stageRect.height * 0.5) / Math.tan(baseFovRad * 0.5);
+      const fullFovDeg = (2 * Math.atan((size.height * 0.5) / fPx) * 180) / Math.PI;
+      const stageCx = stageRect.x + stageRect.width * 0.5;
+      const stageCy = stageRect.y + stageRect.height * 0.5;
+      const offsetX = size.width * 0.5 - stageCx;
+      const offsetY = size.height * 0.5 - stageCy;
+      camera.fov = fullFovDeg;
+      camera.aspect = size.width / Math.max(1, size.height);
+      camera.setViewOffset(size.width, size.height, offsetX, offsetY, size.width, size.height);
+      camera.updateProjectionMatrix();
+    } else {
+      camera.clearViewOffset();
+      camera.fov = 40;
+      camera.aspect = size.width / Math.max(1, size.height);
+      camera.updateProjectionMatrix();
+    }
+    invalidate();
+  }, [camera, stageRect, size.width, size.height, invalidate]);
 
   useEffect(() => {
     if (!goal || goal.nonce === handledNonceRef.current) return;

@@ -4,12 +4,15 @@ import type { CampusResponse } from '../types/api';
 import { AssetCatalog } from '../features/campus-foundation/AssetCatalog';
 import { ScenarioList } from '../features/campus-foundation/ScenarioList';
 import { ProvenanceBadge } from '../components/ProvenanceBadge';
+import { AiAdvisorButton } from '../features/advisor/AiAdvisorButton';
 
 interface AssetsPageProps {
   campus?: CampusResponse;
+  onOpenAdvisor?: () => void;
+  advisorOpen?: boolean;
 }
 
-export function AssetsPage({ campus }: AssetsPageProps) {
+export function AssetsPage({ campus, onOpenAdvisor, advisorOpen = false }: AssetsPageProps) {
   const simQuery = useQuery({
     queryKey: ['campus-simulation'],
     queryFn: ({ signal }) => apiClient.getCampusSimulation(signal),
@@ -25,8 +28,11 @@ export function AssetsPage({ campus }: AssetsPageProps) {
           <p className="mt-1 text-sm text-[var(--eiq-ink-muted)]">
             Canonical inventory, feeder associations, lighting allocations, and deterministic scenario baselines for fictional Gautam University.
           </p>
-          <div className="mt-2">
+          <div className="mt-2 flex flex-wrap items-center gap-3">
             <ProvenanceBadge provenance={campus?.provenance ?? 'SIMULATED'} isFictional={campus?.isFictional ?? true} />
+            {onOpenAdvisor && (
+              <AiAdvisorButton onClick={onOpenAdvisor} open={advisorOpen} />
+            )}
           </div>
         </div>
         {campus && (

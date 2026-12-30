@@ -33,6 +33,11 @@ export interface ForecastPayloadDto {
   peakAt: string;
   minKw?: number;
   totalEnergyKwh?: number;
+  simulatedLocalTime?: string | null;
+  timezone?: string | null;
+  isColdStart?: boolean;
+  coldStartReason?: string | null;
+  causalHistoryCount?: number;
   metrics?: Record<string, number>;
   points: ForecastPointDto[];
 }

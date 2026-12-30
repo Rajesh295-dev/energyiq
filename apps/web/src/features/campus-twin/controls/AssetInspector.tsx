@@ -35,6 +35,7 @@ interface AssetInspectorProps {
   onResetSimulation: () => void;
   onOpenMonitor?: () => void;
   isUpdating: boolean;
+  glass?: boolean;
 }
 
 const BUILDING_OPTIONS: ReadonlyArray<{ id: CampusSelectionId; label: string }> = [
@@ -229,6 +230,7 @@ export function AssetInspector({
   onResetSimulation,
   onOpenMonitor,
   isUpdating,
+  glass = false,
 }: AssetInspectorProps) {
   // Mutually exclusive asset sections (all collapsed by default so Live EV Activity gets primary vertical space)
   const [expandedAssetRow, setExpandedAssetRow] = useState<'buildings' | 'solar' | 'battery' | null>(null);
@@ -486,7 +488,11 @@ export function AssetInspector({
   return (
     <aside
       aria-label="Live campus activity and lighting inspector"
-      className="flex h-full min-h-0 flex-col gap-2 overflow-y-auto rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] p-2.5 shadow-[var(--eiq-shadow-sm)]"
+      className={`flex h-full min-h-0 flex-col gap-2 overflow-y-auto rounded-2xl border p-2.5 ${
+        glass
+          ? 'eiq-campus-glass-surface'
+          : 'border-[var(--eiq-border)] bg-[var(--eiq-surface)] shadow-[var(--eiq-shadow-sm)]'
+      }`}
     >
       {/* 1. Integrated Top Energy Overview (heading + status + meter + capacity + 24h graph) */}
       <CampusEnergyActivityPanel

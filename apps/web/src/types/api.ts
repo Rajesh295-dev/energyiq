@@ -123,6 +123,7 @@ export interface SystemStatusResponse {
   checkedAt: string;
   dataClassification: 'OPERATIONAL_STATUS';
   services: ServiceHealthSnapshot[];
+  evFixturesEnabled?: boolean;
 }
 
 export interface ApiErrorPayload {

@@ -1,5 +1,6 @@
 import type { Season } from '../../../../types/api';
 import type { BuiltRoadSegment } from '../roadNetwork';
+import { minDistanceToSecondaryRoadEdge } from '../secondaryAccessRoad';
 
 /**
  * Deterministic tree registry, species taxonomy, building/road exclusion helpers,
@@ -286,7 +287,13 @@ export function buildCampusTrees(): TreeInstance[] {
     );
   }
 
-  return trees;
+  // Drop only trees that intersect the decorative Secondary Campus Access Road corridor
+  // (slightly wider 5.2 m canopy clearance near the Sports Center junction mouth so it reads cleanly)
+  return trees.filter((t) => {
+    const minEdge = minDistanceToSecondaryRoadEdge(t.x, t.z);
+    if (t.x < 92 && t.z > -38) return minEdge >= 5.2;
+    return minEdge >= 3.4;
+  });
 }
 
 /**

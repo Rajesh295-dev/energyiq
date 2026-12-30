@@ -8,6 +8,7 @@ import { formatMinutesLabel } from '../environment/atmosphere';
 import { formatTemp } from '../lib/temperature';
 import { useTemperatureUnit } from '../lib/useTemperatureUnit';
 import { buildDefaultSyncPayload, requestApproxLocation } from '../lib/visitorEnv';
+import { AiAdvisorButton } from '../../advisor/AiAdvisorButton';
 
 interface TwinControlsBarProps {
   sim: CampusSimulationResponse | undefined;
@@ -18,6 +19,9 @@ interface TwinControlsBarProps {
   onSyncEnvironment: (payload: SyncEnvironmentRequest) => void;
   onReturnToLive: () => void;
   isUpdating: boolean;
+  onOpenAdvisor?: () => void;
+  advisorOpen?: boolean;
+  glass?: boolean;
 }
 
 const HOUR_TICKS = ['00:00', '03:00', '06:00', '09:00', '12:00', '15:00', '18:00', '21:00', '24:00'];
@@ -47,10 +51,33 @@ function PinIcon() {
   );
 }
 
+function SyncIcon() {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="shrink-0"
+    >
+      <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+      <path d="M3 3v5h5" />
+      <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+      <path d="M16 16h5v5" />
+    </svg>
+  );
+}
+
 /**
  * Authoritative 24-hour bottom timeline bar matching the owner-approved reference design.
  * Supports natural local clock sync, optional city / approximate geolocation popover,
- * Explore Scenario indicator, and Return to Live Campus / Sync with My Environment.
+ * Explore Scenario indicator, Return to Live Campus / Sync with My Environment,
+ * and integrated in-flow AI Advisor trigger (zero floating overlap).
  * Zero Play, Pause, Resume, or simulation speed controls.
  */
 export function TwinControlsBar({
@@ -62,6 +89,9 @@ export function TwinControlsBar({
   onSyncEnvironment,
   onReturnToLive,
   isUpdating,
+  onOpenAdvisor,
+  advisorOpen = false,
+  glass = false,
 }: TwinControlsBarProps) {
   const [envOpen, setEnvOpen] = useState(false);
   const [geoStatus, setGeoStatus] = useState<string | null>(null);
@@ -110,7 +140,9 @@ export function TwinControlsBar({
   return (
     <section
       aria-label="24-hour simulated campus timeline"
-      className="relative shrink-0 border-t border-[var(--eiq-border)] bg-[var(--eiq-surface)] px-4 py-2 sm:px-6"
+      className={`pointer-events-auto relative z-20 shrink-0 border-t px-4 py-2 sm:px-6 ${
+        glass ? 'eiq-campus-glass-surface' : 'border-[var(--eiq-border)] bg-[var(--eiq-surface)]'
+      }`}
     >
       <div className="mx-auto flex flex-wrap items-center gap-3 lg:flex-nowrap lg:gap-4">
         {/* Left: Clock badge + Live / Explore label */}
@@ -179,7 +211,7 @@ export function TwinControlsBar({
           </div>
         </div>
 
-        {/* Right: Location/Weather Popover Trigger + Explore/Return-to-Live Action */}
+        {/* Right: Location/Weather Popover + Sync Control + Integrated AI Advisor */}
         <div className="relative flex shrink-0 items-center gap-2 whitespace-nowrap">
           <button
             type="button"
@@ -189,7 +221,7 @@ export function TwinControlsBar({
             title={sim?.weatherMessage ?? 'Configure location and inspect weather source'}
           >
             <PinIcon />
-            <span className="max-w-[120px] truncate">{sim?.locationLabel ?? 'Local TZ'}</span>
+            <span className="max-w-[96px] truncate sm:max-w-[120px]">{sim?.locationLabel ?? 'Local TZ'}</span>
           </button>
 
           {isExplore ? (
@@ -197,12 +229,16 @@ export function TwinControlsBar({
               type="button"
               disabled={isUpdating}
               onClick={onReturnToLive}
-              className="cursor-pointer rounded-full border border-[#145a32] bg-[#e2f1dc] px-3 py-1 text-[12px] font-semibold text-[#145a32] transition-colors hover:bg-[#d2e9c9]"
+              aria-label="Sync with My Environment"
+              title="Sync with My Environment"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#145a32] bg-[#e2f1dc] px-2.5 py-1 text-[12px] font-semibold text-[#145a32] transition-colors hover:bg-[#d2e9c9] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#145a32] focus-visible:ring-offset-1 sm:px-3"
             >
-              Sync with My Environment
+              <SyncIcon />
+              <span className="hidden sm:inline xl:hidden">Sync</span>
+              <span className="hidden xl:inline">Sync with My Environment</span>
             </button>
           ) : (
-            <span className="hidden items-center gap-1.5 text-[12px] font-medium text-[#2c362d] xl:inline-flex">
+            <span className="hidden items-center gap-1.5 text-[12px] font-medium text-[#2c362d] min-[1560px]:inline-flex">
               <span>Explore (24-hour timeline)</span>
               <span
                 className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-[#8e958a] text-[10px] font-bold text-[#4a544a]"
@@ -211,6 +247,10 @@ export function TwinControlsBar({
                 i
               </span>
             </span>
+          )}
+
+          {onOpenAdvisor && (
+            <AiAdvisorButton onClick={onOpenAdvisor} open={advisorOpen} />
           )}
 
           {/* Compact Location & Weather Source Popover */}

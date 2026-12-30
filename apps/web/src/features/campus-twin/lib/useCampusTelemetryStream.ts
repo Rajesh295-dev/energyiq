@@ -5,6 +5,7 @@ import {
   ensureSessionCredential,
   getCurrentSessionToken,
   isSameOriginApiMode,
+  recoverSessionCredential,
   resolveWsUrl,
 } from '../../../lib/api/client';
 import type { CampusSimulationResponse, WsTelemetryEnvelope } from '../../../types/api';
@@ -49,6 +50,8 @@ export function useCampusTelemetryStream(enabled = true): {
     let attempt = 0;
     let consecutiveFailures = 0;
     let restFailures = 0;
+    let authRecoveryAttempts = 0;
+    const MAX_WS_AUTH_RECOVERIES = 3;
 
     const applySnapshot = (sim: CampusSimulationResponse) => {
       if (cancelled) return;
@@ -155,8 +158,12 @@ export function useCampusTelemetryStream(enabled = true): {
           frame?.provenance !== 'SIMULATED' ||
           typeof frame?.sequence !== 'number'
         ) {
+          if ((frame as unknown as { type?: string })?.type === 'AUTH_OK') {
+            authRecoveryAttempts = 0;
+          }
           return;
         }
+        authRecoveryAttempts = 0;
         const now = Date.now();
         lastFrameRef.current = now;
         setLastFrameAt(now);
@@ -176,8 +183,28 @@ export function useCampusTelemetryStream(enabled = true): {
         // onclose handles backoff & fallback
       };
 
-      ws.onclose = () => {
+      ws.onclose = (event) => {
         if (cancelled) return;
+        const closeReason = typeof event?.reason === 'string' ? event.reason : '';
+        const isSessionAuthClose =
+          event?.code === 1008 && /\b(session|unauthorized|expired)\b/i.test(closeReason);
+        if (isSessionAuthClose) {
+          if (authRecoveryAttempts >= MAX_WS_AUTH_RECOVERIES) {
+            setStatus('DISCONNECTED');
+            return;
+          }
+          authRecoveryAttempts += 1;
+          setStatus('RECONNECTING');
+          void recoverSessionCredential().then((freshToken) => {
+            if (cancelled) return;
+            if (!freshToken) {
+              setStatus('DISCONNECTED');
+              return;
+            }
+            scheduleReconnect();
+          });
+          return;
+        }
         consecutiveFailures += 1;
         if (consecutiveFailures >= 3) {
           startPollingFallback();

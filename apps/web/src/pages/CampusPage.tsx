@@ -12,7 +12,7 @@ import type { AppRoute } from '../app/useAppRoute';
 import type { TelemetryStreamStatus } from '../features/campus-twin/lib/useCampusTelemetryStream';
 import { resolveAtmosphere } from '../features/campus-twin/environment/atmosphere';
 import { resolveSeasonVisuals } from '../features/campus-twin/environment/seasons';
-import type { CameraGoal } from '../features/campus-twin/scene/CameraRig';
+import type { CameraGoal, StageViewportRect } from '../features/campus-twin/scene/CameraRig';
 import { CameraPresetsBar } from '../features/campus-twin/scene/CameraPresetsBar';
 import type { FloatingAssetLabel } from '../features/campus-twin/scene/CampusCanvas';
 import type { CampusSelectionId } from '../features/campus-twin/scene/CampusMasterplan';
@@ -37,6 +37,9 @@ interface CampusPageProps {
   onNavigate?: (route: AppRoute) => void;
   focusedVehicleId?: string | null;
   onConsumeFocusedVehicle?: () => void;
+  onOpenAdvisor?: () => void;
+  advisorOpen?: boolean;
+  onChromeToneChange?: (tone: 'light' | 'dark') => void;
 }
 
 function detectWebGLSupport(): boolean {
@@ -71,6 +74,9 @@ export function CampusPage({
   onNavigate,
   focusedVehicleId = null,
   onConsumeFocusedVehicle,
+  onOpenAdvisor,
+  advisorOpen = false,
+  onChromeToneChange,
 }: CampusPageProps) {
   const queryClient = useQueryClient();
   const reducedMotion = usePrefersReducedMotion();
@@ -83,6 +89,8 @@ export function CampusPage({
   const [cameraGoal, setCameraGoal] = useState<CameraGoal | null>(null);
   const [followEvActive, setFollowEvActive] = useState(false);
   const [recordedSamples, setRecordedSamples] = useState<RecordedSessionSample[]>([]);
+  const [stageRect, setStageRect] = useState<StageViewportRect | null>(null);
+  const stageAnchorRef = useRef<HTMLDivElement | null>(null);
   const nonceRef = useRef(1);
 
   const simQuery = useQuery({
@@ -187,6 +195,46 @@ export function CampusPage({
     });
   }, [sim, pendingMinutes, season, weather]);
 
+  useEffect(() => {
+    onChromeToneChange?.(atmosphere.uiChromeTone);
+  }, [atmosphere.uiChromeTone, onChromeToneChange]);
+
+  // Measure the left open campus stage rect on desktop so the edge-to-edge canvas preserves
+  // the university's exact original apparent size and left-aligned screen coordinates.
+  useEffect(() => {
+    const el = stageAnchorRef.current;
+    if (!el) return;
+    const measure = () => {
+      if (window.innerWidth < 1024) {
+        setStageRect(null);
+        return;
+      }
+      const r = el.getBoundingClientRect();
+      if (r.width > 80 && r.height > 80) {
+        setStageRect((prev) => {
+          if (
+            prev &&
+            Math.abs(prev.x - r.left) < 0.5 &&
+            Math.abs(prev.y - r.top) < 0.5 &&
+            Math.abs(prev.width - r.width) < 0.5 &&
+            Math.abs(prev.height - r.height) < 0.5
+          ) {
+            return prev;
+          }
+          return { x: r.left, y: r.top, width: r.width, height: r.height };
+        });
+      }
+    };
+    measure();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
+    ro?.observe(el);
+    window.addEventListener('resize', measure);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, []);
+
   // Build live projected floating building & infrastructure labels from authoritative backend state
   const floatingLabels = useMemo<FloatingAssetLabel[]>(() => {
     if (!sim) return [];
@@ -278,9 +326,9 @@ export function CampusPage({
   );
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-[var(--eiq-bg)] lg:overflow-hidden">
+    <div className="flex min-h-0 flex-1 flex-col bg-[var(--eiq-bg)] lg:bg-transparent lg:overflow-hidden">
       {(simQuery.error || updateMutation.error || resetMutation.error) && (
-        <div className="z-20 border-b border-[var(--eiq-border)] bg-[var(--eiq-surface)] px-4 py-2">
+        <div className="relative z-30 border-b border-[var(--eiq-border)] bg-[var(--eiq-surface)]/90 px-4 py-2 backdrop-blur-md">
           <ErrorPanel
             title="Authoritative campus simulation unavailable"
             message={
@@ -295,10 +343,13 @@ export function CampusPage({
         </div>
       )}
 
-      {/* Side-by-side Warm Ivory Workspace: Rounded 3D Campus Viewport + Compact Responsive Activity Panel */}
-      <div className="flex flex-1 flex-col gap-3 p-3 lg:min-h-0 lg:flex-row lg:px-4 lg:py-3">
-        <div className="relative h-[440px] w-full shrink-0 overflow-hidden rounded-2xl border border-[var(--eiq-border)] bg-[#c9dec8] shadow-[var(--eiq-shadow-md)] sm:h-[520px] lg:h-auto lg:flex-1 lg:min-h-0">
-          <div className="absolute inset-0">
+      {/* Full-viewport 3D campus canvas extends underneath existing header, right sidebar, timeline, and footer on desktop */}
+      <div className="flex flex-1 flex-col gap-3 p-3 lg:pointer-events-none lg:min-h-0 lg:flex-row lg:px-4 lg:py-3">
+        <div
+          ref={stageAnchorRef}
+          className="relative h-[440px] w-full shrink-0 overflow-hidden rounded-2xl border border-[var(--eiq-border)] bg-[#c9dec8] shadow-[var(--eiq-shadow-md)] sm:h-[520px] lg:pointer-events-none lg:h-auto lg:flex-1 lg:min-h-0 lg:overflow-visible lg:rounded-none lg:border-transparent lg:bg-transparent lg:shadow-none"
+        >
+          <div className="absolute inset-0 lg:pointer-events-auto lg:fixed lg:inset-0 lg:z-0">
             {webglAvailable ? (
               <Suspense
                 fallback={
@@ -326,6 +377,7 @@ export function CampusPage({
                   selectedId={selectedId}
                   onSelect={handleSelect}
                   cameraGoal={cameraGoal}
+                  stageRect={stageRect}
                   followEvActive={followEvActive}
                   onCameraUserInterrupt={() => setFollowEvActive(false)}
                   reducedMotion={reducedMotion}
@@ -351,7 +403,7 @@ export function CampusPage({
 
           {/* Compact interruptible camera navigation bar */}
           {webglAvailable && (
-            <div className="absolute left-3 top-3 z-20 flex flex-wrap items-center gap-1.5">
+            <div className="pointer-events-auto absolute left-3 top-3 z-20 flex flex-wrap items-center gap-1.5">
               <CameraPresetsBar
                 selectedId={isCameraFocused ? selectedId : 'overview'}
                 hasSelectedVehicle={Boolean(selectedVehicleId)}
@@ -366,12 +418,9 @@ export function CampusPage({
             </div>
           )}
 
-          {/* Compact Reference Feeder Legend (bottom-right inside campus viewport) */}
-          <div
-            aria-label="Simulated electrical feeder legend"
-            className="pointer-events-none absolute bottom-3 right-3 z-20 hidden rounded-xl border border-[#d8d5c7] bg-[#fcfbf6]/95 px-3.5 py-2.5 text-[12px] font-semibold text-[#232e24] shadow-[var(--eiq-shadow-sm)] sm:block"
-          >
-            <div className="flex flex-col gap-1.5">
+          {/* Compact Reference Feeder & Non-EV Traffic Legend (bottom-right inside campus viewport) */}
+          <div className="eiq-campus-glass-surface eiq-campus-legend pointer-events-none absolute bottom-3 right-3 z-20 hidden rounded-xl border px-3.5 py-2.5 text-[12px] font-semibold text-[#232e24] sm:block">
+            <div aria-label="Simulated electrical feeder legend" className="flex flex-col gap-1.5">
               <div className="flex items-center gap-2.5">
                 <span className="inline-block h-[3px] w-7 rounded-full bg-[#1ed794]" aria-hidden="true" />
                 <span>Solar feeder</span>
@@ -385,11 +434,21 @@ export function CampusPage({
                 <span>Grid feeder</span>
               </div>
             </div>
+            <div
+              aria-label="Ambient decorative traffic legend"
+              className="mt-1.5 flex items-center gap-2.5 border-t border-[#e3e0d3] pt-1.5 text-[11px] font-medium text-[#4c584c]"
+            >
+              <span
+                className="inline-block h-2.5 w-4 rounded-[3px] border border-[#3b6b52] bg-[#efeade]"
+                aria-hidden="true"
+              />
+              <span>Campus loop traffic (non-EV)</span>
+            </div>
           </div>
         </div>
 
         {/* Compact Responsive Right-Side Sidebar (contained scrolling on smaller heights) */}
-        <div className="flex w-full shrink-0 flex-col lg:min-h-0 lg:w-[306px] xl:w-[332px]">
+        <div className="pointer-events-auto relative z-20 flex w-full shrink-0 flex-col lg:min-h-0 lg:w-[306px] xl:w-[332px]">
           <AssetInspector
             sim={sim}
             telemetryUnavailable={isTelemetryUnavailable}
@@ -406,6 +465,7 @@ export function CampusPage({
             onResetSimulation={() => resetMutation.mutate()}
             onOpenMonitor={() => onNavigate?.('monitor')}
             isUpdating={updateMutation.isPending || resetMutation.isPending}
+            glass
           />
         </div>
       </div>
@@ -423,6 +483,9 @@ export function CampusPage({
         onSyncEnvironment={(payload) => syncMutation.mutate(payload)}
         onReturnToLive={() => resetMutation.mutate()}
         isUpdating={updateMutation.isPending || resetMutation.isPending || syncMutation.isPending}
+        onOpenAdvisor={onOpenAdvisor}
+        advisorOpen={advisorOpen}
+        glass
       />
     </div>
   );

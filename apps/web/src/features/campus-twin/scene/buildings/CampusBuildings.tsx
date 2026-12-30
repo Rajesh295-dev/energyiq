@@ -33,10 +33,12 @@ function BuildingWindowGrid({
   panes,
   interiorDimPct,
   nightFactor,
+  reflectiveGlass = false,
 }: {
   panes: PaneSpec[];
   interiorDimPct: number;
   nightFactor: number;
+  reflectiveGlass?: boolean;
 }) {
   const ref = useRef<THREE.InstancedMesh>(null);
   const intFactor = Math.max(0, Math.min(1, interiorDimPct / 100));
@@ -80,6 +82,23 @@ function BuildingWindowGrid({
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   }, [panes, intFactor, duskGlow]);
+
+  // Phase B vertical-slice glazing reflects the CC0 HDRI during daytime while preserving warm dusk glow
+  if (reflectiveGlass && duskGlow < 0.35) {
+    return (
+      <instancedMesh ref={ref} args={[undefined, undefined, panes.length]}>
+        <planeGeometry args={[1, 1]} />
+        <meshPhysicalMaterial
+          color="#d7e4ef"
+          roughness={0.07}
+          metalness={0.18}
+          clearcoat={1.0}
+          clearcoatRoughness={0.04}
+          envMapIntensity={1.55}
+        />
+      </instancedMesh>
+    );
+  }
 
   return (
     <instancedMesh ref={ref} args={[undefined, undefined, panes.length]}>
@@ -178,7 +197,7 @@ export function FoundersAdminHall({
   const solarTex = useSharedSolarTex();
   const clockTex = useSharedClockFaceTex();
   const pedimentGeo = usePedimentGeometry(8.2, 2.2, 1.4);
-  const glbRoot = useBuildingGlb('/assets/models/admin-hall.glb', pbrSuite, snowCap);
+  const glbRoot = useBuildingGlb('/assets/models/admin-hall.glb', pbrSuite, snowCap, true);
   const { hourAngleRad, minuteAngleRad } = computeClockHandAngles(timeOfDayMinutes);
   const extFactor = Math.max(0, Math.min(1, lights.exteriorDimPct / 100));
   // Dial illuminates softly at night tied to the existing exterior lighting zone (zero extra load).
@@ -366,7 +385,7 @@ export function FoundersAdminHall({
         ))}
       </group>
 
-      <BuildingWindowGrid panes={panes} interiorDimPct={lights.interiorDimPct} nightFactor={nightFactor} />
+      <BuildingWindowGrid panes={panes} interiorDimPct={lights.interiorDimPct} nightFactor={nightFactor} reflectiveGlass />
       <SconceStrip positions={[[-4.6, 3.1, 5.45], [4.6, 3.1, 5.45], [-9.2, 7.2, 5.45], [9.2, 7.2, 5.45]]} exteriorDimPct={lights.exteriorDimPct} />
       <SelectionRing w={24} d={13} visible={selected} />
     </group>

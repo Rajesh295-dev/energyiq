@@ -49,6 +49,20 @@ describe('resolveAtmosphere', () => {
     expect(day.sunIntensity).toBeGreaterThan(night.sunIntensity * 3);
     expect(dawn.skyHorizon).not.toBe(sunset.skyHorizon);
     expect(dawn.skyHorizon).not.toBe(day.skyHorizon);
+
+    // Lower solar elevation & afternoon sun must be measurably warmer (higher R - B gap) than zenith midday
+    const afternoon = resolveAtmosphere({
+      timeOfDayMinutes: 16 * 60 + 30,
+      dayOfYear: 110,
+      season: 'SPRING',
+      weather: 'CLEAR',
+      solarElevationDeg: 22,
+      solarAzimuthDeg: 252,
+      daylightBand: 'DAY',
+    });
+    expect(day.sunColor).not.toBe(afternoon.sunColor);
+    const blueChannel = (hex: string) => parseInt(hex.slice(5, 7), 16);
+    expect(blueChannel(afternoon.sunColor)).toBeLessThan(blueChannel(day.sunColor));
   });
 
   it('computes finite directional sun/moon vectors and formats HH:MM', () => {

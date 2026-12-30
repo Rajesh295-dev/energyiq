@@ -68,7 +68,7 @@ export function CameraPresetsBar({
           aria-label="Campus camera presets"
           data-testid="camera-preset-dropdown-trigger"
           onClick={() => setOpen((prev) => !prev)}
-          className="flex cursor-pointer items-center gap-2 rounded-full border border-[#d6d3c5] bg-[#fcfbf6]/95 px-3 py-1 font-semibold text-[#1d2b1f] shadow-[var(--eiq-shadow-sm)] backdrop-blur-xs transition-colors hover:border-[#145a32]/50 hover:bg-[#f4f7f1]"
+          className="eiq-campus-glass-surface flex cursor-pointer items-center gap-2 rounded-full border px-3 py-1 font-semibold text-[#1d2b1f] transition-colors hover:border-[#145a32]/50"
         >
           <span className="inline-block h-2 w-2 rounded-full bg-[#145a32]" aria-hidden="true" />
           <span>{activePreset.label}</span>
@@ -90,7 +90,7 @@ export function CameraPresetsBar({
             role="listbox"
             aria-label="Camera views"
             data-testid="camera-preset-dropdown-menu"
-            className="absolute left-0 top-full z-30 mt-1.5 min-w-[168px] rounded-xl border border-[#d6d3c5] bg-[#fcfbf6]/98 p-1 shadow-[var(--eiq-shadow-md)] backdrop-blur-xs"
+            className="eiq-campus-glass-surface absolute left-0 top-full z-30 mt-1.5 min-w-[168px] rounded-xl border p-1"
           >
             {CINEMATIC_VIEWS.map((view) => {
               const isSelected = !followEvActive && activePreset.id === view.id;

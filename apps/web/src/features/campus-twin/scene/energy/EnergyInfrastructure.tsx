@@ -17,6 +17,16 @@ import {
 } from '../lib/sceneInstancing';
 import { EV_HUB_LAYOUTS, type EvHubLayoutSpec } from '../roadNetwork';
 import type { CampusSelectionId } from '../CampusMasterplan';
+import type { EvVehicleCategory } from '../../../../types/api';
+import {
+  buildVehicleWheelGeometries,
+  createSharedWheelMaterials,
+  getCleanedVehicleBodyTemplate,
+  SURFACE_Y,
+  VEHICLE_WHEEL_SPECS,
+  type SharedWheelMaterials,
+  type VehicleWheelGeometries,
+} from '../vehicles/vehicleRig';
 
 interface EnergyInfrastructureProps {
   parkingDimPct: number;
@@ -116,10 +126,11 @@ function EvHubPlaza({
   const southPorts = layout.ports.slice(halfCols);
   const canopyLen = layout.apronWidth - 1.2;
 
-  const { stripePlacements, shadowPlacements, chargerPlacements, ledByStatus } = useMemo(() => {
+  const { stripePlacements, shadowPlacements, chargerPlacements, wheelStopPlacements, ledByStatus } = useMemo(() => {
     const stripes: InstancedPlacement[] = [];
     const shadows: InstancedPlacement[] = [];
     const chargers: InstancedPlacement[] = [];
+    const stops: InstancedPlacement[] = [];
     const leds: Record<EvPortStatus, InstancedPlacement[]> = {
       AVAILABLE: [],
       RESERVED: [],
@@ -145,6 +156,12 @@ function EvHubPlaza({
         );
       }
 
+      // Low concrete parking wheel stops guarding the center charger island
+      stops.push(
+        { position: [localX, 0.125, -0.95], scale: [1.18, 0.09, 0.16] },
+        { position: [localX, 0.125, 0.95], scale: [1.18, 0.09, 0.16] },
+      );
+
       shadows.push({
         position: [localX, 0.184, 0],
         rotation: [-Math.PI / 2, 0, 0],
@@ -158,13 +175,21 @@ function EvHubPlaza({
       leds[southStatus].push({ position: [localX, 1.44, 0.19], scale: [0.24, 0.09, 0.04] });
     });
 
-    return { stripePlacements: stripes, shadowPlacements: shadows, chargerPlacements: chargers, ledByStatus: leds };
+    return { stripePlacements: stripes, shadowPlacements: shadows, chargerPlacements: chargers, wheelStopPlacements: stops, ledByStatus: leds };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layout, liveHub]);
 
   const sharedMats = useMemo(() => {
     return {
       stripe: new THREE.MeshBasicMaterial({ color: '#e6e8e3' }),
+      curb: new THREE.MeshStandardMaterial({
+        color: snowCap ? '#d2dce6' : ARCHITECTURAL_COLORS.limestoneDark,
+        roughness: 0.82,
+      }),
+      wheelStop: new THREE.MeshStandardMaterial({
+        color: snowCap ? '#c7d2dc' : '#c9c6be',
+        roughness: 0.88,
+      }),
       shadow: new THREE.MeshBasicMaterial({ map: contactShadowTex, transparent: true, opacity: 0.62, depthWrite: false }),
       led: {
         AVAILABLE: new THREE.MeshStandardMaterial({ color: PORT_LED_COLOR.AVAILABLE, emissive: PORT_LED_COLOR.AVAILABLE, emissiveIntensity: 0.35 }),
@@ -173,15 +198,38 @@ function EvHubPlaza({
         COMPLETE: new THREE.MeshStandardMaterial({ color: PORT_LED_COLOR.COMPLETE, emissive: PORT_LED_COLOR.COMPLETE, emissiveIntensity: 2.15 }),
       },
     };
-  }, [contactShadowTex]);
+  }, [contactShadowTex, snowCap]);
 
   useEffect(() => {
     return () => {
       sharedMats.stripe.dispose();
+      sharedMats.curb.dispose();
+      sharedMats.wheelStop.dispose();
       sharedMats.shadow.dispose();
       Object.values(sharedMats.led).forEach((m) => m.dispose());
     };
   }, [sharedMats]);
+
+  const curbPlacements = useMemo<InstancedPlacement[]>(() => {
+    const hw = layout.apronWidth / 2;
+    const hd = layout.apronDepth / 2;
+    const t = 0.22;
+    const h = 0.14;
+    // Leave entry opening on the south edge matching the driveway spur connection
+    const southGap = layout.hubId === 'ev-west-hub' ? 4.4 : 4.2;
+    const southSegW = Math.max(1.5, (layout.apronWidth - southGap) / 2);
+    return [
+      // North perimeter curb
+      { position: [0, h / 2, -hd - t / 2], scale: [layout.apronWidth + t * 2, h, t] },
+      // West perimeter curb
+      { position: [-hw - t / 2, h / 2, 0], scale: [t, h, layout.apronDepth] },
+      // East perimeter curb
+      { position: [hw + t / 2, h / 2, 0], scale: [t, h, layout.apronDepth] },
+      // Split south curbs flanking driveway entry
+      { position: [-hw + southSegW / 2 - t / 2, h / 2, hd + t / 2], scale: [southSegW + t, h, t] },
+      { position: [hw - southSegW / 2 + t / 2, h / 2, hd + t / 2], scale: [southSegW + t, h, t] },
+    ];
+  }, [layout]);
 
   return (
     <group
@@ -227,8 +275,10 @@ function EvHubPlaza({
         <meshStandardMaterial color="#17a589" emissive="#17a589" emissiveIntensity={0.45} />
       </mesh>
 
-      {/* Instanced bay stall stripes, pedestal contact shadows, GLB dual chargers, and status LEDs */}
+      {/* Instanced perimeter curbs, bay stall stripes, wheel stops, pedestal contact shadows, GLB dual chargers, and status LEDs */}
+      <InstancedPrimitives geometry={unitBoxGeo} material={sharedMats.curb} placements={curbPlacements} castShadow receiveShadow />
       <InstancedPrimitives geometry={unitPlaneGeo} material={sharedMats.stripe} placements={stripePlacements} />
+      <InstancedPrimitives geometry={unitBoxGeo} material={sharedMats.wheelStop} placements={wheelStopPlacements} castShadow receiveShadow />
       <InstancedPrimitives geometry={unitPlaneGeo} material={sharedMats.shadow} placements={shadowPlacements} />
       {chargerTemplate ? (
         <InstancedGlbGroup template={chargerTemplate} placements={chargerPlacements} castShadow receiveShadow />
@@ -286,8 +336,31 @@ export function EnergyInfrastructure({
   const [models, setModels] = useState<{
     charger: THREE.Group | null;
     canopy: THREE.Group | null;
-    commuters: THREE.Group[];
+    commuters: Array<{ cat: EvVehicleCategory; scene: THREE.Group }>;
   }>({ charger: null, canopy: null, commuters: [] });
+
+  const wheelMats = useMemo<SharedWheelMaterials>(() => createSharedWheelMaterials(), []);
+  const commuterWheelGeos = useMemo<Record<EvVehicleCategory, VehicleWheelGeometries>>(
+    () => ({
+      COMPACT_EV: buildVehicleWheelGeometries(VEHICLE_WHEEL_SPECS.COMPACT_EV),
+      HATCHBACK: buildVehicleWheelGeometries(VEHICLE_WHEEL_SPECS.HATCHBACK),
+      SEDAN: buildVehicleWheelGeometries(VEHICLE_WHEEL_SPECS.SEDAN),
+      SUV: buildVehicleWheelGeometries(VEHICLE_WHEEL_SPECS.SUV),
+    }),
+    [],
+  );
+
+  useEffect(() => {
+    return () => {
+      wheelMats.dispose();
+      Object.values(commuterWheelGeos).forEach((bundle) => {
+        bundle.tireGeo.dispose();
+        bundle.rimGeo.dispose();
+        bundle.hubGeo.dispose();
+        bundle.wellArchGeo.dispose();
+      });
+    };
+  }, [wheelMats, commuterWheelGeos]);
 
   useEffect(() => {
     let cancelled = false;
@@ -299,10 +372,10 @@ export function EnergyInfrastructure({
       loadCompressedGlb('/assets/models/hatchback-ev.glb', gl),
     ]).then(([chg, can, sdn, cmp, hch]) => {
       if (cancelled) return;
-      const commuters: THREE.Group[] = [];
-      if (sdn.status === 'fulfilled') commuters.push(sdn.value.scene);
-      if (cmp.status === 'fulfilled') commuters.push(cmp.value.scene);
-      if (hch.status === 'fulfilled') commuters.push(hch.value.scene);
+      const commuters: Array<{ cat: EvVehicleCategory; scene: THREE.Group }> = [];
+      if (sdn.status === 'fulfilled') commuters.push({ cat: 'SEDAN', scene: getCleanedVehicleBodyTemplate(sdn.value.scene, 'SEDAN') });
+      if (cmp.status === 'fulfilled') commuters.push({ cat: 'COMPACT_EV', scene: getCleanedVehicleBodyTemplate(cmp.value.scene, 'COMPACT_EV') });
+      if (hch.status === 'fulfilled') commuters.push({ cat: 'HATCHBACK', scene: getCleanedVehicleBodyTemplate(hch.value.scene, 'HATCHBACK') });
       setModels({
         charger: chg.status === 'fulfilled' ? chg.value.scene : null,
         canopy: can.status === 'fulfilled' ? can.value.scene : null,
@@ -360,8 +433,20 @@ export function EnergyInfrastructure({
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       }),
+      lotCurb: new THREE.MeshStandardMaterial({
+        color: snowCap ? '#d2dce6' : ARCHITECTURAL_COLORS.limestoneDark,
+        roughness: 0.82,
+      }),
+      walkwayPaver: new THREE.MeshStandardMaterial({
+        color: snowCap ? '#d6e0ea' : isRain ? '#b7b3a8' : '#dbd0ba',
+        roughness: isRain ? 0.48 : 0.84,
+      }),
+      wheelStop: new THREE.MeshStandardMaterial({
+        color: snowCap ? '#c7d2dc' : '#c9c6be',
+        roughness: 0.88,
+      }),
     };
-  }, [contactShadowTex, parkFactor, poolTex]);
+  }, [contactShadowTex, parkFactor, poolTex, snowCap, isRain]);
 
   useEffect(() => {
     return () => {
@@ -371,30 +456,87 @@ export function EnergyInfrastructure({
 
   const canopyInstances = useMemo(() => {
     const xs = [-7.0, -4.2, -1.4, 1.4, 4.2, 7.0];
+    const cats: EvVehicleCategory[] = ['SEDAN', 'COMPACT_EV', 'HATCHBACK'];
     const carTints = ['#cfd8df', '#4d5863', '#737d85'];
     const byModel: [InstancedPlacement[], InstancedPlacement[], InstancedPlacement[]] = [[], [], []];
+    const wheelsByCat: Record<EvVehicleCategory, InstancedPlacement[]> = {
+      COMPACT_EV: [],
+      HATCHBACK: [],
+      SEDAN: [],
+      SUV: [],
+    };
+    const archesByCat: Record<EvVehicleCategory, InstancedPlacement[]> = {
+      COMPACT_EV: [],
+      HATCHBACK: [],
+      SEDAN: [],
+      SUV: [],
+    };
     const carShadows: InstancedPlacement[] = [];
+    const lotStops: InstancedPlacement[] = [];
+
     xs.forEach((x, idx) => {
+      const cat = cats[idx % 3];
+      const wSpec = VEHICLE_WHEEL_SPECS[cat];
+      const yaw = idx % 2 === 0 ? 0 : Math.PI;
+      const baseZ = -0.3;
+
       byModel[idx % 3].push({
-        position: [x, 0.07, -0.3],
-        rotation: [0, idx % 2 === 0 ? 0 : Math.PI, 0],
+        position: [x, SURFACE_Y.SOLAR_CANOPY_LOT, baseZ],
+        rotation: [0, yaw, 0],
         color: carTints[idx % 3],
       });
+
+      // Contact shadow sits 5 mm above canopy asphalt (0.066), strictly beneath tires
       carShadows.push({
-        position: [x, 0.084, -0.3],
-        rotation: [-Math.PI / 2, 0, idx % 2 === 0 ? 0 : Math.PI],
-        scale: [2.1, 4.1, 1],
+        position: [x, SURFACE_Y.SOLAR_CANOPY_LOT + 0.006, baseZ],
+        rotation: [-Math.PI / 2, 0, yaw],
+        scale: [wSpec.chassisWidth * 1.45, wSpec.length * 1.15, 1],
       });
+
+      // Low concrete wheel stop positioned near front/rear overhang
+      lotStops.push({
+        position: [x, SURFACE_Y.SOLAR_CANOPY_LOT + 0.045, baseZ - 1.95],
+        scale: [1.3, 0.09, 0.16],
+      });
+
+      // 4 upright flush-fender wheel placements matching exact vehicle rotation
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          wheelsByCat[cat].push({
+            position: [x + sx * wSpec.wheelOffsetX, SURFACE_Y.SOLAR_CANOPY_LOT + wSpec.wheelRadius, baseZ + sz * wSpec.wheelOffsetZ],
+            rotation: [0, yaw, 0],
+          });
+          archesByCat[cat].push({
+            position: [x + sx * wSpec.wheelOffsetX * 0.98, SURFACE_Y.SOLAR_CANOPY_LOT + wSpec.wheelRadius + 0.015, baseZ + sz * wSpec.wheelOffsetZ],
+            rotation: [0, yaw, 0],
+          });
+        }
+      }
     });
+
     const canopyStripes: InstancedPlacement[] = [-8.4, -5.6, -2.8, 0, 2.8, 5.6, 8.4].map((x) => ({
-      position: [x, 0.07, -0.4],
+      position: [x, SURFACE_Y.SOLAR_CANOPY_LOT + 0.004, -0.4],
       rotation: [-Math.PI / 2, 0, 0],
       scale: [0.14, 4.4, 1],
     }));
+
+    const lotCurbs: InstancedPlacement[] = [
+      // North curb behind stalls
+      { position: [0, 0.07, -4.3], scale: [22.9, 0.14, 0.22] },
+      // West perimeter curb
+      { position: [-11.36, 0.07, 1.4], scale: [0.22, 0.14, 11.4] },
+      // East perimeter curb
+      { position: [11.36, 0.07, 1.4], scale: [0.22, 0.14, 11.4] },
+    ];
+
     const floodCoords: Array<[number, number]> = [[-10.4, -3.8], [10.4, -3.8], [-10.4, 5.2], [10.4, 5.2]];
     return {
       byModel,
+      wheelsByCat,
+      archesByCat,
       carShadows,
+      lotStops,
+      lotCurbs,
       canopyStripes,
       floodPoles: floodCoords.map<InstancedPlacement>(([px, pz]) => ({ position: [px, 3.8, pz] })),
       floodHeads: floodCoords.map<InstancedPlacement>(([px, pz]) => ({
@@ -434,11 +576,25 @@ export function EnergyInfrastructure({
           />
         </mesh>
 
-        {/* Instanced parking bay stall stripes */}
+        {/* Instanced parking bay stall stripes, perimeter curbs & wheel stops */}
         <InstancedPrimitives
           geometry={sharedGeos.unitPlane}
           material={sharedMaterials.canopyStripe}
           placements={canopyInstances.canopyStripes}
+        />
+        <InstancedPrimitives
+          geometry={sharedGeos.unitBox}
+          material={sharedMaterials.lotCurb}
+          placements={canopyInstances.lotCurbs}
+          castShadow
+          receiveShadow
+        />
+        <InstancedPrimitives
+          geometry={sharedGeos.unitBox}
+          material={sharedMaterials.wheelStop}
+          placements={canopyInstances.lotStops}
+          castShadow
+          receiveShadow
         />
 
         {/* Sculpted Cantilevered Steel & Glass Solar Carport Canopy */}
@@ -487,15 +643,40 @@ export function EnergyInfrastructure({
             placements={canopyInstances.carShadows}
           />
           {models.commuters.length >= 3
-            ? canopyInstances.byModel.map((groupPlacements, mIdx) => (
-                <InstancedGlbGroup
-                  key={`commuter-model-${mIdx}`}
-                  template={models.commuters[mIdx]}
-                  placements={groupPlacements}
-                  castShadow
-                  receiveShadow
-                />
-              ))
+            ? models.commuters.map((entry, mIdx) => {
+                const wGeo = commuterWheelGeos[entry.cat];
+                return (
+                  <group key={`commuter-model-${entry.cat}`}>
+                    <InstancedGlbGroup
+                      template={entry.scene}
+                      placements={canopyInstances.byModel[mIdx]}
+                      castShadow
+                      receiveShadow
+                    />
+                    <InstancedPrimitives
+                      geometry={wGeo.wellArchGeo}
+                      material={wheelMats.wellMat}
+                      placements={canopyInstances.archesByCat[entry.cat]}
+                    />
+                    <InstancedPrimitives
+                      geometry={wGeo.tireGeo}
+                      material={wheelMats.tireMat}
+                      placements={canopyInstances.wheelsByCat[entry.cat]}
+                      castShadow
+                    />
+                    <InstancedPrimitives
+                      geometry={wGeo.hubGeo}
+                      material={wheelMats.hubMat}
+                      placements={canopyInstances.wheelsByCat[entry.cat]}
+                    />
+                    <InstancedPrimitives
+                      geometry={wGeo.rimGeo}
+                      material={wheelMats.rimMat}
+                      placements={canopyInstances.wheelsByCat[entry.cat]}
+                    />
+                  </group>
+                );
+              })
             : [-7.0, -4.2, -1.4, 1.4, 4.2, 7.0].map((x, idx) => (
                 <mesh
                   key={`car-fb-${x}`}
@@ -532,6 +713,20 @@ export function EnergyInfrastructure({
           />
         )}
       </group>
+
+      {/* Pedestrian connector walkways linking EV Hub A & B aprons cleanly to the central quad promenade (z=2.9) */}
+      <mesh position={[-19.2, 0.048, 6.2]} receiveShadow material={sharedMaterials.walkwayPaver}>
+        <boxGeometry args={[2.0, 0.042, 7.2]} />
+      </mesh>
+      <mesh position={[-18.4, 0.048, 2.9]} receiveShadow material={sharedMaterials.walkwayPaver}>
+        <boxGeometry args={[3.6, 0.042, 2.1]} />
+      </mesh>
+      <mesh position={[23.2, 0.048, 6.4]} receiveShadow material={sharedMaterials.walkwayPaver}>
+        <boxGeometry args={[2.0, 0.042, 7.6]} />
+      </mesh>
+      <mesh position={[20.2, 0.048, 2.9]} receiveShadow material={sharedMaterials.walkwayPaver}>
+        <boxGeometry args={[6.4, 0.042, 2.1]} />
+      </mesh>
 
       {/* EV Hub A (16 ports) & EV Hub B (10 ports) — 26 total authoritative charging bays */}
       {EV_HUB_LAYOUTS.map((layout) => (

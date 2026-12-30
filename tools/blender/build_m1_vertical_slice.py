@@ -135,7 +135,8 @@ def build_wheel(bpy, name: str, radius: float, width: float, x: float, z: float,
     bpy.ops.mesh.primitive_cylinder_add(vertices=24, radius=radius, depth=width, location=(x, radius, z))
     tire = bpy.context.active_object
     tire.name = f"{name}_tire"
-    tire.rotation_euler = (0.0, 0.0, math.pi / 2.0)
+    # Cylinder axis starts along local Z; rotate around Y so wheel axle aligns along X (upright rolling along Z).
+    tire.rotation_euler = (0.0, math.pi / 2.0, 0.0)
     tire.data.materials.append(tire_mat)
     bevel_and_smooth(bpy, tire, width=0.024, segments=2)
 
@@ -144,7 +145,7 @@ def build_wheel(bpy, name: str, radius: float, width: float, x: float, z: float,
     )
     rim = bpy.context.active_object
     rim.name = f"{name}_rim"
-    rim.rotation_euler = (0.0, 0.0, math.pi / 2.0)
+    rim.rotation_euler = (0.0, math.pi / 2.0, 0.0)
     rim.data.materials.append(rim_mat)
     bevel_and_smooth(bpy, rim, width=0.012, segments=2)
 
@@ -316,12 +317,13 @@ def build_ev_vehicle(
     for wx in (-wheel_x, wheel_x):
         for wz in (-wheel_z, wheel_z):
             bpy.ops.mesh.primitive_cylinder_add(
-                vertices=16, radius=wheel_r * 1.14, depth=0.14, location=(wx * 0.96, wheel_r, wz)
+                vertices=16, radius=wheel_r * 1.12, depth=0.24, location=(wx * 0.94, wheel_r + 0.04, wz)
             )
             well = bpy.context.active_object
-            well.rotation_euler = (0.0, 0.0, math.pi / 2.0)
+            # Orient wheel-well liner axis along X to match upright tires.
+            well.rotation_euler = (0.0, math.pi / 2.0, 0.0)
             well.data.materials.append(trim)
-            build_wheel(bpy, variant, wheel_r, 0.21, wx, wz, tire_mat, rim_mat, trim)
+            build_wheel(bpy, variant, wheel_r, 0.20, wx, wz, tire_mat, rim_mat, trim)
 
     # Sculpted LED blade headlights & full-width taillight bar
     for hx in (-width * 0.30, width * 0.30):

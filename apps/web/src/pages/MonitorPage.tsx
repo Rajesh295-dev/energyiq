@@ -170,6 +170,15 @@ export function MonitorPage({
     retry: false,
   });
 
+  const systemStatusQuery = useQuery({
+    queryKey: ['system-status'],
+    queryFn: ({ signal }) => apiClient.getSystemStatus(signal),
+    staleTime: 15_000,
+    retry: false,
+  });
+  // Fail-closed: QA deterministic fixtures stay hidden unless backend explicitly advertises them enabled.
+  const evFixturesEnabled = systemStatusQuery.data?.evFixturesEnabled === true;
+
   const fixtureMutation = useMutation({
     mutationFn: (payload: { fixtureId: EvFixtureId; timeScale: number }) =>
       apiClient.initEvFixture(payload),
@@ -625,7 +634,8 @@ export function MonitorPage({
             </div>
           </section>
 
-          {/* Isolated QA Deterministic Fixture Controls */}
+          {/* Isolated QA Deterministic Fixture Controls (backend-gated, fail-closed) */}
+          {evFixturesEnabled && (
           <details className="rounded-md border border-[var(--mon-amber-border)] bg-[var(--mon-surface)] p-4 text-xs text-[var(--mon-ink-secondary)]">
             <summary className="cursor-pointer font-bold text-[var(--mon-amber)]">
               Deterministic Test Fixtures (QA / Lifecycle Verification)
@@ -681,6 +691,7 @@ export function MonitorPage({
               )}
             </div>
           </details>
+          )}
         </div>
       )}
 

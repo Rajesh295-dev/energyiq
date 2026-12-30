@@ -5,7 +5,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { resolveDayNightVisualMix } from '../lib/renderingConfig';
+import { resolveDayNightVisualMix, resolveRenderDiagnosticSpec } from '../lib/renderingConfig';
 
 interface PostProcessingRigProps {
   nightFactor: number;
@@ -69,7 +69,8 @@ export function PostProcessingRig({ nightFactor, msaaSamples }: PostProcessingRi
   }, [gl, scene, camera, size.width, size.height, msaaSamples, invalidate]);
 
   useEffect(() => {
-    const mix = resolveDayNightVisualMix(nightFactor);
+    const diagSpec = resolveRenderDiagnosticSpec();
+    const mix = resolveDayNightVisualMix(nightFactor, diagSpec.daylight.dayExposure);
     gl.toneMappingExposure = mix.toneMappingExposure;
 
     const bloomPass = bloomPassRef.current;

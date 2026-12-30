@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import {
   resolveAdaptiveRenderConfig,
   resolveDayNightVisualMix,
+  resolveSunnyCalibrationPreset,
 } from '../lib/renderingConfig';
 import {
   getRendererMetricsSnapshot,
@@ -32,20 +33,29 @@ describe('Unified adaptive rendering and renderer telemetry', () => {
     const dayMix = resolveDayNightVisualMix(0.0);
     expect(dayMix.bloomEnabled).toBe(false);
     expect(dayMix.bloomStrength).toBe(0);
-    expect(dayMix.toneMappingExposure).toBe(1.0);
+    expect(dayMix.toneMappingExposure).toBeCloseTo(0.95, 4);
 
     const sunsetMix = resolveDayNightVisualMix(0.46);
     expect(sunsetMix.bloomEnabled).toBe(true);
     expect(sunsetMix.bloomStrength).toBeGreaterThan(0);
-    expect(sunsetMix.bloomStrength).toBeLessThan(0.36);
-    expect(sunsetMix.toneMappingExposure).toBeGreaterThan(1.0);
-    expect(sunsetMix.toneMappingExposure).toBeLessThan(1.08);
+    expect(sunsetMix.bloomStrength).toBeLessThan(0.42);
+    expect(sunsetMix.toneMappingExposure).toBeGreaterThan(0.95);
+    expect(sunsetMix.toneMappingExposure).toBeLessThan(1.12);
 
     const nightMix = resolveDayNightVisualMix(1.0);
     expect(nightMix.bloomEnabled).toBe(true);
-    expect(nightMix.bloomStrength).toBeCloseTo(0.36, 4);
-    expect(nightMix.bloomThreshold).toBeCloseTo(1.12, 4);
-    expect(nightMix.toneMappingExposure).toBeCloseTo(1.08, 4);
+    expect(nightMix.bloomStrength).toBeCloseTo(0.42, 4);
+    expect(nightMix.bloomThreshold).toBeCloseTo(0.98, 4);
+    expect(nightMix.toneMappingExposure).toBeCloseTo(1.12, 4);
+
+    const subtle = resolveSunnyCalibrationPreset('?warmth=subtle');
+    const balanced = resolveSunnyCalibrationPreset('');
+    const rich = resolveSunnyCalibrationPreset('?warmth=rich');
+    expect(subtle.id).toBe('subtle');
+    expect(balanced.id).toBe('balanced');
+    expect(rich.id).toBe('rich');
+    expect(rich.sunIntensity).toBeGreaterThan(subtle.sunIntensity);
+    expect(subtle.hdriClearDayIntensity).toBeGreaterThan(rich.hdriClearDayIntensity);
   });
 
   it('aggregates frame timing percentiles, draw calls, and asset loading telemetry', () => {

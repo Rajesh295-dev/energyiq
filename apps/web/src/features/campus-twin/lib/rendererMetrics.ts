@@ -57,6 +57,9 @@ const listeners = new Set<() => void>();
 const frameWindowMs: number[] = [];
 
 function emit() {
+  if (typeof window !== 'undefined') {
+    (window as unknown as Record<string, unknown>).__ENERGYIQ_RENDER_METRICS__ = currentMetrics;
+  }
   for (const l of listeners) {
     l();
   }

@@ -226,6 +226,8 @@ export function sampleEvRoute(
   return null;
 }
 
+export type PointExclusionFn = (x: number, z: number) => boolean;
+
 export function buildRibbonGeometry(
   curve: THREE.CatmullRomCurve3,
   samples: number,
@@ -233,12 +235,14 @@ export function buildRibbonGeometry(
   offsetRight: number,
   y: number,
   uvRepeatPerUnit = 0.08,
+  excludeQuad?: PointExclusionFn,
 ): THREE.BufferGeometry {
   const positions: number[] = [];
   const normals: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
   const length = curve.getLength();
+  const sampleCenters: Array<[number, number]> = [];
 
   for (let i = 0; i <= samples; i += 1) {
     const t = i / samples;
@@ -249,6 +253,8 @@ export function buildRibbonGeometry(
     const nLen = Math.hypot(nx, nz) || 1;
     const ux = nx / nLen;
     const uz = nz / nLen;
+    const midOff = (offsetLeft + offsetRight) * 0.5;
+    sampleCenters.push([p.x + ux * midOff, p.z + uz * midOff]);
 
     positions.push(p.x + ux * offsetLeft, y, p.z + uz * offsetLeft);
     positions.push(p.x + ux * offsetRight, y, p.z + uz * offsetRight);
@@ -256,7 +262,20 @@ export function buildRibbonGeometry(
     const v = t * length * uvRepeatPerUnit;
     uvs.push(0, v, 1, v);
 
-    if (i < samples) {
+    if (i < samples && !excludeQuad) {
+      const base = i * 2;
+      indices.push(base, base + 1, base + 2);
+      indices.push(base + 1, base + 3, base + 2);
+    }
+  }
+
+  // Re-evaluate exclusion with exact i+1 midpoints cleanly (no lookahead miss)
+  if (excludeQuad) {
+    indices.length = 0;
+    for (let i = 0; i < samples; i += 1) {
+      const [mx0, mz0] = sampleCenters[i];
+      const [mx1, mz1] = sampleCenters[i + 1];
+      if (excludeQuad(mx0, mz0) || excludeQuad(mx1, mz1)) continue;
       const base = i * 2;
       indices.push(base, base + 1, base + 2);
       indices.push(base + 1, base + 3, base + 2);
@@ -279,6 +298,8 @@ export function buildDashedStripeGeometry(
   width = 0.22,
   trimStart = 2.5,
   trimEnd = 2.5,
+  lateralOffset = 0,
+  excludePoint?: PointExclusionFn,
 ): THREE.BufferGeometry {
   const positions: number[] = [];
   const normals: number[] = [];
@@ -298,12 +319,81 @@ export function buildDashedStripeGeometry(
     const nLen = Math.hypot(nx, nz) || 1;
     const ux = nx / nLen;
     const uz = nz / nLen;
+    const c0x = p0.x + ux * lateralOffset;
+    const c0z = p0.z + uz * lateralOffset;
+    const c1x = p1.x + ux * lateralOffset;
+    const c1z = p1.z + uz * lateralOffset;
+    if (excludePoint && (excludePoint(c0x, c0z) || excludePoint(c1x, c1z) || excludePoint((c0x + c1x) * 0.5, (c0z + c1z) * 0.5))) {
+      continue;
+    }
 
     positions.push(
-      p0.x - ux * halfW, y, p0.z - uz * halfW,
-      p0.x + ux * halfW, y, p0.z + uz * halfW,
-      p1.x - ux * halfW, y, p1.z - uz * halfW,
-      p1.x + ux * halfW, y, p1.z + uz * halfW,
+      c0x - ux * halfW, y, c0z - uz * halfW,
+      c0x + ux * halfW, y, c0z + uz * halfW,
+      c1x - ux * halfW, y, c1z - uz * halfW,
+      c1x + ux * halfW, y, c1z + uz * halfW,
+    );
+    normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
+    const base = quadCount * 4;
+    indices.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
+    quadCount += 1;
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geo.setIndex(indices);
+  return geo;
+}
+
+export function buildSolidOffsetLineGeometry(
+  curve: THREE.CatmullRomCurve3,
+  samples: number,
+  y: number,
+  lateralOffset: number,
+  width = 0.14,
+  trimStart = 0,
+  trimEnd = 0,
+  excludePoint?: PointExclusionFn,
+): THREE.BufferGeometry {
+  const totalLen = curve.getLength();
+  const halfW = width / 2;
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const indices: number[] = [];
+  let quadCount = 0;
+
+  for (let i = 0; i < samples; i += 1) {
+    const t0 = i / samples;
+    const t1 = (i + 1) / samples;
+    const d0 = t0 * totalLen;
+    const d1 = t1 * totalLen;
+    if (d0 < trimStart || d1 > totalLen - trimEnd) continue;
+
+    const p0 = curve.getPointAt(t0);
+    const p1 = curve.getPointAt(t1);
+    const n0 = curve.getTangentAt(t0);
+    const n1 = curve.getTangentAt(t1);
+    const l0 = Math.hypot(-n0.z, n0.x) || 1;
+    const l1 = Math.hypot(-n1.z, n1.x) || 1;
+    const u0x = -n0.z / l0;
+    const u0z = n0.x / l0;
+    const u1x = -n1.z / l1;
+    const u1z = n1.x / l1;
+    const c0x = p0.x + u0x * lateralOffset;
+    const c0z = p0.z + u0z * lateralOffset;
+    const c1x = p1.x + u1x * lateralOffset;
+    const c1z = p1.z + u1z * lateralOffset;
+
+    if (excludePoint && (excludePoint(c0x, c0z) || excludePoint(c1x, c1z))) {
+      continue;
+    }
+
+    positions.push(
+      c0x - u0x * halfW, y, c0z - u0z * halfW,
+      c0x + u0x * halfW, y, c0z + u0z * halfW,
+      c1x - u1x * halfW, y, c1z - u1z * halfW,
+      c1x + u1x * halfW, y, c1z + u1z * halfW,
     );
     normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
     const base = quadCount * 4;
@@ -346,6 +436,8 @@ export function sampleRoadStreetlights(segments: ReadonlyArray<BuiltRoadSegment>
         const pz = pt.z + nz * side * radialOffset;
         if (Math.abs(px) < 12 && Math.abs(pz - 52) < 4.8) continue;
         if (seg.id === 'approach_south' && pz > 50) continue;
+        // Keep secondary east campus access road mouth clear of streetlamp pole
+        if (seg.id === 'east_boulevard' && px > 54.0 && Math.hypot(px - 54.502, pz - -10.054) < 6.8) continue;
         const toRoadX = -nx * side;
         const toRoadZ = -nz * side;
         placements.push({

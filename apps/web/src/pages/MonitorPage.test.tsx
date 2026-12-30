@@ -266,6 +266,7 @@ function renderWithClient(
   grafanaReachable: boolean,
   onFocusVehicleInCampus = vi.fn(),
   onNavigate = vi.fn(),
+  evFixturesEnabled = true,
 ) {
   const sim = makeSimResponse();
   const dash = makeDashboards(grafanaReachable);
@@ -279,6 +280,7 @@ function renderWithClient(
             overallStatus: 'UP',
             checkedAt: '2026-12-25T00:00:00Z',
             dataClassification: 'OPERATIONAL_STATUS',
+            evFixturesEnabled,
             services: [
               { service: 'core-api', status: 'UP', latencyMs: 1, checkedAt: '2026-12-25T00:00:00Z', message: 'Core API operational.' },
               { service: 'database', status: 'UP', latencyMs: 2, checkedAt: '2026-12-25T00:00:00Z', message: 'Database connection valid.' },
@@ -556,5 +558,15 @@ describe('MonitorPage 5-tab Grafana + interactive twin integration', () => {
     });
 
     window.history.pushState({}, '', '/');
+  });
+
+  it('hides QA deterministic fixture controls when backend reports evFixturesEnabled=false', async () => {
+    const user = userEvent.setup();
+    renderWithClient(false, vi.fn(), vi.fn(), false);
+    await user.click(screen.getByTestId('monitor-tab-twin'));
+    expect(await screen.findByTestId('monitor-panel-twin')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByText(/Deterministic Test Fixtures/i)).not.toBeInTheDocument();
+    });
   });
 });
