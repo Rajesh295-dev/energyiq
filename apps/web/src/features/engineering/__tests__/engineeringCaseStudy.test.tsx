@@ -64,7 +64,7 @@ describe('Inside EnergyIQ Hybrid Editorial Publication', () => {
     // Simplified executive metrics & 6 chapters
     expect(screen.getByText('14')).toBeInTheDocument();
     expect(screen.getByText('26')).toBeInTheDocument();
-    expect(screen.getByText('200')).toBeInTheDocument();
+    expect(screen.getByText('215')).toBeInTheDocument();
     expect(screen.getByText('5–28 ms')).toBeInTheDocument();
     expect(CASE_STUDY_CHAPTERS).toHaveLength(6);
     for (const chap of CASE_STUDY_CHAPTERS) {
@@ -155,7 +155,7 @@ describe('Inside EnergyIQ Hybrid Editorial Publication', () => {
     const evButtons = screen.getAllByRole('button', { name: 'EIQ-EV-13' });
     await user.click(evButtons[0]);
     const dialog = screen.getByRole('dialog');
-    expect(within(dialog).getByText(/200 passing application tests/i)).toBeInTheDocument();
+    expect(within(dialog).getByText(/215 passing application tests/i)).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Close evidence details' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
@@ -254,5 +254,72 @@ describe('Inside EnergyIQ Hybrid Editorial Publication', () => {
     const primaryNav = screen.getByRole('navigation', { name: 'Primary navigation' });
     await user.click(within(primaryNav).getByRole('link', { name: 'Monitor' }));
     expect(screen.queryByTestId('app-footer')).not.toBeInTheDocument();
+  });
+
+  it('renders /engineering/cloud as the fourth independent page between Architecture and Engineering Log', async () => {
+    expect(resolveAppRoute('/engineering/cloud')).toBe('engineering-cloud');
+    window.history.pushState({}, '', '/engineering/cloud');
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <App />
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByRole('heading', { name: /From Local Compose to Distributed Cloud/i })).toBeInTheDocument();
+
+    const subNav = screen.getByRole('navigation', { name: 'Case study sections' });
+    const links = within(subNav).getAllByRole('link').map((a) => a.textContent?.trim());
+    expect(links).toEqual([
+      'Case Study',
+      'Architecture',
+      'Cloud Deployment & Observability',
+      'Engineering Log',
+    ]);
+
+    const user = userEvent.setup();
+    // Interactive topology node selection
+    await user.click(screen.getByRole('button', { name: /Oracle Ubuntu VM/i }));
+    expect(screen.getByText(/Restricted POST panel queries/i)).toBeInTheDocument();
+
+    // Interactive telemetry flow switch
+    await user.click(screen.getByRole('tab', { name: 'Events Push (Loki)' }));
+    expect(screen.getByRole('heading', { name: /Core API Sanitizer → Basic Auth Push → Loki public_events/i })).toBeInTheDocument();
+
+    // Interactive validation matrix filter
+    const matrixGroup = screen.getByRole('group', { name: /Filter validation matrix by layer/i });
+    await user.click(within(matrixGroup).getByRole('button', { name: 'Security' }));
+    expect(screen.getByText(/Nginx login\/root\/admin HTTP 404/i)).toBeInTheDocument();
+
+    // Sanitization check: no full correlation IDs or Worker deployment IDs leaked
+    const text = document.body.textContent ?? '';
+    expect(text).not.toContain('c474fde957e14326a2ae6bb2589937fb');
+    expect(text).not.toContain('541d28d9-24c8-40a8-85dd-d8488597d9f1');
+    expect(text).not.toContain('ee45cf9f-e6d7-4073-ad13-568448cb0100');
+  });
+
+  it('switches homepage System Explorer between Campus Digital Twin, Cloud Architecture, and static Monitor preview', async () => {
+    window.history.pushState({}, '', '/engineering');
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <App />
+      </QueryClientProvider>,
+    );
+
+    const explorer = await screen.findByTestId('homepage-system-explorer');
+    const tabs = within(explorer).getByRole('tablist', { name: 'System Explorer views' });
+    expect(within(tabs).getByRole('tab', { name: 'Campus Digital Twin' })).toHaveAttribute('aria-selected', 'true');
+
+    const user = userEvent.setup();
+    await user.click(within(tabs).getByRole('tab', { name: 'Cloud Architecture' }));
+    expect(within(explorer).getByRole('heading', { name: /Four-Provider Runtime & Observability Split/i })).toBeInTheDocument();
+
+    await user.click(within(tabs).getByRole('tab', { name: 'Monitor' }));
+    expect(within(explorer).getByText(/Recorded deployment capture/i)).toBeInTheDocument();
+    expect(within(explorer).getByRole('link', { name: /Open Live Monitor/i })).toHaveAttribute('href', '/monitor');
+    expect(explorer.querySelector('iframe')).toBeNull();
   });
 });

@@ -12,6 +12,7 @@ interface EngineeringSubNavProps {
 const SUB_TABS: Array<{ id: EngineeringSubRoute; label: string; href: string }> = [
   { id: 'overview', label: 'Case Study', href: '/engineering' },
   { id: 'architecture', label: 'Architecture', href: '/engineering/architecture' },
+  { id: 'cloud', label: 'Cloud Deployment & Observability', href: '/engineering/cloud' },
   { id: 'journal', label: 'Engineering Log', href: '/engineering/journal' },
 ];
 

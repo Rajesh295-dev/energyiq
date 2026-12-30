@@ -3,6 +3,7 @@ import { EngineeringSubNav } from './components/EngineeringSubNav';
 import type { EngineeringSubRoute } from './data/types';
 import { EngineeringPage } from '../../pages/EngineeringPage';
 import { EngineeringArchitecturePage } from '../../pages/EngineeringArchitecturePage';
+import { EngineeringCloudPage } from '../../pages/EngineeringCloudPage';
 import { EngineeringJournalPage } from '../../pages/EngineeringJournalPage';
 
 interface EngineeringShellProps {
@@ -44,6 +45,9 @@ export default function EngineeringShell({
       )}
       {subRoute === 'architecture' && (
         <EngineeringArchitecturePage onNavigateSubRoute={onNavigateSubRoute} />
+      )}
+      {subRoute === 'cloud' && (
+        <EngineeringCloudPage onNavigateSubRoute={onNavigateSubRoute} />
       )}
       {subRoute === 'journal' && (
         <EngineeringJournalPage onNavigateSubRoute={onNavigateSubRoute} />

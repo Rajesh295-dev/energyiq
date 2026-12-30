@@ -233,9 +233,9 @@ export const EVIDENCE_REGISTRY: Record<string, EvidenceRecord> = {
     ],
     adrs: ['ADR-0009', 'ADR-0010'],
     specs: ['007-ai-intelligence', '008-security-interoperability', '009-ai-qualification'],
-    observedResult: '200 passing application tests (61 Java + 1 intentionally skipped dataset exporter, 45 Python, 94 Frontend) and 9/9 contract checks PASS. Flyway V7 single-TX proposal + control_revision, Java-exported campus_year_v2 (35,040 rows, 0.0 kW drift), phase4-v2.0.0 & decision_eval_v2.json verified locally.',
+    observedResult: '215 passing application tests (72 Java + 1 skipped PostgresMigrationIT, 45 Python, 98 Frontend) and 9/9 contract checks PASS. Flyway V7 single-TX proposal + control_revision, Java-exported campus_year_v2 (35,040 rows, 0.0 kW drift), phase4-v2.0.0 & decision_eval_v2.json verified locally.',
     scope: 'partial',
-    scopeLabel: '200 tests PASS · PG16 V7 & staging pending',
+    scopeLabel: '215 tests PASS · PG16 V7 pending',
     limitation: 'PostgreSQL 16 V7 integration (PostgresMigrationIT) and live Cloudflare Access staging verification remain pending; visitor session tokens stay in-memory (2h TTL); ML models & tariffs remain synthetic.',
   },
 };

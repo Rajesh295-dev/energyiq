@@ -7,6 +7,7 @@ export type AppRoute =
   | 'monitor'
   | 'engineering'
   | 'engineering-architecture'
+  | 'engineering-cloud'
   | 'engineering-journal';
 
 const PATH_TO_ROUTE: Record<string, AppRoute> = {
@@ -17,6 +18,7 @@ const PATH_TO_ROUTE: Record<string, AppRoute> = {
   '/operations': 'monitor',
   '/engineering': 'engineering',
   '/engineering/architecture': 'engineering-architecture',
+  '/engineering/cloud': 'engineering-cloud',
   '/engineering/journal': 'engineering-journal',
 };
 
@@ -26,6 +28,7 @@ const ROUTE_TO_PATH: Record<AppRoute, string> = {
   monitor: '/monitor',
   engineering: '/engineering',
   'engineering-architecture': '/engineering/architecture',
+  'engineering-cloud': '/engineering/cloud',
   'engineering-journal': '/engineering/journal',
 };
 
@@ -47,18 +50,21 @@ export function isEngineeringRoute(route: AppRoute): boolean {
   return (
     route === 'engineering' ||
     route === 'engineering-architecture' ||
+    route === 'engineering-cloud' ||
     route === 'engineering-journal'
   );
 }
 
 export function toEngineeringSubRoute(route: AppRoute): EngineeringSubRoute {
   if (route === 'engineering-architecture') return 'architecture';
+  if (route === 'engineering-cloud') return 'cloud';
   if (route === 'engineering-journal') return 'journal';
   return 'overview';
 }
 
 export function fromEngineeringSubRoute(subRoute: EngineeringSubRoute): AppRoute {
   if (subRoute === 'architecture') return 'engineering-architecture';
+  if (subRoute === 'cloud') return 'engineering-cloud';
   if (subRoute === 'journal') return 'engineering-journal';
   return 'engineering';
 }

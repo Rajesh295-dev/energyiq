@@ -1,4 +1,4 @@
-export type EngineeringSubRoute = 'overview' | 'architecture' | 'journal';
+export type EngineeringSubRoute = 'overview' | 'architecture' | 'cloud' | 'journal';
 
 export type VerificationScope =
   | 'verified-local'

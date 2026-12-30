@@ -19,11 +19,11 @@ import {
 import {
   ArchitectureEvolutionRibbon,
   AuthenticTwinGallery,
-  CampusOpeningHeroVisual,
   DomainGlyph,
   EvidenceDrawerModal,
   type DomainGlyphKind,
 } from '../features/engineering/components/PublicationVisuals';
+import { HomepageSystemExplorer } from '../features/engineering/components/HomepageSystemExplorer';
 import {
   DarkBenchmarkStage,
   ProposalTransactionStepper,
@@ -192,10 +192,8 @@ export function EngineeringPage({
         {/* Engineering-first 4-layer architecture strip balancing the domain visual */}
         <HeroEngineeringStrip onJumpToChapter={jumpToId} />
 
-        {/* Domain Context Schematic: Fictional campus simulation powering the engineering story */}
-        <div className="mt-5">
-          <CampusOpeningHeroVisual />
-        </div>
+        {/* Unified 3-view System Explorer (Campus Digital Twin · Cloud Architecture · Monitor) */}
+        <HomepageSystemExplorer />
 
         {/* Simplified Hairline Metric Strip */}
         <dl className="mt-6 grid grid-cols-2 border-y border-[var(--pub-border)] sm:grid-cols-4 sm:divide-x sm:divide-[var(--pub-border)]">
@@ -483,7 +481,7 @@ export function EngineeringPage({
                           className="aspect-[16/10] w-full object-cover"
                         />
                         <figcaption className="border-t border-[#2c323d] bg-[#181b1f] px-4 py-2.5 text-xs leading-relaxed text-[#c7d0d9]">
-                          <strong className="text-[#e6edf3]">Authentic operational monitoring capture (<span className="eiq-code">/monitor</span>):</strong> Live Twin &amp; EV workspace displaying 2,233 kW demand, 0.0 kW energy balance reconciliation, 0.0 kW EV drift, 8/26 active charging ports (147.7 kW), and the 24-hour Campus Energy Activity profile (<span className="eiq-code">SIMULATED</span>).
+                          Local infrastructure monitoring: Grafana and Prometheus capture JVM and Python resource utilization, PostgreSQL transaction activity, API throughput, response latency, and active sessions across the EnergyIQ Docker environment.
                         </figcaption>
                       </figure>
                       {postmortems.length > 0 && (
