@@ -181,7 +181,7 @@ export function CampusEnergyActivityPanel({
           <div className="flex items-center gap-1.5">
             <PulseIcon />
             <h2 className="text-[14.5px] font-bold tracking-tight text-[#1a241b] min-[1440px]:text-[15.5px]">
-              Live campus activity
+              <span className="text-[#FF6347]">Live</span> campus activity
             </h2>
           </div>
         ) : (
