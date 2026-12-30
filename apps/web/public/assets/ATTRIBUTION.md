@@ -54,7 +54,7 @@ Actively loaded by `GautamEntrance.tsx` (`shrub_03_opt.glb`), `SurroundingLandsc
 | `demo_archviz/concrete_046/` | ambientCG `Concrete046` (`https://ambientcg.com/view?id=Concrete046`) | CC0 1.0 | Demo-area architectural stone/trim PBR set |
 | `demo_archviz/bricks_051/` | ambientCG `Bricks051` (`https://ambientcg.com/view?id=Bricks051`) | CC0 1.0 | Demo-area red brick PBR set |
 | `demo_archviz/paving_092/` | ambientCG `PavingStones092` (`https://ambientcg.com/view?id=PavingStones092`) | CC0 1.0 | Demo-area plaza paving PBR set |
-| `demo_archviz/foliage/foliage_*{,_n}.webp` | ambientCG `LeafSet016`, `LeafSet010`, `LeafSet024`, `LeafSet019` | CC0 1.0 | **Redundant with `textures/foliage/`** (re-packed luminous variant loaded by `SurroundingLandscape.tsx` and demo mode) |
+| `demo_archviz/foliage/foliage_*{,_n}.webp` | ambientCG `LeafSet016`, `LeafSet010`, `LeafSet024`, `LeafSet019` | CC0 1.0 | Active — stick-free high-density luminous foliage rosette atlases required by `SurroundingLandscape.tsx` (distant woodland) and demo mode (`CampusVegetation.tsx`) |
 | `demo_archviz/models/shrub_03_opt.glb` | Poly Haven `shrub_03` (`https://polyhaven.com/a/shrub_03`) | CC0 1.0 | Active — entrance & campus border shrubs (optimized/decimated) |
 | `demo_archviz/models/grass_medium_02_opt.glb` | Poly Haven `grass_medium_02` (`https://polyhaven.com/a/grass_medium_02`) | CC0 1.0 | Active in demo mode — foreground grass clumps |
 | `demo_archviz/models/pine_opt.glb` | Poly Haven `pine_sapling_small` (`https://polyhaven.com/a/pine_sapling_small`) | CC0 1.0 | Active in demo mode — conifer saplings |
@@ -66,8 +66,7 @@ Actively loaded by `GautamEntrance.tsx` (`shrub_03_opt.glb`), `SurroundingLandsc
 
 ## Unused / Redundant Asset Audit (No Files Deleted)
 
-- `textures/leafy_grass/` — declared in `pbrAssets.ts` type union only; never fetched at runtime.
-- `demo_archviz/foliage/` — dense/luminous duplicate of `textures/foliage/` built from the same ambientCG `LeafSet*` scans; used by `SurroundingLandscape.tsx` (`loadDemoFoliageBundle`). Consolidating into one atlas directory is a safe future size optimization.
+- `textures/leafy_grass/` — declared in `pbrAssets.ts` type union only; never fetched at runtime (excluded from Git; preserved locally).
 
 ## Poly Haven Model Evaluation (Why Raw `.glb` Trees Were Not Bundled)
 
