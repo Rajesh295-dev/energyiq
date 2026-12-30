@@ -141,8 +141,10 @@ describe('Inside EnergyIQ evidence parity & publication hygiene', () => {
     const execText = JSON.stringify(EXECUTIVE_METRICS);
     expect(execText).toContain('"14"');
     expect(execText).toContain('"26"');
-    expect(execText).toContain('"224"');
+    expect(execText).toContain('"233"');
     expect(EVIDENCE_REGISTRY['EIQ-EV-17'].observedResult).toContain('224 passing application tests');
+    expect(EVIDENCE_REGISTRY['EIQ-EV-19'].observedResult).toContain('233 passing application tests');
+    expect(EVIDENCE_REGISTRY['EIQ-EV-20'].scope).toBe('partial');
     expect(EVIDENCE_REGISTRY['EIQ-EV-18'].observedResult).toContain('three up=1 series');
     expect(execText).toContain('5–28 ms');
   });

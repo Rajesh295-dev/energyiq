@@ -165,9 +165,9 @@ const ARCH_NODES: Record<ArchNodeId, ArchNodeSpec> = {
     y: 72,
     w: 174,
     h: 92,
-    owns: 'Renders the interactive 3D/2D product UI and editorial routes; verifies Cloudflare Access RS256 JWTs before proxying.',
+    owns: 'Renders the interactive 3D/2D product UI and editorial routes; public mode bounds API requests and requires visitor credentials on scoped routes. Protected mode verifies Access JWTs.',
     boundary: 'run_worker_first blocks /actuator*, /v3/api-docs*, and /swagger-ui* with HTTP 403 prior to SPA fallback; injects server-to-server origin header.',
-    failureMode: 'When WebSocket upgrades return HTTP 426 behind Access staging, client switches automatically to 2s gzipped REST polling (84.6% smaller).',
+    failureMode: 'When WebSocket upgrades return HTTP 426 at the cloud gateway, client switches automatically to 2s gzipped REST polling (84.6% smaller).',
     sourcePath: 'apps/web/worker.ts',
   },
   core: {
@@ -302,7 +302,7 @@ export function SystemArchitectureFlowDiagram() {
           {/* Edge -> Core */}
           <line x1="190" y1="118" x2="256" y2="118" stroke="#255485" strokeWidth="2.4" className="eiq-flow-line" />
           <rect x="194" y="95" width="58" height="16" rx="4" fill="#faf8f2" stroke="#c8d5e3" strokeWidth="0.9" />
-          <text x="223" y="106" textAnchor="middle" fontSize="8.2" fontWeight="700" fill="#183459">JWT+Origin</text>
+          <text x="223" y="106" textAnchor="middle" fontSize="8.2" fontWeight="700" fill="#183459">Origin auth</text>
 
           {/* Core -> DB (Single Owner) */}
           <line x1="358" y1="178" x2="358" y2="212" stroke="#0f695f" strokeWidth="2.4" className="eiq-flow-line" />

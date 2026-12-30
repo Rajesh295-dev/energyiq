@@ -145,7 +145,7 @@ It preserves:
 *Provenance*: The deployed operational facts below were **owner-verified on `2026-12-30`** in live environments. They are **not** independently reproduced inside repository automated tests, and the Oracle VM / Nginx / TLS configuration files are not yet committed to Git.
 
 ### Deployed Component Split
-- **Cloudflare Workers**: React 19 frontend (`VITE_API_BASE_URL=same-origin`) and same-origin API gateway (Access RS256 JWT, `X-EnergyIQ-Origin-Auth` injection, CSRF origin checks, `HTTP 426` on `/ws/*` → `2s` polling).
+- **Cloudflare Workers**: React 19 frontend (`VITE_API_BASE_URL=same-origin`) and same-origin API gateway (historical protected mode Access RS256 JWT; now opt-in anonymous production and protected previews, `X-EnergyIQ-Origin-Auth` injection, CSRF origin checks, `HTTP 426` on `/ws/*` → `2s` polling).
 - **Railway**: Spring Boot `core-api`, private Python FastAPI `ai-engine`, and private PostgreSQL 16.
 - **Oracle Cloud Ubuntu VM**: Grafana OSS, Grafana Alloy, and Nginx.
 - **Grafana Cloud**: Managed Prometheus (receives Alloy `remote_write`) and managed Loki (receives `core-api` sanitized `public_events` over Basic auth).
@@ -207,3 +207,8 @@ It preserves:
 - Collector database transactions contribute to measured database activity; their overhead was not independently isolated.
 - Extended production load and outage behavior remain unverified.
 - Sanitized live infrastructure configuration archival remains pending.
+
+
+### Public release operational scope (2026-12-30)
+
+Owner confirmed production accessibility on desktop and mobile after opt-in public visitor mode; previews retain Access. Gateway private-route rejection, server-side origin authentication, dedicated scrape authentication and public Grafana read-only scope are unchanged in design. The release passed 233 local application tests (one skipped), and the prior private telemetry evidence remains separately dated. Post-switch endpoint probes and sustained traffic/load checks are not yet archived. Monitor request pressure, Worker 429s, CPU/memory, scrape freshness and Groq quotas; public throttles are per Worker isolate and Core API instance, not distributed quotas.

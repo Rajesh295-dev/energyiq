@@ -21,7 +21,7 @@ const SERVICE_BOUNDARIES_TABLE: ComparisonTableData = {
       label: 'Web Client & Edge Gateway',
       values: [
         'React 19 + TS + Cloudflare Worker',
-        '3D/2D Twin UI, Access JWT verification, reserved-route 403 block, SPA routing',
+        '3D/2D Twin UI, bounded anonymous gateway, preview Access, reserved-route 403 block, SPA routing',
         'Injects server-to-server origin header; never exposes secrets in dist/',
       ],
     },

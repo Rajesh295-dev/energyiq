@@ -30,7 +30,7 @@ const DOMAIN_FILTERS: Array<'All' | FailureDomain> = [
 const SCOPE_LABELS = {
   'verified-local': 'Verified locally',
   'verified-deployed': 'Verified local + live',
-  partial: 'Local PASS · staging pending',
+  partial: 'Local / owner evidence · checks pending',
   'pending-qa': 'Pending host QA',
   planned: 'Planned',
 } as const;
@@ -179,7 +179,7 @@ export function EngineeringJournalPage({
       <section aria-labelledby="evidence-registry-heading" className="mt-14">
         <div className="border-b border-[var(--pub-border)] pb-3">
           <h2 id="evidence-registry-heading" className="eiq-pub-serif text-2xl font-semibold text-[var(--pub-ink)]">
-            Master Evidence Index (EIQ-EV-01 – EIQ-EV-18)
+            Master Evidence Index (EIQ-EV-01 – EIQ-EV-20)
           </h2>
           <p className="mt-1 text-sm text-[var(--pub-ink-muted)]">
             Complete verifiable registry synchronized against repository artifacts, ADRs, and test reports.

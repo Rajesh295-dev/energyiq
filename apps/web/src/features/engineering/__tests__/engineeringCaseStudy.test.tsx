@@ -64,7 +64,7 @@ describe('Inside EnergyIQ Hybrid Editorial Publication', () => {
     // Simplified executive metrics & 6 chapters
     expect(screen.getByText('14')).toBeInTheDocument();
     expect(screen.getByText('26')).toBeInTheDocument();
-    expect(screen.getByText('224')).toBeInTheDocument();
+    expect(screen.getByText('233')).toBeInTheDocument();
     expect(screen.getByText('5–28 ms')).toBeInTheDocument();
     expect(CASE_STUDY_CHAPTERS).toHaveLength(6);
     for (const chap of CASE_STUDY_CHAPTERS) {
@@ -155,10 +155,10 @@ describe('Inside EnergyIQ Hybrid Editorial Publication', () => {
     expect(screen.getByAltText(/EnergyIQ dark operational monitoring view/i)).toHaveAttribute('loading', 'lazy');
 
     // Click inline evidence citation -> accessible dialog
-    const evButtons = screen.getAllByRole('button', { name: 'EIQ-EV-17' });
+    const evButtons = screen.getAllByRole('button', { name: 'EIQ-EV-19' });
     await user.click(evButtons[0]);
     const dialog = screen.getByRole('dialog');
-    expect(within(dialog).getByText(/224 passing application tests/i)).toBeInTheDocument();
+    expect(within(dialog).getByText(/233 passing application tests/i)).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Close evidence details' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
@@ -198,7 +198,7 @@ describe('Inside EnergyIQ Hybrid Editorial Publication', () => {
     );
 
     expect(screen.getByRole('heading', { name: /Documented Failures & Root-Cause Traces \(12\)/i })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: /Master Evidence Index \(EIQ-EV-01 – EIQ-EV-18\)/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Master Evidence Index \(EIQ-EV-01 – EIQ-EV-20\)/i })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Security & Auth' }));
     expect(screen.getByRole('heading', { name: /Documented Failures & Root-Cause Traces \(2\)/i })).toBeInTheDocument();

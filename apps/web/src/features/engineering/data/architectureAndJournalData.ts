@@ -620,4 +620,15 @@ export const JOURNAL_MILESTONES: JournalMilestoneEntry[] = [
     scope: 'verified-deployed',
     evidenceIds: ['EIQ-EV-17', 'EIQ-EV-18'],
   },
+  {
+    id: 'ms-11',
+    phase: 'Public Release & Security',
+    date: '2026-12-30',
+    commits: 'f752fff, 1dcba7e',
+    title: 'Public Access Without Compromising Service Boundaries',
+    summary: 'Opted production into anonymous visitor sessions, bounded public ingress and session issuance, and enforced closed Advisor tool schemas before dispatch. Kept preview Access and server-only origin authentication.',
+    verification: '233 local tests passed (one skipped), clean secret scan and production build; owner confirmed desktop/mobile access. Post-switch endpoint probes and sustained public traffic qualification remain open.',
+    scope: 'partial',
+    evidenceIds: ['EIQ-EV-19', 'EIQ-EV-20'],
+  },
 ];

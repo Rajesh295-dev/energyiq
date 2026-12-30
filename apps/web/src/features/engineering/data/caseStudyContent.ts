@@ -67,11 +67,11 @@ export const CLOSING_REFLECTION = {
 export const EXECUTIVE_METRICS: ValidatedResultMetric[] = [
   {
     label: 'Passing automated tests',
-    value: '224',
-    detail: 'Java 81 (+1 skip) · Python 45 · Web 98',
+    value: '233',
+    detail: 'Java 83 (+1 skip) · Python 48 · Web 102',
     scope: 'verified-local',
     scopeLabel: 'Local PASS',
-    evidenceIds: ['EIQ-EV-17'],
+    evidenceIds: ['EIQ-EV-19'],
   },
   {
     label: 'Constrained solver latency',
@@ -101,11 +101,12 @@ export const EXECUTIVE_METRICS: ValidatedResultMetric[] = [
 
 export const VERIFIED_LEDGER = {
   verifiedToday: [
-    '224 passing local application tests (81 Java, 45 Python, 98 Web; 1 Java exporter skipped, 0 failures). Earlier CI separately verified 9/9 contracts (run 52717377234).',
+    '233 passing local application tests (83 Java, 48 Python, 102 Web; 1 Java exporter skipped, 0 failures). Earlier CI separately verified 9/9 contracts (run 52717377234).',
     'PostgreSQL 16 Flyway V1–V7 integration verified in CI (PostgresMigrationIT PASS, 6.34 s) alongside campus_year_v2 (35,040 rows, 0.0 kW drift).',
-    'Deployed cloud stack live: Cloudflare Worker (same-origin gateway, Access JWT, VITE_API_BASE_URL guard) + Railway Core API/AI Engine/PG16 + Oracle Cloud VM (Grafana OSS, Alloy, Nginx, IP-based Let\'s Encrypt TLS).',
+    'Deployed cloud stack live: Cloudflare Worker (same-origin gateway, public visitor mode, VITE_API_BASE_URL guard) + Railway Core API/AI Engine/PG16 + Oracle Cloud VM (Grafana OSS, Alloy, Nginx, IP-based Let\'s Encrypt TLS).',
     'Cloud observability & session hardening verified: Bearer scrape auth (Alloy → Grafana Cloud), Loki Basic auth (HTTP 204/200 owner-verified), 3 public dashboards in Monitor, and session recovery race fixes.',
     'Owner-verified cloud telemetry: all three scrape jobs up, PostgreSQL TPS and AI Engine resource series visible, with private-source collection ages below 16s in the observed window (EIQ-EV-18).',
+    'Owner-confirmed public desktop and mobile access (Dec 30); production login removed while preview Access remains configured. Public-mode gateway regressions and Advisor argument validation passed locally (EIQ-EV-19/20).',
     'Historical local benchmarks (not prod SLAs): 512 MiB Compose sim (375/375 HTTP 200, 102.8 ms p95, 84.6% gzip, CpuAdmissionGuard(2) 63.9 s → 74.9 ms) and 15 Meshopt GLBs (3.1 MB, 724 draw calls).',
   ],
   pendingOrLimited: [
@@ -113,6 +114,7 @@ export const VERIFIED_LEDGER = {
     'Visitor session credentials (X-Session-Token) remain in-memory (2h TTL, reset on Railway redeploy) even though V7 control state persists.',
     'Both ML datasets and tariff profiles are synthetic SIMULATED reference data, not physical utility meters or live SCADA.',
     'v2 demand P10–P90 empirical interval coverage (72.76%) stays below an 80% target.',
+    'Public edge rate limits are per Worker isolate, not distributed quotas; Core API session admission is per instance. Post-switch endpoint probes, sustained public traffic testing and comprehensive penetration testing remain open.',
     'Free-tier capacity and service quotas remain operational constraints (no SLA guarantees); redacted Oracle Nginx/Alloy configs and probe logs are pending repository archival.',
   ],
 };
@@ -186,7 +188,7 @@ export const CASE_STUDY_CHAPTERS: ChapterContent[] = [
     paragraphs: [
       'Each building load decomposes cleanly across 20 independent zones: total_building_kw = non_lighting_base_kw + interior_lighting_kw + exterior_lighting_kw. Toggling Library Interior at 22:00 drops demand by an exact -84.0 kW while holding neighbors constant at 0.0 kW reconciliation drift against the 4,975.44 / 5,000.00 kW non-coincident peak.',
       'Frontend and backend geometry share contracts/data/campus-road-graph-v1.json, verified to <0.05 m spline parity between Java and Three.js, eliminating an earlier 40.19 m turnoff jump. Offline Blender Meshopt GLBs (15 models, 3.1 MB) cut draw calls by 46.8% (1,360 → 724) at 57–61 fps on Apple M4 Pro while keeping an accessible CampusFallback2D view intact whenever WebGL is unavailable.',
-      'Real-time delivery pairs plain RFC 6455 WebSockets locally (1 Hz cadence, first-frame AUTH) with a bounded 2-second gzipped REST polling fallback behind Cloudflare Access staging (84.6% smaller: 38,455 B raw → 5,936 B gzip). Note: stationary battery bess-central-01 stays static at 50% SoC inside the live twin; dispatch schedules run on demand as advisory recommendations.',
+      'Real-time delivery pairs plain RFC 6455 WebSockets locally (1 Hz cadence, first-frame AUTH) with a bounded 2-second gzipped REST polling fallback in the cloud gateway (84.6% smaller: 38,455 B raw → 5,936 B gzip). Note: stationary battery bess-central-01 stays static at 50% SoC inside the live twin; dispatch schedules run on demand as advisory recommendations.',
     ],
     comparisons: [
       {
@@ -295,10 +297,11 @@ export const CASE_STUDY_CHAPTERS: ChapterContent[] = [
     readingTime: '3 min',
     recommendedFor: ['manager', 'engineer'],
     topicsCovered: ['Agentic safety, distributed state, SDD & engineering ownership'],
-    evidenceIds: ['EIQ-EV-08', 'EIQ-EV-09', 'EIQ-EV-13'],
+    evidenceIds: ['EIQ-EV-08', 'EIQ-EV-09', 'EIQ-EV-13', 'EIQ-EV-19'],
     lead: 'EnergyIQ integrates GroqCloud for conversational AI inference, enabling the Advisor to interpret natural-language operational questions, explain measured and simulated conditions, and suggest actions grounded in tool results. The LLM is a reasoning and explanation layer, not an autonomous actuator. Forecasting and optimization remain dedicated computational workloads; executing a state-changing proposal requires schema validation, explicit human approval, and a single PostgreSQL transaction.',
     paragraphs: [
       'The Advisor exposes 7 bounded tools (also usable locally over stdio via official mcp==1.30.0, which is excluded from the HTTP runtime Docker image). The provider abstraction supports GroqCloud (openai/gpt-oss-20b), optional local Ollama, and a zero-key DeterministicFallbackProvider; provider credentials remain server-side. Two-phase token reserve/reconcile accounting enforces configured budgets (10 RPM / 7,200 TPM / 190,000 TPD), while prompt-injection regex screening serves as defense-in-depth behind server-side allowlists. Quota or provider failure can trigger grounded local fallback without granting the LLM direct write authority.',
+      'Public-release qualification audited SQL construction and the Advisor execution boundary. The executor exposes no SQL or shell tool; strict schema validation now rejects unexpected keys, invalid enums and out-of-range or coerced numeric arguments before dispatch. Three new local security regressions include a supplied malicious-provider simulation; valid proposals still require server-enforced confirmation.',
       'Distributed state integrity shaped the database design before deployment. During architectural review for Flyway V7, TransactionSynchronization.afterCommit() was evaluated and rejected because applying in-memory state after commit cannot guarantee atomicity across crashes or restarts. Instead, V7 persists authoritative control state (~512 B/row, ≤ ~256 KiB data at 500 sessions, zero 1 Hz EV writes) inside the same PostgreSQL transaction as proposal status, using control_revision decoupled from the 1 Hz EV sequence.',
       'Clock and context consistency follow the same rule: forecast queries carry explicit DST-aware simulated dates and timezones (never substituting the host wall clock) alongside a bounded 168h causal demand ring buffer that invalidates on incompatible scenario jumps and surfaces cold-start indicators in the UI.',
     ],
@@ -333,10 +336,11 @@ export const CASE_STUDY_CHAPTERS: ChapterContent[] = [
     readingTime: '4 min',
     recommendedFor: ['recruiter', 'manager', 'engineer'],
     topicsCovered: ['Cloud infrastructure, security, reliability & root-cause postmortems'],
-    evidenceIds: ['EIQ-EV-04', 'EIQ-EV-05', 'EIQ-EV-10', 'EIQ-EV-11', 'EIQ-EV-12', 'EIQ-EV-13', 'EIQ-EV-17', 'EIQ-EV-18'],
+    evidenceIds: ['EIQ-EV-04', 'EIQ-EV-05', 'EIQ-EV-10', 'EIQ-EV-11', 'EIQ-EV-12', 'EIQ-EV-13', 'EIQ-EV-17', 'EIQ-EV-18', 'EIQ-EV-19', 'EIQ-EV-20'],
     lead: 'Almost none of the twelve documented engineering incidents were syntax errors. They emerged at real-world system boundaries: static-vs-Worker routing precedence, shell environment leaks, cross-language physics drift, and CPU saturation inside 512 MiB container caps.',
     paragraphs: [
-      'Public staging enforces zero-trust edge boundaries via a Cloudflare Worker gateway (worker.ts) verifying Cloudflare Access RS256 JWTs, rejecting reserved /actuator*, /v3/api-docs*, and /swagger-ui* routes with HTTP 403 before SPA fallback (run_worker_first), and injecting X-EnergyIQ-Origin-Auth server-to-server while PostgreSQL 16 and AI Engine stay private-networked.',
+      'Public production uses an explicit PUBLIC_VISITOR_ACCESS opt-in at the Cloudflare Worker; preview Access remains restricted to the operator. The gateway allows only approved routes, requires visitor credentials for scoped APIs, validates mutation origins, blocks reserved /actuator*, /internal/* and documentation endpoints before SPA fallback, and injects server-only origin authentication. PostgreSQL and AI Engine remain private-networked.',
+      'Abuse controls bound each public Worker isolate to 600 requests/minute overall, up to 120 per IP, 5 session issues and 10 AI requests per IP per minute; Core API separately limits session issuance to 30/minute per instance and 500 active sessions. These are resource safeguards, not globally distributed quotas or a guarantee against abuse.',
       'In an isolated local 512 MiB Compose simulation, Core API peaked at 324.7 MiB, AI Engine at 189.2 MiB, and PostgreSQL at 28.55 MiB across 25 concurrent visitors (375/375 HTTP 200, 102.8 ms p95, zero restarts). Adding CpuAdmissionGuard(2) converted a 25× concurrent optimization burst from 63.9 s queuing into 74.9 ms clean shedding (10 HTTP 200 + 15 HTTP 429). Locally, Prometheus/Grafana OSS/Loki passed 13/13 acceptance. Cloud monitoring now uses Oracle Alloy, Grafana OSS and Grafana Cloud instead of co-locating monitoring storage with application containers.',
       'Closing the observability gap required more than adding charts: private services remain private, an opt-in asynchronous relay exposes bounded aggregate telemetry through dedicated Bearer-authenticated Core API endpoints, and missing AI metrics are no longer substituted with zero in combined CPU and memory queries. The cost is a shared monitoring failure domain, documented in the Cloud Deployment & Observability chapter.',
     ],

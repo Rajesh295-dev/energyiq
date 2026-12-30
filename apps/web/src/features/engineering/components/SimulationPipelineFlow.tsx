@@ -166,7 +166,7 @@ const STAGE_SPECS: Record<StageId, StageSpec> = {
     summary: (_s, t) =>
       t === 'ws'
         ? 'Locally, EvTelemetryWebSocketHandler pushes trimmed schema 1.0.0 SIMULATED SNAPSHOT frames at 1 Hz over plain RFC 6455 (/ws/v1/simulation/campus). First-frame AUTH verifies X-Session-Token within 5 s before emitting any telemetry or starting EvSessionTicker.'
-        : 'Behind Cloudflare Access staging (where WebSocket upgrades return HTTP 426), the client switches cleanly to bounded 2-second GET /api/v1/simulation/campus polling, compressing 38,455 B raw JSON to 5,936 B gzip (84.6% smaller).',
+        : 'At the cloud gateway (where WebSocket upgrades return HTTP 426), the client switches cleanly to bounded 2-second GET /api/v1/simulation/campus polling, compressing 38,455 B raw JSON to 5,936 B gzip (84.6% smaller).',
     payloadPreview: (_s, t) =>
       t === 'ws'
         ? 'ws /ws/v1/simulation/campus · 1 Hz push · first-frame AUTH (5s TTL) · -39.4% trimmed raw'
