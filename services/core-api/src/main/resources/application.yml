@@ -83,6 +83,8 @@ energyiq:
     loki-push-url: ${LOKI_PUSH_URL:}
     loki-username: ${LOKI_USERNAME:}
     loki-write-token: ${LOKI_WRITE_TOKEN:}
+    loki-connect-timeout-ms: ${LOKI_CONNECT_TIMEOUT_MS:2000}
+    loki-read-timeout-ms: ${LOKI_READ_TIMEOUT_MS:5000}
     campus-summary-interval-ms: ${CAMPUS_SUMMARY_INTERVAL_MS:10000}
     system-health-summary-interval-ms: ${SYSTEM_HEALTH_SUMMARY_INTERVAL_MS:15000}
   security:

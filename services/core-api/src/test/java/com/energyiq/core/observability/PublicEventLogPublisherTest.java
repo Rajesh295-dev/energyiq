@@ -11,14 +11,23 @@ import com.energyiq.core.observability.PublicEventLogPublisher.Channel;
 import com.energyiq.core.observability.PublicEventLogPublisher.Level;
 import com.energyiq.core.simulation.ev.EvTelemetryMetrics;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sun.net.httpserver.HttpServer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.test.web.client.response.MockRestResponseCreators;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 
 class PublicEventLogPublisherTest {
@@ -244,5 +253,197 @@ class PublicEventLogPublisherTest {
         assertThat(missingUsername.hasConfigurationError()).isTrue();
         missingUsername.publish(Channel.SYSTEM_HEALTH, Level.INFO, "Should be dropped safely.");
         missingUsername.flushBatch();
+    }
+
+    @Test
+    void configuresCloudFriendlyDefaultTimeoutsAndClampsCustomValues() {
+        PublicEventLogPublisher defaults = new PublicEventLogPublisher(
+                new ObjectMapper(),
+                RestClient.builder(),
+                "https://logs-prod.grafana.net/loki/api/v1/push",
+                "123456",
+                "glc_test_write_token",
+                true
+        );
+        assertThat(defaults.getConnectTimeoutMs()).isEqualTo(2000);
+        assertThat(defaults.getReadTimeoutMs()).isEqualTo(5000);
+
+        PublicEventLogPublisher custom = new PublicEventLogPublisher(
+                new ObjectMapper(),
+                RestClient.builder(),
+                "https://logs-prod.grafana.net/loki/api/v1/push",
+                "123456",
+                "glc_test_write_token",
+                true,
+                3500,
+                7500,
+                15_000L
+        );
+        assertThat(custom.getConnectTimeoutMs()).isEqualTo(3500);
+        assertThat(custom.getReadTimeoutMs()).isEqualTo(7500);
+
+        PublicEventLogPublisher invalidUrl = new PublicEventLogPublisher(
+                new ObjectMapper(),
+                RestClient.builder(),
+                "not-a-valid-url",
+                "",
+                "",
+                true
+        );
+        assertThat(invalidUrl.isEnabled()).isFalse();
+        assertThat(invalidUrl.hasConfigurationError()).isTrue();
+    }
+
+    @Test
+    void tracksDeliveredAndDroppedCountersAndClassifiesFailuresWithoutLeakingSecrets() {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+
+        // 1st flush -> 401 Unauthorized (must record httpStatus=401, never body/header/URL)
+        server.expect(requestTo("https://logs-prod.grafana.net/loki/api/v1/push"))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(MockRestResponseCreators.withStatus(HttpStatus.UNAUTHORIZED)
+                        .body("secret-response-body-do-not-log"));
+        // 2nd flush -> SocketTimeoutException wrapped in ResourceAccessException
+        server.expect(requestTo("https://logs-prod.grafana.net/loki/api/v1/push"))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(request -> {
+                    throw new ResourceAccessException(
+                            "https://logs-prod.grafana.net/loki/api/v1/push?token=supersecret",
+                            new SocketTimeoutException("Read timed out")
+                    );
+                });
+        // 3rd flush -> 204 No Content
+        server.expect(requestTo("https://logs-prod.grafana.net/loki/api/v1/push"))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(withNoContent());
+
+        PublicEventLogPublisher publisher = new PublicEventLogPublisher(
+                new ObjectMapper(),
+                builder,
+                "https://logs-prod.grafana.net/loki/api/v1/push",
+                "123456",
+                "glc_test_write_token",
+                false,
+                2000,
+                5000,
+                60_000L
+        );
+
+        // Overflow bounded queue (256) by 4 events -> droppedEvents == 4
+        for (int i = 0; i < 260; i++) {
+            publisher.publish(Channel.SYSTEM_HEALTH, Level.INFO, "Event " + i);
+        }
+        assertThat(publisher.getDroppedEvents()).isEqualTo(4);
+
+        publisher.flushBatch();
+        assertThat(publisher.getConsecutiveFlushFailures()).isEqualTo(1);
+        assertThat(publisher.getTotalFailedFlushes()).isEqualTo(1);
+        assertThat(publisher.getLastFailureReason()).isEqualTo("httpStatus=401");
+
+        publisher.flushBatch();
+        assertThat(publisher.getConsecutiveFlushFailures()).isEqualTo(2);
+        assertThat(publisher.getTotalFailedFlushes()).isEqualTo(2);
+        assertThat(publisher.getLastFailureReason())
+                .isEqualTo("exception=ResourceAccessException(SocketTimeoutException)");
+        assertThat(publisher.getLastFailureReason()).doesNotContain("supersecret");
+        assertThat(publisher.getLastFailureReason()).doesNotContain("logs-prod.grafana.net");
+
+        publisher.flushBatch();
+        assertThat(publisher.getConsecutiveFlushFailures()).isZero();
+        assertThat(publisher.getSuccessfulFlushes()).isEqualTo(1);
+        assertThat(publisher.getDeliveredEvents()).isEqualTo(32);
+        server.verify();
+    }
+
+    @Test
+    void runFlushSafelyPreventsUnexpectedExceptionsFromEscapingScheduler() {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        server.expect(requestTo("http://loki:3100/loki/api/v1/push"))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(request -> {
+                    throw new IllegalStateException("unexpected boom");
+                });
+        server.expect(requestTo("http://loki:3100/loki/api/v1/push"))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(withNoContent());
+
+        PublicEventLogPublisher publisher = new PublicEventLogPublisher(
+                new ObjectMapper(),
+                builder,
+                "http://loki:3100/loki/api/v1/push",
+                false
+        );
+
+        publisher.publish(Channel.SYSTEM_HEALTH, Level.INFO, "First event");
+        publisher.runFlushSafely();
+        assertThat(publisher.getConsecutiveFlushFailures()).isEqualTo(1);
+        assertThat(publisher.getLastFailureReason()).isEqualTo("exception=IllegalStateException");
+
+        publisher.publish(Channel.SYSTEM_HEALTH, Level.INFO, "Second event");
+        publisher.runFlushSafely();
+        assertThat(publisher.getConsecutiveFlushFailures()).isZero();
+        assertThat(publisher.getSuccessfulFlushes()).isEqualTo(1);
+        assertThat(publisher.getDeliveredEvents()).isEqualTo(1);
+        server.verify();
+    }
+
+    @Test
+    void deliversBatchToExactFullPushPathOverHttp() throws IOException {
+        AtomicReference<String> receivedPath = new AtomicReference<>("");
+        AtomicReference<String> receivedMethod = new AtomicReference<>("");
+        AtomicReference<String> receivedAuth = new AtomicReference<>("");
+        AtomicReference<String> receivedContentType = new AtomicReference<>("");
+        AtomicReference<String> receivedBody = new AtomicReference<>("");
+        AtomicInteger hits = new AtomicInteger(0);
+
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/loki/api/v1/push", exchange -> {
+            hits.incrementAndGet();
+            receivedPath.set(exchange.getRequestURI().getPath());
+            receivedMethod.set(exchange.getRequestMethod());
+            receivedAuth.set(exchange.getRequestHeaders().getFirst(HttpHeaders.AUTHORIZATION));
+            receivedContentType.set(exchange.getRequestHeaders().getFirst(HttpHeaders.CONTENT_TYPE));
+            receivedBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            exchange.sendResponseHeaders(204, -1);
+            exchange.close();
+        });
+        server.start();
+        try {
+            int port = server.getAddress().getPort();
+            String fullUrl = "http://127.0.0.1:" + port + "/loki/api/v1/push";
+            String expectedAuth = "Basic " + Base64.getEncoder()
+                    .encodeToString("999001:synthetic-token-value".getBytes(StandardCharsets.UTF_8));
+
+            PublicEventLogPublisher publisher = new PublicEventLogPublisher(
+                    new ObjectMapper(),
+                    RestClient.builder(),
+                    fullUrl,
+                    "999001",
+                    "synthetic-token-value",
+                    true,
+                    2000,
+                    5000,
+                    30_000L
+            );
+
+            publisher.publish(Channel.EV_OPERATIONS, Level.INFO, "Integration push check.");
+            publisher.flushBatch();
+
+            assertThat(hits.get()).isEqualTo(1);
+            assertThat(receivedPath.get()).isEqualTo("/loki/api/v1/push");
+            assertThat(receivedMethod.get()).isEqualTo("POST");
+            assertThat(receivedAuth.get()).isEqualTo(expectedAuth);
+            assertThat(receivedContentType.get()).contains("application/json");
+            assertThat(receivedBody.get()).contains("public_events");
+            assertThat(receivedBody.get()).contains("ev-operations");
+            assertThat(receivedBody.get()).contains("Integration push check.");
+            assertThat(publisher.getSuccessfulFlushes()).isEqualTo(1);
+            assertThat(publisher.getDeliveredEvents()).isEqualTo(1);
+            assertThat(publisher.getDroppedEvents()).isZero();
+        } finally {
+            server.stop(0);
+        }
     }
 }
