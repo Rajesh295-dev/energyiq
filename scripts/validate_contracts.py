@@ -141,7 +141,35 @@ def main() -> int:
     all_errors.extend(rg_errs)
     print(f"  [{'FAIL' if rg_errs else 'PASS'}] {CANONICAL_ROAD_GRAPH.relative_to(ROOT)} (+2 mirrors)")
 
-    print("Validating RESERVED future contract drafts (syntax/schema only):")
+    print("Validating AUTHORITATIVE campus physics & deterministic profile mirrors:")
+    physics_pairs = [
+        (ROOT / "contracts/data/campus-physics-v1.json", ROOT / "services/ai-engine/app/data/campus-physics-v1.json"),
+        (
+            ROOT / "contracts/data/campus-deterministic-profiles-v1.json",
+            ROOT / "services/ai-engine/app/data/campus-deterministic-profiles-v1.json",
+        ),
+    ]
+    phys_errs: list[str] = []
+    for canon, mirror in physics_pairs:
+        if not canon.exists():
+            phys_errs.append(f"Missing canonical physics artifact: {canon.relative_to(ROOT)}")
+        elif not mirror.exists():
+            phys_errs.append(f"Missing physics mirror: {mirror.relative_to(ROOT)}")
+        elif canon.read_bytes() != mirror.read_bytes():
+            phys_errs.append(f"Physics mirror drifted: {mirror.relative_to(ROOT)}")
+        else:
+            json.loads(canon.read_text(encoding="utf-8"))
+    parity_fixture = ROOT / "contracts/data/campus-physics-parity-v1.json"
+    if not parity_fixture.exists():
+        phys_errs.append("Missing golden parity fixture: contracts/data/campus-physics-parity-v1.json")
+    else:
+        pdata = json.loads(parity_fixture.read_text(encoding="utf-8"))
+        if len(pdata.get("cases", [])) < 100:
+            phys_errs.append("Golden parity fixture has fewer than 100 cases")
+    all_errors.extend(phys_errs)
+    print(f"  [{'FAIL' if phys_errs else 'PASS'}] campus-physics-v1.json + profiles + parity fixture")
+
+    print("Validating ACTIVE AI, optimization, and MCP JSON schemas:")
     for path in RESERVED_SCHEMAS:
         errs = validate_json_schema(path)
         all_errors.extend(errs)
@@ -152,7 +180,7 @@ def main() -> int:
         for err in all_errors:
             print(f"  - {err}", file=sys.stderr)
         return 1
-    print("\nAll 6 contract/data artifacts validated successfully.")
+    print("\nAll 9 contract/data artifacts validated successfully.")
     return 0
 
 

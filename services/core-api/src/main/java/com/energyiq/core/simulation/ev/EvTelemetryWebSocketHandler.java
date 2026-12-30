@@ -6,6 +6,7 @@ import com.energyiq.core.simulation.CampusSimulationDtos.CampusSimulationRespons
 import com.energyiq.core.simulation.CampusSimulationService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.annotation.PreDestroy;
 import java.io.IOException;
 import java.time.Instant;
 import java.util.LinkedHashMap;
@@ -170,6 +171,15 @@ public class EvTelemetryWebSocketHandler extends TextWebSocketHandler {
 
     public int totalOpenConnections() {
         return clientsBySession.values().stream().mapToInt(Set::size).sum();
+    }
+
+    @PreDestroy
+    public void shutdown() {
+        for (ScheduledFuture<?> future : pendingAuthTimers.values()) {
+            future.cancel(false);
+        }
+        pendingAuthTimers.clear();
+        authTimeoutScheduler.shutdownNow();
     }
 
     private void cancelAuthTimer(String wsSessionId) {

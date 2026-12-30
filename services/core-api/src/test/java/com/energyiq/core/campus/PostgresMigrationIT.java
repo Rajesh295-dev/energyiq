@@ -67,7 +67,7 @@ class PostgresMigrationIT {
         // Re-running migrations must remain idempotent with zero duplicate records
         flyway.migrate();
         String schemaVersion = flyway.info().current().getVersion().getVersion();
-        assertThat(schemaVersion).isEqualTo("6");
+        assertThat(schemaVersion).isEqualTo("7");
         long campusCount = campusRepository.count();
         long assetCount = assetRepository.count();
         long linkCount = linkRepository.count();
@@ -156,6 +156,18 @@ class PostgresMigrationIT {
                         + "'UPDATE_SIMULATION', '{}', 'abc', 'PENDING', 1, 'Null hash', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"))
                 .isInstanceOf(DataIntegrityViolationException.class);
         jdbcTemplate.update("DELETE FROM advisor_action_proposals WHERE proposal_id = 'prop-it-v6-test'");
+
+        // V7 visitor_simulation_controls invariants (constraints, revision non-negative, clean delete)
+        jdbcTemplate.update(
+                "INSERT INTO visitor_simulation_controls "
+                        + "(session_id, session_token_hash, control_revision, timezone, latitude_deg, longitude_deg, location_label, simulation_mode, season, day_of_year, local_date, weather_condition, time_of_day_minutes, campus_lighting_mode, campus_lighting_dim_pct, zone_overrides_json, expires_at, updated_at) "
+                        + "VALUES ('vsc-it-01', '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', 1, 'America/New_York', 40.0, -74.0, 'New York, USA', 'EXPLORE', 'WINTER', 355, CURRENT_DATE, 'SNOW', 720, 'AUTO', 100.00, '{}', CURRENT_TIMESTAMP + INTERVAL '2 hours', CURRENT_TIMESTAMP)");
+        assertThatThrownBy(() -> jdbcTemplate.update(
+                "INSERT INTO visitor_simulation_controls "
+                        + "(session_id, session_token_hash, control_revision, timezone, latitude_deg, longitude_deg, location_label, simulation_mode, season, day_of_year, local_date, weather_condition, time_of_day_minutes, campus_lighting_mode, campus_lighting_dim_pct, zone_overrides_json, expires_at, updated_at) "
+                        + "VALUES ('vsc-it-bad-rev', NULL, -1, 'America/New_York', 40.0, -74.0, 'Bad', 'EXPLORE', 'WINTER', 355, CURRENT_DATE, 'CLEAR', 720, 'AUTO', 100.00, '{}', CURRENT_TIMESTAMP + INTERVAL '2 hours', CURRENT_TIMESTAMP)"))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        jdbcTemplate.update("DELETE FROM visitor_simulation_controls WHERE session_id = 'vsc-it-01'");
 
         if (evidenceFilePath != null && !evidenceFilePath.isBlank()) {
             Map<String, Object> evidence = new LinkedHashMap<>();

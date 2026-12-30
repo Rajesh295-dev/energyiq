@@ -1,8 +1,16 @@
 package com.energyiq.core.ai;
 
+import com.energyiq.core.ai.AiIntelligenceDtos.AnomalyRequestDto;
+import com.energyiq.core.ai.AiIntelligenceDtos.ForecastRequestDto;
+import com.energyiq.core.ai.AiIntelligenceDtos.OptimizationRequestDto;
 import com.energyiq.core.security.VisitorSessionAuthService;
+import com.energyiq.core.simulation.CampusSimulationService;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.validation.Valid;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -19,43 +27,68 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/ai")
 public class AiIntelligenceController {
+    private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {};
 
     private final AiEngineClient aiEngineClient;
     private final AdvisorProposalService proposalService;
     private final VisitorSessionAuthService sessionAuthService;
+    private final ObjectMapper objectMapper;
+    private final CampusSimulationService simulationService;
 
     public AiIntelligenceController(
             AiEngineClient aiEngineClient,
             AdvisorProposalService proposalService,
             VisitorSessionAuthService sessionAuthService
     ) {
+        this(aiEngineClient, proposalService, sessionAuthService, new ObjectMapper().findAndRegisterModules(), null);
+    }
+
+    @Autowired
+    public AiIntelligenceController(
+            AiEngineClient aiEngineClient,
+            AdvisorProposalService proposalService,
+            VisitorSessionAuthService sessionAuthService,
+            ObjectMapper objectMapper,
+            CampusSimulationService simulationService
+    ) {
         this.aiEngineClient = aiEngineClient;
         this.proposalService = proposalService;
         this.sessionAuthService = sessionAuthService;
+        this.objectMapper = objectMapper;
+        this.simulationService = simulationService;
     }
 
     @PostMapping("/forecast")
-    public Map<String, Object> forecast(@RequestBody Map<String, Object> request) {
-        if (request == null || request.isEmpty()) {
-            throw new IllegalArgumentException("Forecast request body is required.");
-        }
-        return aiEngineClient.forecast(request);
+    public Map<String, Object> forecast(
+            @Valid @RequestBody ForecastRequestDto request,
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionId,
+            @RequestHeader(value = VisitorSessionAuthService.SESSION_TOKEN_HEADER, required = false)
+            String sessionToken
+    ) {
+        sessionAuthService.verifyAccessIfRegistered(sessionId, sessionToken, "ai_forecast");
+        return aiEngineClient.forecast(objectMapper.convertValue(request, MAP_TYPE));
     }
 
     @PostMapping("/anomalies")
-    public Map<String, Object> detectAnomalies(@RequestBody Map<String, Object> request) {
-        if (request == null || request.isEmpty()) {
-            throw new IllegalArgumentException("Anomaly detection request body is required.");
-        }
-        return aiEngineClient.detectAnomalies(request);
+    public Map<String, Object> detectAnomalies(
+            @Valid @RequestBody AnomalyRequestDto request,
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionId,
+            @RequestHeader(value = VisitorSessionAuthService.SESSION_TOKEN_HEADER, required = false)
+            String sessionToken
+    ) {
+        sessionAuthService.verifyAccessIfRegistered(sessionId, sessionToken, "ai_anomalies");
+        return aiEngineClient.detectAnomalies(objectMapper.convertValue(request, MAP_TYPE));
     }
 
     @PostMapping("/optimize")
-    public Map<String, Object> optimize(@RequestBody Map<String, Object> request) {
-        if (request == null || request.isEmpty()) {
-            throw new IllegalArgumentException("Optimization request body is required.");
-        }
-        return aiEngineClient.optimize(request);
+    public Map<String, Object> optimize(
+            @Valid @RequestBody OptimizationRequestDto request,
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionId,
+            @RequestHeader(value = VisitorSessionAuthService.SESSION_TOKEN_HEADER, required = false)
+            String sessionToken
+    ) {
+        sessionAuthService.verifyAccessIfRegistered(sessionId, sessionToken, "ai_optimize");
+        return aiEngineClient.optimize(objectMapper.convertValue(request, MAP_TYPE));
     }
 
     @GetMapping("/tools")
@@ -79,6 +112,22 @@ public class AiIntelligenceController {
         Map<String, Object> scoped = new LinkedHashMap<>(request);
         if (sessionId != null && !sessionId.isBlank()) {
             scoped.put("sessionId", sessionId);
+            if (simulationService != null) {
+                var fc = simulationService.getAdvisorForecastContext(sessionId);
+                Map<String, Object> ctx = scoped.get("context") instanceof Map<?, ?> existingCtx
+                        ? new LinkedHashMap<>((Map<String, Object>) existingCtx)
+                        : new LinkedHashMap<>();
+                ctx.put("simulatedLocalDate", fc.simulatedLocalDate());
+                ctx.put("timezone", fc.timezone());
+                ctx.put("timeOfDayMinutes", fc.timeOfDayMinutes());
+                ctx.put("recentDemandKw", fc.recentDemandKw());
+                ctx.put("recentDemandTimestamps", fc.recentDemandTimestamps());
+                ctx.put("historyTimestepMinutes", fc.historyTimestepMinutes());
+                if (fc.historyInvalidatedReason() != null) {
+                    ctx.put("historyInvalidatedReason", fc.historyInvalidatedReason());
+                }
+                scoped.put("context", ctx);
+            }
         }
 
         Map<String, Object> response = new LinkedHashMap<>(aiEngineClient.advisorChat(scoped));

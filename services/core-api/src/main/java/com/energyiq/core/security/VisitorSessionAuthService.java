@@ -193,6 +193,33 @@ public class VisitorSessionAuthService {
         return true;
     }
 
+    /**
+     * Returns the SHA-256 hash of a registered, unexpired session credential (internal Java use only).
+     */
+    public String getRegisteredTokenHash(String sessionId) {
+        if (sessionId == null || sessionId.isBlank()) {
+            return null;
+        }
+        SessionRecord record = sessions.get(sessionId);
+        if (record == null || record.isExpired(Instant.now())) {
+            return null;
+        }
+        return record.tokenHash();
+    }
+
+    /**
+     * Returns the expiration timestamp of a registered session, or a default TTL from now when unregistered.
+     */
+    public Instant getSessionExpiresAtOrDefault(String sessionId) {
+        if (sessionId != null && !sessionId.isBlank()) {
+            SessionRecord record = sessions.get(sessionId);
+            if (record != null && !record.isExpired(Instant.now())) {
+                return record.expiresAt();
+            }
+        }
+        return Instant.now().plus(SESSION_TTL);
+    }
+
     public void expireForTest(String sessionId) {
         SessionRecord record = sessions.get(sessionId);
         if (record != null) {

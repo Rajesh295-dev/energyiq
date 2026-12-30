@@ -1,0 +1,281 @@
+{
+  "schemaVersion": "2.0.0",
+  "modelVersion": "phase4-v2.0.0",
+  "generatedAt": "2026-12-26T05:16:46.956163+00:00",
+  "datasetManifest": {
+    "datasetVersion": "campus_year_v2",
+    "provenance": "SIMULATED",
+    "generatedAt": "2026-12-26T05:13:52.015192Z",
+    "generatedBy": "AuthoritativePhysicsExporterTest (Java core-api + Flyway V1-V7 H2 PG-mode)",
+    "seed": 42,
+    "totalRows": 35040,
+    "timestepMinutes": 15,
+    "buildingCount": 8,
+    "lightingZoneCount": 20,
+    "nonLightingRatedKwSum": 3564.2,
+    "buildingLightingRatedKwSum": 785.8,
+    "outdoorLightingRatedKwSum": 55.44,
+    "fileName": "campus_year_v2.csv.gz",
+    "fileBytes": 1232152,
+    "datasetSha256": "7293ca994a35203929f8ae75b9f8d738f83649c11cef4846687f9680a8627ad4",
+    "maxEnergyBalanceDriftKw": 0.0,
+    "negativeSolarCount": 0,
+    "nighttimeSolarNonzeroCount": 0,
+    "tariffProfileId": "tariff-campus-java-v1",
+    "isVerifiedUtilityTariff": false
+  },
+  "split": {
+    "trainRows": 23328,
+    "valRows": 5856,
+    "testRows": 5856
+  },
+  "demandEvaluation": {
+    "histGradientBoosting": {
+      "maeKw": 66.555,
+      "rmseKw": 85.109
+    },
+    "seasonalNaive": {
+      "maeKw": 116.168,
+      "rmseKw": 159.595
+    },
+    "persistence1h": {
+      "maeKw": 181.111,
+      "rmseKw": 256.156
+    },
+    "ridge": {
+      "maeKw": 103.112,
+      "rmseKw": 133.512
+    },
+    "p10p90CoveragePct": 72.76
+  },
+  "solarEvaluation": {
+    "histGradientBoosting": {
+      "maeKw": 2.644,
+      "rmseKw": 5.753
+    },
+    "seasonalNaive": {
+      "maeKw": 55.845,
+      "rmseKw": 120.761
+    },
+    "ridge": {
+      "maeKw": 25.266,
+      "rmseKw": 48.674
+    },
+    "daytimeP10p90CoveragePct": 82.61
+  },
+  "seasonalBacktest": [
+    {
+      "fold": "SUMMER_FOLD",
+      "trainDays": "1-151",
+      "evalDays": "152-212",
+      "trainRows": 14496,
+      "evalRows": 5856,
+      "hgb": {
+        "maeKw": 66.059,
+        "rmseKw": 90.066
+      },
+      "seasonalNaive24h": {
+        "maeKw": 128.623,
+        "rmseKw": 181.211
+      }
+    },
+    {
+      "fold": "LATE_SUMMER_FOLD",
+      "trainDays": "1-212",
+      "evalDays": "213-273",
+      "trainRows": 20352,
+      "evalRows": 5856,
+      "hgb": {
+        "maeKw": 53.725,
+        "rmseKw": 70.075
+      },
+      "seasonalNaive24h": {
+        "maeKw": 126.258,
+        "rmseKw": 179.17
+      }
+    },
+    {
+      "fold": "FALL_FOLD",
+      "trainDays": "1-243",
+      "evalDays": "244-304",
+      "trainRows": 23328,
+      "evalRows": 5856,
+      "hgb": {
+        "maeKw": 58.161,
+        "rmseKw": 79.833
+      },
+      "seasonalNaive24h": {
+        "maeKw": 113.969,
+        "rmseKw": 165.747
+      }
+    }
+  ],
+  "anomalyAblation": {
+    "faultEventsTotal": 44,
+    "faultSamplesTotal": 326,
+    "normalSamplesTotal": 5530,
+    "detectors": {
+      "zScoreOnly3p5": {
+        "sampleLevel": {
+          "truePositives": 147,
+          "falsePositives": 39,
+          "falseNegatives": 179,
+          "precision": 0.7903,
+          "recall": 0.4509,
+          "f1": 0.5742,
+          "falsePositiveRate": 0.0071
+        },
+        "eventLevel": {
+          "eventsTotal": 44,
+          "eventsDetected": 41,
+          "eventRecall": 0.9318,
+          "meanDetectionDelaySteps": 2.29,
+          "meanDetectionDelayMinutes": 34.4
+        },
+        "byFaultClass": {
+          "ISOLATED_SPIKE": {
+            "eventsTotal": 24,
+            "eventsDetected": 23,
+            "eventRecall": 0.9583,
+            "sampleRecall": 0.9583,
+            "meanDetectionDelaySteps": 0.0,
+            "meanDetectionDelayMinutes": 0.0
+          },
+          "SUSTAINED_DRIFT": {
+            "eventsTotal": 8,
+            "eventsDetected": 8,
+            "eventRecall": 1.0,
+            "sampleRecall": 0.592,
+            "meanDetectionDelaySteps": 1.0,
+            "meanDetectionDelayMinutes": 15.0
+          },
+          "STUCK_SENSOR": {
+            "eventsTotal": 6,
+            "eventsDetected": 5,
+            "eventRecall": 0.8333,
+            "sampleRecall": 0.4444,
+            "meanDetectionDelaySteps": 5.0,
+            "meanDetectionDelayMinutes": 75.0
+          },
+          "GRADUAL_RAMP": {
+            "eventsTotal": 6,
+            "eventsDetected": 5,
+            "eventRecall": 0.8333,
+            "sampleRecall": 0.1458,
+            "meanDetectionDelaySteps": 12.2,
+            "meanDetectionDelayMinutes": 183.0
+          }
+        }
+      },
+      "isolationForestOnly": {
+        "sampleLevel": {
+          "truePositives": 123,
+          "falsePositives": 40,
+          "falseNegatives": 203,
+          "precision": 0.7546,
+          "recall": 0.3773,
+          "f1": 0.5031,
+          "falsePositiveRate": 0.0072
+        },
+        "eventLevel": {
+          "eventsTotal": 44,
+          "eventsDetected": 41,
+          "eventRecall": 0.9318,
+          "meanDetectionDelaySteps": 3.2,
+          "meanDetectionDelayMinutes": 47.9
+        },
+        "byFaultClass": {
+          "ISOLATED_SPIKE": {
+            "eventsTotal": 24,
+            "eventsDetected": 23,
+            "eventRecall": 0.9583,
+            "sampleRecall": 0.9583,
+            "meanDetectionDelaySteps": 0.0,
+            "meanDetectionDelayMinutes": 0.0
+          },
+          "SUSTAINED_DRIFT": {
+            "eventsTotal": 8,
+            "eventsDetected": 8,
+            "eventRecall": 1.0,
+            "sampleRecall": 0.464,
+            "meanDetectionDelaySteps": 4.38,
+            "meanDetectionDelayMinutes": 65.6
+          },
+          "STUCK_SENSOR": {
+            "eventsTotal": 6,
+            "eventsDetected": 5,
+            "eventRecall": 0.8333,
+            "sampleRecall": 0.3827,
+            "meanDetectionDelaySteps": 6.8,
+            "meanDetectionDelayMinutes": 102.0
+          },
+          "GRADUAL_RAMP": {
+            "eventsTotal": 6,
+            "eventsDetected": 5,
+            "eventRecall": 0.8333,
+            "sampleRecall": 0.1146,
+            "meanDetectionDelaySteps": 12.4,
+            "meanDetectionDelayMinutes": 186.0
+          }
+        }
+      },
+      "combinedIfAndZ3p5": {
+        "sampleLevel": {
+          "truePositives": 123,
+          "falsePositives": 22,
+          "falseNegatives": 203,
+          "precision": 0.8483,
+          "recall": 0.3773,
+          "f1": 0.5223,
+          "falsePositiveRate": 0.004
+        },
+        "eventLevel": {
+          "eventsTotal": 44,
+          "eventsDetected": 41,
+          "eventRecall": 0.9318,
+          "meanDetectionDelaySteps": 3.2,
+          "meanDetectionDelayMinutes": 47.9
+        },
+        "byFaultClass": {
+          "ISOLATED_SPIKE": {
+            "eventsTotal": 24,
+            "eventsDetected": 23,
+            "eventRecall": 0.9583,
+            "sampleRecall": 0.9583,
+            "meanDetectionDelaySteps": 0.0,
+            "meanDetectionDelayMinutes": 0.0
+          },
+          "SUSTAINED_DRIFT": {
+            "eventsTotal": 8,
+            "eventsDetected": 8,
+            "eventRecall": 1.0,
+            "sampleRecall": 0.464,
+            "meanDetectionDelaySteps": 4.38,
+            "meanDetectionDelayMinutes": 65.6
+          },
+          "STUCK_SENSOR": {
+            "eventsTotal": 6,
+            "eventsDetected": 5,
+            "eventRecall": 0.8333,
+            "sampleRecall": 0.3827,
+            "meanDetectionDelaySteps": 6.8,
+            "meanDetectionDelayMinutes": 102.0
+          },
+          "GRADUAL_RAMP": {
+            "eventsTotal": 6,
+            "eventsDetected": 5,
+            "eventRecall": 0.8333,
+            "sampleRecall": 0.1146,
+            "meanDetectionDelaySteps": 12.4,
+            "meanDetectionDelayMinutes": 186.0
+          }
+        }
+      }
+    }
+  },
+  "notes": [
+    "All metrics are computed strictly on synthetic SIMULATED campus data exported from Java core-api (Flyway V1-V7).",
+    "Holdout Days 305-365 were never used for hyperparameter tuning, residual scaling, or threshold selection.",
+    "Historical phase4-v1.0.0 artifacts are preserved untouched under models_archive/phase4-v1.0.0/."
+  ]
+}

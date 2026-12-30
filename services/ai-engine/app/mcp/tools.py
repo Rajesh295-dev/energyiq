@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any, Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, Field
 
@@ -60,6 +61,34 @@ class CampusStateContext(BaseModel):
     evHubAOccupancyPct: float = Field(default=58.0, ge=0.0, le=100.0)
     evHubBOccupancyPct: float = Field(default=44.0, ge=0.0, le=100.0)
     simulationMode: Literal["LIVE", "EXPLORE"] = "LIVE"
+    simulatedLocalDate: str | None = None
+    timezone: str = "America/New_York"
+    recentDemandKw: list[float] = Field(default_factory=list, max_length=672)
+    recentDemandTimestamps: list[str] = Field(default_factory=list, max_length=672)
+    historyTimestepMinutes: int = Field(default=60, ge=15, le=60)
+    historyInvalidatedReason: str | None = None
+
+
+def _resolve_simulated_start_ts(
+    ctx: CampusStateContext, minute_zero: bool = True
+) -> tuple[datetime, str]:
+    """Resolves explicit simulated local date/time/tz (never wall-clock date when supplied)."""
+    try:
+        tz = ZoneInfo(ctx.timezone)
+        tz_label = ctx.timezone
+    except (ZoneInfoNotFoundError, KeyError, ValueError):
+        tz = UTC
+        tz_label = "UTC"
+    if ctx.simulatedLocalDate:
+        try:
+            sim_date = date.fromisoformat(ctx.simulatedLocalDate)
+        except ValueError:
+            sim_date = datetime.now(tz).date()
+    else:
+        sim_date = datetime.now(tz).date()
+    hh = ctx.timeOfDayMinutes // 60
+    mm = 0 if minute_zero else (ctx.timeOfDayMinutes % 60)
+    return datetime(sim_date.year, sim_date.month, sim_date.day, hh, mm, tzinfo=tz), tz_label
 
 
 def get_mcp_tool_manifest() -> dict[str, Any]:
@@ -302,12 +331,16 @@ class BoundedToolExecutor:
         horizon = int(args.get("horizonHours", 24))
         horizon = max(1, min(48, horizon))
         svc = get_intelligence_service()
-        start_ts = datetime.now(UTC).replace(
-            hour=self.context.timeOfDayMinutes // 60,
-            minute=0,
-            second=0,
-            microsecond=0,
+        start_ts, tz_label = _resolve_simulated_start_ts(self.context, minute_zero=True)
+        # Prefer bounded causal demand history; flag cold start transparently when < 24h.
+        causal_history = [v for v in self.context.recentDemandKw if v >= 0.0]
+        is_cold_start = len(causal_history) < 24
+        cold_reason = (
+            self.context.historyInvalidatedReason or "INSUFFICIENT_CAUSAL_HISTORY"
+            if is_cold_start
+            else None
         )
+        req_history = causal_history if causal_history else [self.context.campusTotalDemandKw]
         req = ForecastRequest(
             target="DEMAND",
             horizonHours=horizon,
@@ -316,7 +349,7 @@ class BoundedToolExecutor:
             weatherCondition=self.context.weatherCondition,
             startTimestamp=start_ts,
             outdoorTempC=self.context.outdoorTempC,
-            recentDemandKw=[self.context.campusTotalDemandKw],
+            recentDemandKw=req_history,
         )
         res = svc.forecast(req)
         peak_pt = max(res.points, key=lambda p: p.valueKw)
@@ -328,15 +361,22 @@ class BoundedToolExecutor:
             "peakKw": peak_pt.valueKw,
             "peakAt": peak_pt.timestamp,
             "minKw": min_pt.valueKw,
+            "simulatedLocalTime": start_ts.isoformat(),
+            "timezone": tz_label,
+            "isColdStart": is_cold_start,
+            "coldStartReason": cold_reason,
+            "causalHistoryCount": len(causal_history),
             "metrics": res.metrics,
             "intervalCoverageNote": (
                 "Historical holdout P10-P90 coverage; not guaranteed for individual future points."
             ),
             "points": [p.model_dump() for p in res.points],
         }
+        cs_note = " (cold-start estimate: <24h causal history)" if is_cold_start else ""
         summary = (
-            f"Demand peaks at {peak_pt.valueKw:.1f} kW ({peak_pt.timestamp[11:16]} UTC) "
-            f"over next {horizon}h (model MAE {res.metrics.get('maeKw', 0):.1f} kW vs "
+            f"Demand peaks at {peak_pt.valueKw:.1f} kW "
+            f"({peak_pt.timestamp[11:16]} simulated {tz_label}) "
+            f"over next {horizon}h{cs_note} (model MAE {res.metrics.get('maeKw', 0):.1f} kW vs "
             f"baseline {res.metrics.get('baselineMaeKw', 0):.1f} kW)."
         )
         return data, "PREDICTED", summary
@@ -345,12 +385,7 @@ class BoundedToolExecutor:
         horizon = int(args.get("horizonHours", 24))
         horizon = max(1, min(48, horizon))
         svc = get_intelligence_service()
-        start_ts = datetime.now(UTC).replace(
-            hour=self.context.timeOfDayMinutes // 60,
-            minute=0,
-            second=0,
-            microsecond=0,
-        )
+        start_ts, tz_label = _resolve_simulated_start_ts(self.context, minute_zero=True)
         req = ForecastRequest(
             target="SOLAR",
             horizonHours=horizon,
@@ -370,6 +405,9 @@ class BoundedToolExecutor:
             "peakKw": peak_pt.valueKw,
             "peakAt": peak_pt.timestamp,
             "totalEnergyKwh": total_kwh,
+            "simulatedLocalTime": start_ts.isoformat(),
+            "timezone": tz_label,
+            "isColdStart": False,
             "metrics": res.metrics,
             "intervalCoverageNote": (
                 "Historical holdout daytime P10-P90 coverage; not guaranteed per point."
@@ -378,7 +416,8 @@ class BoundedToolExecutor:
         }
         summary = (
             f"Solar PV peaks at {peak_pt.valueKw:.1f} kW "
-            f"({total_kwh:.1f} kWh total over {horizon}h; weather={self.context.weatherCondition})."
+            f"({total_kwh:.1f} kWh total over {horizon}h simulated {tz_label}; "
+            f"weather={self.context.weatherCondition})."
         )
         return data, "PREDICTED", summary
 

@@ -1,0 +1,484 @@
+{
+  "schemaVersion": "2.1.0",
+  "generatedAt": "2026-12-26T05:16:55.536615+00:00",
+  "modelVersion": "phase4-v2.0.0",
+  "datasetVersion": "campus_year_v2",
+  "datasetSha256": "7293ca994a35203929f8ae75b9f8d738f83649c11cef4846687f9680a8627ad4",
+  "provenance": "OPTIMIZED_RECOMMENDATION",
+  "defaultTariffProfile": {
+    "profileId": "tariff-campus-java-v1",
+    "classification": "SIMULATED_CAMPUS_DEFAULT",
+    "isVerifiedUtilityTariff": false,
+    "applySeasonFactor": true,
+    "offPeakUsdPerKwh": 0.09,
+    "midPeakUsdPerKwh": 0.15,
+    "onPeakUsdPerKwh": 0.26,
+    "onPeakHours": [
+      14,
+      15,
+      16,
+      17,
+      18,
+      19
+    ],
+    "modeledDemandChargeUsdPerKwDay": 0.4
+  },
+  "historicalTariffProfile": {
+    "profileId": "tariff-spec007-historical-v1",
+    "classification": "SIMULATED_HISTORICAL_SPEC007",
+    "isVerifiedUtilityTariff": false,
+    "applySeasonFactor": false,
+    "offPeakUsdPerKwh": 0.1,
+    "midPeakUsdPerKwh": 0.16,
+    "onPeakUsdPerKwh": 0.28,
+    "onPeakHours": [
+      16,
+      17,
+      18,
+      19
+    ],
+    "modeledDemandChargeUsdPerKwDay": 0.4
+  },
+  "scenarios": [
+    {
+      "scenarioId": "heldout_fall_clear",
+      "dayOfYear": 305,
+      "dateUtc": "2026-11-01",
+      "season": "FALL",
+      "weatherCondition": "CLEAR",
+      "gridCapacityKw": 5000.0,
+      "evHubATargetKwh": 1800.0,
+      "evHubBTargetKwh": 1100.0,
+      "tariffProfileId": "tariff-campus-java-v1",
+      "baselineRealized": {
+        "realizedEnergyCostCurrency": 9638.24,
+        "realizedDemandChargeCurrency": 1398.64,
+        "realizedTotalCostCurrency": 11036.88,
+        "realizedPeakDemandKw": 3496.61,
+        "realizedGridViolations": 0
+      },
+      "deterministicOpt": {
+        "status": "OPTIMAL",
+        "solveTimeMs": 28,
+        "constraintViolations": 0,
+        "baseDemandMaeKw": 116.17,
+        "realizedEnergyCostCurrency": 9279.71,
+        "realizedDemandChargeCurrency": 1307.99,
+        "realizedTotalCostCurrency": 10587.69,
+        "realizedPeakDemandKw": 3269.96,
+        "realizedGridViolations": 0
+      },
+      "mlForecastOpt": {
+        "status": "OPTIMAL",
+        "solveTimeMs": 755,
+        "constraintViolations": 0,
+        "modelVersion": "phase4-v2.0.0",
+        "isColdStart": false,
+        "baseDemandMaeKw": 405.65,
+        "realizedEnergyCostCurrency": 9256.51,
+        "realizedDemandChargeCurrency": 1293.37,
+        "realizedTotalCostCurrency": 10549.88,
+        "realizedPeakDemandKw": 3233.42,
+        "realizedGridViolations": 0
+      },
+      "perfectInfoOracle": {
+        "status": "OPTIMAL",
+        "solveTimeMs": 6,
+        "constraintViolations": 0,
+        "realizedEnergyCostCurrency": 9282.36,
+        "realizedDemandChargeCurrency": 1134.71,
+        "realizedTotalCostCurrency": 10417.07,
+        "realizedPeakDemandKw": 2836.78,
+        "realizedGridViolations": 0
+      },
+      "historicalTariffSensitivity": {
+        "tariffProfileId": "tariff-spec007-historical-v1",
+        "deterministicOptStatus": "OPTIMAL",
+        "realizedEnergyCostCurrency": 9506.45,
+        "realizedDemandChargeCurrency": 1307.99,
+        "realizedTotalCostCurrency": 10814.43,
+        "realizedPeakDemandKw": 3269.96,
+        "realizedGridViolations": 0
+      },
+      "oracleLowerBoundValid": true
+    },
+    {
+      "scenarioId": "heldout_fall_rain",
+      "dayOfYear": 310,
+      "dateUtc": "2026-11-06",
+      "season": "FALL",
+      "weatherCondition": "RAIN",
+      "gridCapacityKw": 5000.0,
+      "evHubATargetKwh": 1800.0,
+      "evHubBTargetKwh": 1100.0,
+      "tariffProfileId": "tariff-campus-java-v1",
+      "baselineRealized": {
+        "realizedEnergyCostCurrency": 11216.16,
+        "realizedDemandChargeCurrency": 1422.76,
+        "realizedTotalCostCurrency": 12638.93,
+        "realizedPeakDemandKw": 3556.9,
+        "realizedGridViolations": 0
+      },
+      "deterministicOpt": {
+        "status": "OPTIMAL",
+        "solveTimeMs": 5,
+        "constraintViolations": 0,
+        "baseDemandMaeKw": 30.91,
+        "realizedEnergyCostCurrency": 10830.95,
+        "realizedDemandChargeCurrency": 1341.4,
+        "realizedTotalCostCurrency": 12172.35,
+        "realizedPeakDemandKw": 3353.5,
+        "realizedGridViolations": 0
+      },
+      "mlForecastOpt": {
+        "status": "OPTIMAL",
+        "solveTimeMs": 706,
+        "constraintViolations": 0,
+        "modelVersion": "phase4-v2.0.0",
+        "isColdStart": false,
+        "baseDemandMaeKw": 367.12,
+        "realizedEnergyCostCurrency": 10830.95,
+        "realizedDemandChargeCurrency": 1376.88,
+        "realizedTotalCostCurrency": 12207.83,
+        "realizedPeakDemandKw": 3442.2,
+        "realizedGridViolations": 0
+      },
+      "perfectInfoOracle": {
+        "status": "OPTIMAL",
+        "solveTimeMs": 5,
+        "constraintViolations": 0,
+        "realizedEnergyCostCurrency": 10830.95,
+        "realizedDemandChargeCurrency": 1307.72,
+        "realizedTotalCostCurrency": 12138.66,
+        "realizedPeakDemandKw": 3269.29,
+        "realizedGridViolations": 0
+      },
+      "historicalTariffSensitivity": {
+        "tariffProfileId": "tariff-spec007-historical-v1",
+        "deterministicOptStatus": "OPTIMAL",
+        "realizedEnergyCostCurrency": 10973.73,
+        "realizedDemandChargeCurrency": 1320.06,
+        "realizedTotalCostCurrency": 12293.79,
+        "realizedPeakDemandKw": 3300.15,
+        "realizedGridViolations": 0
+      },
+      "oracleLowerBoundValid": true
+    },
+    {
+      "scenarioId": "heldout_winter_clear",
+      "dayOfYear": 335,
+      "dateUtc": "2026-12-01",
+      "season": "WINTER",
+      "weatherCondition": "CLEAR",
+      "gridCapacityKw": 5000.0,
+      "evHubATargetKwh": 1800.0,
+      "evHubBTargetKwh": 1100.0,
+      "tariffProfileId": "tariff-campus-java-v1",
+      "baselineRealized": {
+        "realizedEnergyCostCurrency": 11919.95,
+        "realizedDemandChargeCurrency": 1483.39,
+        "realizedTotalCostCurrency": 13403.34,
+        "realizedPeakDemandKw": 3708.49,
+        "realizedGridViolations": 0
+      },
+      "deterministicOpt": {
+        "status": "OPTIMAL",
+        "solveTimeMs": 5,
+        "constraintViolations": 0,
+        "baseDemandMaeKw": 32.76,
+        "realizedEnergyCostCurrency": 11535.11,
+        "realizedDemandChargeCurrency": 1348.7,
+        "realizedTotalCostCurrency": 12883.81,
+        "realizedPeakDemandKw": 3371.76,
+        "realizedGridViolations": 0
+      },
+      "mlForecastOpt": {
+        "status": "OPTIMAL",
+        "solveTimeMs": 590,
+        "constraintViolations": 0,
+        "modelVersion": "phase4-v2.0.0",
+        "isColdStart": false,
+        "baseDemandMaeKw": 352.05,
+        "realizedEnergyCostCurrency": 11524.34,
+        "realizedDemandChargeCurrency": 1387.28,
+        "realizedTotalCostCurrency": 12911.62,
+        "realizedPeakDemandKw": 3468.21,
+        "realizedGridViolations": 0
+      },
+      "perfectInfoOracle": {
+        "status": "OPTIMAL",
+        "solveTimeMs": 5,
+        "constraintViolations": 0,
+        "realizedEnergyCostCurrency": 11538.2,
+        "realizedDemandChargeCurrency": 1293.98,
+        "realizedTotalCostCurrency": 12832.18,
+        "realizedPeakDemandKw": 3234.96,
+        "realizedGridViolations": 0
+      },
+      "historicalTariffSensitivity": {
+        "tariffProfileId": "tariff-spec007-historical-v1",
+        "deterministicOptStatus": "OPTIMAL",
+        "realizedEnergyCostCurrency": 11179.01,
+        "realizedDemandChargeCurrency": 1289.67,
+        "realizedTotalCostCurrency": 12468.68,
+        "realizedPeakDemandKw": 3224.18,
+        "realizedGridViolations": 0
+      },
+      "oracleLowerBoundValid": true
+    },
+    {
+      "scenarioId": "heldout_winter_snow",
+      "dayOfYear": 347,
+      "dateUtc": "2026-12-13",
+      "season": "WINTER",
+      "weatherCondition": "SNOW",
+      "gridCapacityKw": 5000.0,
+      "evHubATargetKwh": 1800.0,
+      "evHubBTargetKwh": 1100.0,
+      "tariffProfileId": "tariff-campus-java-v1",
+      "baselineRealized": {
+        "realizedEnergyCostCurrency": 12631.9,
+        "realizedDemandChargeCurrency": 1506.9,
+        "realizedTotalCostCurrency": 14138.8,
+        "realizedPeakDemandKw": 3767.25,
+        "realizedGridViolations": 0
+      },
+      "deterministicOpt": {
+        "status": "OPTIMAL",
+        "solveTimeMs": 5,
+        "constraintViolations": 0,
+        "baseDemandMaeKw": 58.6,
+        "realizedEnergyCostCurrency": 12228.79,
+        "realizedDemandChargeCurrency": 1406.92,
+        "realizedTotalCostCurrency": 13635.71,
+        "realizedPeakDemandKw": 3517.3,
+        "realizedGridViolations": 0
+      },
+      "mlForecastOpt": {
+        "status": "OPTIMAL",
+        "solveTimeMs": 656,
+        "constraintViolations": 0,
+        "modelVersion": "phase4-v2.0.0",
+        "isColdStart": false,
+        "baseDemandMaeKw": 451.83,
+        "realizedEnergyCostCurrency": 12228.79,
+        "realizedDemandChargeCurrency": 1460.27,
+        "realizedTotalCostCurrency": 13689.06,
+        "realizedPeakDemandKw": 3650.68,
+        "realizedGridViolations": 0
+      },
+      "perfectInfoOracle": {
+        "status": "OPTIMAL",
+        "solveTimeMs": 5,
+        "constraintViolations": 0,
+        "realizedEnergyCostCurrency": 12228.79,
+        "realizedDemandChargeCurrency": 1388.62,
+        "realizedTotalCostCurrency": 13617.41,
+        "realizedPeakDemandKw": 3471.55,
+        "realizedGridViolations": 0
+      },
+      "historicalTariffSensitivity": {
+        "tariffProfileId": "tariff-spec007-historical-v1",
+        "deterministicOptStatus": "OPTIMAL",
+        "realizedEnergyCostCurrency": 11778.11,
+        "realizedDemandChargeCurrency": 1386.55,
+        "realizedTotalCostCurrency": 13164.66,
+        "realizedPeakDemandKw": 3466.38,
+        "realizedGridViolations": 0
+      },
+      "oracleLowerBoundValid": true
+    },
+    {
+      "scenarioId": "heldout_high_ev",
+      "dayOfYear": 335,
+      "dateUtc": "2026-12-01",
+      "season": "WINTER",
+      "weatherCondition": "CLEAR",
+      "gridCapacityKw": 5000.0,
+      "evHubATargetKwh": 3000.0,
+      "evHubBTargetKwh": 2000.0,
+      "tariffProfileId": "tariff-campus-java-v1",
+      "baselineRealized": {
+        "realizedEnergyCostCurrency": 12295.97,
+        "realizedDemandChargeCurrency": 1533.74,
+        "realizedTotalCostCurrency": 13829.71,
+        "realizedPeakDemandKw": 3834.36,
+        "realizedGridViolations": 0
+      },
+      "deterministicOpt": {
+        "status": "OPTIMAL",
+        "solveTimeMs": 5,
+        "constraintViolations": 0,
+        "baseDemandMaeKw": 32.76,
+        "realizedEnergyCostCurrency": 11870.7,
+        "realizedDemandChargeCurrency": 1366.63,
+        "realizedTotalCostCurrency": 13237.33,
+        "realizedPeakDemandKw": 3416.59,
+        "realizedGridViolations": 0
+      },
+      "mlForecastOpt": {
+        "status": "OPTIMAL",
+        "solveTimeMs": 602,
+        "constraintViolations": 0,
+        "modelVersion": "phase4-v2.0.0",
+        "isColdStart": false,
+        "baseDemandMaeKw": 352.05,
+        "realizedEnergyCostCurrency": 11810.59,
+        "realizedDemandChargeCurrency": 1462.41,
+        "realizedTotalCostCurrency": 13273.0,
+        "realizedPeakDemandKw": 3656.04,
+        "realizedGridViolations": 0
+      },
+      "perfectInfoOracle": {
+        "status": "OPTIMAL",
+        "solveTimeMs": 6,
+        "constraintViolations": 0,
+        "realizedEnergyCostCurrency": 11866.54,
+        "realizedDemandChargeCurrency": 1326.28,
+        "realizedTotalCostCurrency": 13192.82,
+        "realizedPeakDemandKw": 3315.7,
+        "realizedGridViolations": 0
+      },
+      "historicalTariffSensitivity": {
+        "tariffProfileId": "tariff-spec007-historical-v1",
+        "deterministicOptStatus": "OPTIMAL",
+        "realizedEnergyCostCurrency": 11461.14,
+        "realizedDemandChargeCurrency": 1315.79,
+        "realizedTotalCostCurrency": 12776.93,
+        "realizedPeakDemandKw": 3289.48,
+        "realizedGridViolations": 0
+      },
+      "oracleLowerBoundValid": true
+    },
+    {
+      "scenarioId": "heldout_grid_stress",
+      "dayOfYear": 347,
+      "dateUtc": "2026-12-13",
+      "season": "WINTER",
+      "weatherCondition": "SNOW",
+      "gridCapacityKw": 4200.0,
+      "evHubATargetKwh": 1800.0,
+      "evHubBTargetKwh": 1100.0,
+      "tariffProfileId": "tariff-campus-java-v1",
+      "baselineRealized": {
+        "realizedEnergyCostCurrency": 12631.9,
+        "realizedDemandChargeCurrency": 1506.9,
+        "realizedTotalCostCurrency": 14138.8,
+        "realizedPeakDemandKw": 3767.25,
+        "realizedGridViolations": 0
+      },
+      "deterministicOpt": {
+        "status": "OPTIMAL",
+        "solveTimeMs": 5,
+        "constraintViolations": 0,
+        "baseDemandMaeKw": 58.6,
+        "realizedEnergyCostCurrency": 12228.79,
+        "realizedDemandChargeCurrency": 1406.92,
+        "realizedTotalCostCurrency": 13635.71,
+        "realizedPeakDemandKw": 3517.3,
+        "realizedGridViolations": 0
+      },
+      "mlForecastOpt": {
+        "status": "OPTIMAL",
+        "solveTimeMs": 547,
+        "constraintViolations": 0,
+        "modelVersion": "phase4-v2.0.0",
+        "isColdStart": false,
+        "baseDemandMaeKw": 451.83,
+        "realizedEnergyCostCurrency": 12228.79,
+        "realizedDemandChargeCurrency": 1460.27,
+        "realizedTotalCostCurrency": 13689.06,
+        "realizedPeakDemandKw": 3650.68,
+        "realizedGridViolations": 0
+      },
+      "perfectInfoOracle": {
+        "status": "OPTIMAL",
+        "solveTimeMs": 5,
+        "constraintViolations": 0,
+        "realizedEnergyCostCurrency": 12228.79,
+        "realizedDemandChargeCurrency": 1388.62,
+        "realizedTotalCostCurrency": 13617.41,
+        "realizedPeakDemandKw": 3471.55,
+        "realizedGridViolations": 0
+      },
+      "historicalTariffSensitivity": {
+        "tariffProfileId": "tariff-spec007-historical-v1",
+        "deterministicOptStatus": "OPTIMAL",
+        "realizedEnergyCostCurrency": 11778.11,
+        "realizedDemandChargeCurrency": 1386.55,
+        "realizedTotalCostCurrency": 13164.66,
+        "realizedPeakDemandKw": 3466.38,
+        "realizedGridViolations": 0
+      },
+      "oracleLowerBoundValid": true
+    }
+  ],
+  "rolling6h15m": {
+    "season": "WINTER",
+    "weatherCondition": "CLEAR",
+    "startUtc": "2026-12-01T00:00:00+00:00",
+    "intervals": 96,
+    "timestepMinutes": 15,
+    "tariffProfileId": "tariff-campus-java-v1",
+    "realizedEnergyCostCurrency": 11718.62,
+    "realizedDemandChargeCurrency": 1403.4,
+    "totalRealizedCostCurrency": 13122.02,
+    "peakDemandKw": 3508.51,
+    "plannedViolations": 0,
+    "realizedGridViolations": 0,
+    "windows": [
+      {
+        "windowIndex": 0,
+        "startUtc": "2026-12-01T00:00:00+00:00",
+        "status": "OPTIMAL",
+        "plannedViolations": 0,
+        "endSocPct": 50.0,
+        "realizedEnergyCostCurrency": 1306.42,
+        "realizedDemandChargeCurrency": 953.93,
+        "realizedTotalCostCurrency": 2260.34,
+        "realizedPeakDemandKw": 2384.82,
+        "realizedGridViolations": 0
+      },
+      {
+        "windowIndex": 1,
+        "startUtc": "2026-12-01T06:00:00+00:00",
+        "status": "OPTIMAL",
+        "plannedViolations": 0,
+        "endSocPct": 50.0,
+        "realizedEnergyCostCurrency": 2690.56,
+        "realizedDemandChargeCurrency": 1317.67,
+        "realizedTotalCostCurrency": 4008.23,
+        "realizedPeakDemandKw": 3294.17,
+        "realizedGridViolations": 0
+      },
+      {
+        "windowIndex": 2,
+        "startUtc": "2026-12-01T12:00:00+00:00",
+        "status": "OPTIMAL",
+        "plannedViolations": 0,
+        "endSocPct": 50.0,
+        "realizedEnergyCostCurrency": 4359.91,
+        "realizedDemandChargeCurrency": 1328.48,
+        "realizedTotalCostCurrency": 5688.39,
+        "realizedPeakDemandKw": 3321.2,
+        "realizedGridViolations": 0
+      },
+      {
+        "windowIndex": 3,
+        "startUtc": "2026-12-01T18:00:00+00:00",
+        "status": "OPTIMAL",
+        "plannedViolations": 0,
+        "endSocPct": 50.0,
+        "realizedEnergyCostCurrency": 3361.73,
+        "realizedDemandChargeCurrency": 1403.41,
+        "realizedTotalCostCurrency": 4765.14,
+        "realizedPeakDemandKw": 3508.51,
+        "realizedGridViolations": 0
+      }
+    ]
+  },
+  "notes": [
+    "Generated strictly against Java-exported campus_year_v2 (Flyway V1-V7) actuals; decision_eval_v1.json is preserved untouched.",
+    "Energy costs and modeled daily peak demand charges ($0.40/kW-day) are reported separately; neither tariff is a verified utility rate card."
+  ]
+}

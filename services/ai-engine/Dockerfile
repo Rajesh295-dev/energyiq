@@ -8,7 +8,9 @@ RUN groupadd --system energyiq && useradd --system --gid energyiq --home /app en
 WORKDIR /app
 
 COPY pyproject.toml uv.lock ./
-# Install locked runtime + Phase 4-5 ML & OR-Tools dependencies
+# Install locked runtime + ML & OR-Tools extras.
+# Intentionally excludes `--extra mcp`: the stdio MCP server (`app.mcp.server`) is a
+# local/developer interoperability transport and is not exposed over HTTP in this container.
 RUN python -m pip install --upgrade pip \
     && python -m pip install uv \
     && uv export --frozen --no-dev --extra forecasting --extra optimization --no-hashes --format requirements-txt -o /tmp/requirements.txt \

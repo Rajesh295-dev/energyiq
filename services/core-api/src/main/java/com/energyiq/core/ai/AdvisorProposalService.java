@@ -5,6 +5,7 @@ import com.energyiq.core.simulation.CampusSimulationDtos.CampusSimulationRespons
 import com.energyiq.core.simulation.CampusSimulationDtos.UpdateCampusSimulationRequest;
 import com.energyiq.core.simulation.CampusSimulationService;
 import com.energyiq.core.simulation.LightingDemandCalculator.EffectiveMode;
+import com.energyiq.core.simulation.SeasonalProfileCalculator;
 import com.energyiq.core.simulation.SeasonalProfileCalculator.Season;
 import com.energyiq.core.simulation.SeasonalProfileCalculator.WeatherCondition;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -23,6 +24,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.server.ResponseStatusException;
 
 /**
@@ -80,6 +83,8 @@ public class AdvisorProposalService {
         String payloadHash = VisitorSessionAuthService.sha256Hex(canonicalJson);
 
         CampusSimulationResponse current = simulationService.getCurrentState(sessionId);
+        validateMergedSeasonWeather(canonical, current);
+        long currentControlRev = simulationService.getControlRevision(sessionId);
         Instant now = Instant.now();
         Instant expiresAt = now.plus(PROPOSAL_TTL);
         String proposalId = "prop-" + randomHex(16);
@@ -101,6 +106,7 @@ public class AdvisorProposalService {
                 now,
                 expiresAt
         );
+        entity.setExpectedControlRevision(currentControlRev);
         repository.save(entity);
         return toClientDto(entity, canonical);
     }
@@ -154,8 +160,17 @@ public class AdvisorProposalService {
             }
         }
 
-        // Check scenario preconditions (and optional strict sequence)
+        // Check scenario freshness against meaningful control_revision (independent of 1 Hz EV sequence ticker).
+        // strictSequence remains opt-in for callers that explicitly require exact telemetry sequence parity.
         CampusSimulationResponse current = simulationService.getCurrentState(sessionId);
+        long currentControlRev = simulationService.getControlRevision(sessionId);
+        if (entity.getExpectedControlRevision() != null
+                && entity.getExpectedControlRevision().longValue() != currentControlRev) {
+            log.warn("SECURITY_EVENT=PROPOSAL_REVISION_CONFLICT id={} expected={} actual={}",
+                    proposalId, entity.getExpectedControlRevision(), currentControlRev);
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT, "Proposal is stale; campus controls changed since proposal creation.");
+        }
         if (strictSequence && current.sequence() != entity.getExpectedSequence()) {
             repository.markRejectedIfPending(proposalId, now, "Simulation sequence precondition failed.");
             log.warn("SECURITY_EVENT=PROPOSAL_STALE_REJECTED id={}", proposalId);
@@ -166,8 +181,18 @@ public class AdvisorProposalService {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT, "Proposal is stale; campus season changed since proposal creation.");
         }
+        if (entity.getExpectedWeather() != null && !entity.getExpectedWeather().equals(current.weatherCondition().name())) {
+            log.warn("SECURITY_EVENT=PROPOSAL_WEATHER_PRECONDITION_CONFLICT id={}", proposalId);
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT, "Proposal is stale; campus weather changed since proposal creation.");
+        }
 
-        // Atomic single-use transition (prevents concurrent double-application)
+        // Validate compatibility on approval against live state BEFORE transitioning the proposal row.
+        Map<String, Object> canonical = fromJson(entity.getCanonicalPayload());
+        validateMergedSeasonWeather(canonical, current);
+
+        // SYS-03 Option A: Transition proposal row AND persist authoritative visitor_simulation_controls
+        // inside the SAME database transaction. If either fails, PostgreSQL rolls back both atomically.
         int updated = repository.transitionIfPendingAndUnexpired(
                 proposalId,
                 AdvisorProposalEntity.STATUS_APPLIED,
@@ -181,9 +206,24 @@ public class AdvisorProposalService {
                     HttpStatus.CONFLICT, "Proposal has already been processed or expired.");
         }
 
-        Map<String, Object> canonical = fromJson(entity.getCanonicalPayload());
         UpdateCampusSimulationRequest simReq = toSimulationUpdateRequest(canonical);
-        CampusSimulationResponse updatedSim = simulationService.updateControls(sessionId, simReq);
+        CampusSimulationService.PersistedControlCommit commit =
+                simulationService.persistControlsInTransaction(sessionId, simReq);
+
+        // Refresh derived in-memory SessionState ONLY after DB commit succeeds.
+        // Even if the process exits before afterCommit runs, the next read detects db.controlRevision > mem.controlRevision
+        // and re-hydrates directly from PostgreSQL—eliminating silent divergence.
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    simulationService.syncMemoryFromCommittedEntity(sessionId, commit.entity(), commit.scenarioChanged(), commit.envChanged());
+                }
+            });
+        } else {
+            simulationService.syncMemoryFromCommittedEntity(sessionId, commit.entity(), commit.scenarioChanged(), commit.envChanged());
+        }
+        CampusSimulationResponse updatedSim = simulationService.evaluateCommittedEntity(sessionId, commit.entity());
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("proposalId", proposalId);
@@ -269,6 +309,20 @@ public class AdvisorProposalService {
         return canonical;
     }
 
+    private void validateMergedSeasonWeather(Map<String, ?> canonical, CampusSimulationResponse current) {
+        Season effectiveSeason = canonical.containsKey("season")
+                ? Season.valueOf(String.valueOf(canonical.get("season")))
+                : current.season();
+        WeatherCondition effectiveWeather = canonical.containsKey("weatherCondition")
+                ? WeatherCondition.valueOf(String.valueOf(canonical.get("weatherCondition")))
+                : current.weatherCondition();
+        try {
+            SeasonalProfileCalculator.validateSeasonWeather(effectiveSeason, effectiveWeather);
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage());
+        }
+    }
+
     private UpdateCampusSimulationRequest toSimulationUpdateRequest(Map<String, Object> canonical) {
         Season season = canonical.containsKey("season")
                 ? Season.valueOf(String.valueOf(canonical.get("season"))) : null;
@@ -294,6 +348,7 @@ public class AdvisorProposalService {
         dto.put("payload", payload);
         dto.put("payloadSha256", e.getPayloadSha256());
         dto.put("expectedSequence", e.getExpectedSequence());
+        dto.put("expectedControlRevision", e.getExpectedControlRevision());
         dto.put("createdAt", e.getCreatedAt().toString());
         dto.put("expiresAt", e.getExpiresAt().toString());
         dto.put("provenance", "OPTIMIZED_RECOMMENDATION");

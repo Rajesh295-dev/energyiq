@@ -183,12 +183,15 @@ def test_global_quota_budget_and_unsupported_action_rejection() -> None:
     assert opt_audit.status == "OK"
     assert opt_data["inputSource"] == "ML_FORECAST"
     assert opt_data["forecastModelVersion"] is not None
-    # Verify authoritative grid capacity, tariffs, and EV completion values
+    # Verify authoritative grid capacity, default Java tariffs, and EV completion values
     assert opt_data["constraintsUsed"]["gridCapacityKw"] == 5000.0
     assert opt_data["constraintsUsed"]["gridCapacityMw"] == 5.0
-    assert opt_data["tariffAssumptions"]["offPeakRate"] == 0.10
-    assert opt_data["tariffAssumptions"]["midPeakRate"] == 0.16
-    assert opt_data["tariffAssumptions"]["onPeakRate"] == 0.28
+    assert opt_data["tariffAssumptions"]["profileId"] == "tariff-campus-java-v1"
+    assert opt_data["tariffAssumptions"]["isVerifiedUtilityTariff"] is False
+    assert opt_data["tariffAssumptions"]["offPeakRate"] == 0.09
+    assert opt_data["tariffAssumptions"]["midPeakRate"] == 0.15
+    assert opt_data["tariffAssumptions"]["onPeakRate"] == 0.26
+    assert opt_data["tariffAssumptions"]["onPeakHours"] == "14:00-19:59"
     assert opt_data["tariffAssumptions"]["peakDemandChargePerKwDay"] == 0.40
     assert opt_data["metrics"]["evCompletionPct"] == 100.0
     assert "5,000 kW / 5 MW" in opt_audit.summary

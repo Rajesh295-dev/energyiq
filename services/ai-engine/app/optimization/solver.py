@@ -10,19 +10,13 @@ from typing import Literal
 from ortools.linear_solver import pywraplp
 from pydantic import BaseModel, Field
 
-from app.forecasting.dataset import (
-    BUILDING_NON_LIGHTING_RATED_KW,
-    SEASON_PARAMS,
-    SOLAR_RATED_KW,
-    WEATHER_SOLAR_ATTENUATION,
-    WEATHER_TEMP_OFFSET,
-    _building_shape,
-    compute_solar_elevation_deg,
-)
+from app.physics.campus_physics import get_deterministic_profile, get_tariff_metadata
+from app.physics.campus_physics import tou_tariff_rate as _contract_tou_tariff_rate
 
 SeasonType = Literal["SPRING", "SUMMER", "FALL", "WINTER"]
 WeatherType = Literal["CLEAR", "PARTLY_CLOUDY", "OVERCAST", "FOG", "RAIN", "SNOW"]
 InputSourceType = Literal["DETERMINISTIC_SEASONAL_PROFILE", "ML_FORECAST", "CUSTOM_ARRAY"]
+TariffProfileType = Literal["tariff-campus-java-v1", "tariff-spec007-historical-v1"]
 
 BESS_CAPACITY_KWH = 2000.0
 BESS_MAX_POWER_KW = 500.0
@@ -36,15 +30,15 @@ EV_HUB_B_MAX_KW = 220.0
 PEAK_DEMAND_RATE_PER_KW_DAY = 0.40
 BESS_WEAR_COST_PER_KWH = 0.005
 
-SEASON_REP_DOY = {"SPRING": 105, "SUMMER": 196, "FALL": 288, "WINTER": 15}
+SEASON_REP_DOY = {"SPRING": 110, "SUMMER": 172, "FALL": 266, "WINTER": 355}
 
 
-def tou_tariff_rate(hour: int) -> float:
-    if 16 <= hour <= 19:
-        return 0.28
-    if (7 <= hour <= 15) or (20 <= hour <= 21):
-        return 0.16
-    return 0.10
+def tou_tariff_rate(
+    hour: int,
+    season: SeasonType = "SPRING",
+    tariff_profile_id: TariffProfileType = "tariff-campus-java-v1",
+) -> float:
+    return _contract_tou_tariff_rate(hour, season=season, profile_id=tariff_profile_id)
 
 
 class OptimizationRequest(BaseModel):
@@ -56,6 +50,7 @@ class OptimizationRequest(BaseModel):
     gridCapacityKw: float = Field(ge=500.0, le=20000.0, default=5000.0)
     horizonHours: Literal[6, 24] = 24
     timestepMinutes: Literal[15, 60] = 60
+    tariffProfileId: TariffProfileType = "tariff-campus-java-v1"
     useMlForecast: bool = False
     startTimestamp: datetime | None = None
     outdoorTempC: float | None = None
@@ -108,9 +103,8 @@ def _build_deterministic_inputs(
     timestep_minutes: int,
     start_ts: datetime | None = None,
 ) -> tuple[list[float], list[float], list[datetime]]:
+    """Loads authoritative Java-exported 96-step profiles (no duplicated building math)."""
     doy_base = SEASON_REP_DOY[season]
-    sp = SEASON_PARAMS[season]
-    atten = WEATHER_SOLAR_ATTENUATION[weather]
     n_steps = horizon_hours * (60 // timestep_minutes)
     t0 = (
         start_ts.astimezone(UTC)
@@ -121,47 +115,14 @@ def _build_deterministic_inputs(
             else datetime(2026, 1, 1, 0, 0, tzinfo=UTC) + timedelta(days=doy_base - 1)
         )
     )
-    base_demand: list[float] = []
-    solar: list[float] = []
-    timestamps: list[datetime] = []
-
-    for s in range(n_steps):
-        ts = t0 + timedelta(minutes=s * timestep_minutes)
-        timestamps.append(ts)
-        mins = ts.hour * 60 + ts.minute
-        h = mins / 60.0
-        elev = compute_solar_elevation_deg(doy_base, mins)
-        temp_wave = 0.5 - 0.5 * math.cos((2.0 * math.pi * (h - 5.0)) / 24.0)
-        temp_c = (
-            sp["temp_low"]
-            + (sp["temp_high"] - sp["temp_low"]) * temp_wave
-            + WEATHER_TEMP_OFFSET[weather]
-        )
-        delta_c = abs(temp_c - 19.5)
-        hvac_factor = max(0.75, min(1.55, sp["base_hvac"] * (0.84 + delta_c * 0.013)))
-
-        non_light = 0.0
-        for bld_id, rated_kw, is_res in BUILDING_NON_LIGHTING_RATED_KW:
-            shape = _building_shape(bld_id, h)
-            occ_mult = (0.94 + 0.06 * sp["occ"]) if is_res else (0.45 + 0.55 * sp["occ"])
-            ratio = max(0.10, min(1.0, 0.62 * shape * occ_mult + 0.38 * (hvac_factor / 1.55)))
-            non_light += rated_kw * ratio
-
-        is_day_lit = elev > 6.0
-        interior_light = 185.0 if is_day_lit else 245.0
-        exterior_light = (
-            (0.0 if weather in ("CLEAR", "PARTLY_CLOUDY") else 52.0) if is_day_lit else 110.0
-        )
-        base_demand.append(round(non_light + interior_light + exterior_light, 2))
-
-        if elev > 0.0:
-            sin_elev = math.sin(math.radians(min(90.0, elev)))
-            temp_derate = max(0.86, min(1.06, 1.0 - (temp_c - 25.0) * 0.0035))
-            eff_factor = max(0.0, min(1.0, sin_elev * atten * temp_derate * 0.92))
-            solar.append(round(max(0.0, SOLAR_RATED_KW * eff_factor), 2))
-        else:
-            solar.append(0.0)
-
+    timestamps = [t0 + timedelta(minutes=s * timestep_minutes) for s in range(n_steps)]
+    base_demand, solar = get_deterministic_profile(
+        season=season,
+        weather=weather,
+        horizon_hours=horizon_hours,
+        timestep_minutes=timestep_minutes,
+        start_hour=t0.hour,
+    )
     return base_demand, solar, timestamps
 
 
@@ -277,12 +238,16 @@ def solve_dispatch_optimization(req: OptimizationRequest) -> OptimizationRespons
     started = time.perf_counter()
     dt_hours = req.timestepMinutes / 60.0
     n_steps = req.horizonHours * (60 // req.timestepMinutes)
+    tariff_meta = get_tariff_metadata(req.tariffProfileId)
+    demand_rate = float(tariff_meta["modeledDemandChargeUsdPerKwDay"])
+    peak_hours = tariff_meta["onPeakHours"]
     tariff_info = {
-        "offPeakRate": 0.10,
-        "midPeakRate": 0.16,
-        "onPeakRate": 0.28,
-        "onPeakHours": "16:00-19:59",
-        "peakDemandChargePerKwDay": PEAK_DEMAND_RATE_PER_KW_DAY,
+        **tariff_meta,
+        "offPeakRate": tariff_meta["offPeakUsdPerKwh"],
+        "midPeakRate": tariff_meta["midPeakUsdPerKwh"],
+        "onPeakRate": tariff_meta["onPeakUsdPerKwh"],
+        "onPeakHours": f"{min(peak_hours):02d}:00-{max(peak_hours):02d}:59",
+        "peakDemandChargePerKwDay": demand_rate,
         "currency": "USD",
         "provenance": "SIMULATED",
     }
@@ -348,9 +313,7 @@ def solve_dispatch_optimization(req: OptimizationRequest) -> OptimizationRespons
             req.startTimestamp,
         )
 
-    hub_a_allowed = [
-        (7 <= ts.hour <= 21) if req.horizonHours == 24 else True for ts in timestamps
-    ]
+    hub_a_allowed = [(7 <= ts.hour <= 21) if req.horizonHours == 24 else True for ts in timestamps]
     max_hub_a_kwh = sum(EV_HUB_A_MAX_KW * dt_hours for ok in hub_a_allowed if ok)
     max_hub_b_kwh = n_steps * EV_HUB_B_MAX_KW * dt_hours
     if req.evHubATargetKwh > max_hub_a_kwh + 1e-6:
@@ -437,12 +400,12 @@ def solve_dispatch_optimization(req: OptimizationRequest) -> OptimizationRespons
 
     obj = solver.Objective()
     for t in range(n_steps):
-        rate = tou_tariff_rate(timestamps[t].hour)
+        rate = tou_tariff_rate(timestamps[t].hour, req.season, req.tariffProfileId)
         obj.SetCoefficient(grid_in[t], rate * dt_hours)
         obj.SetCoefficient(grid_out[t], -0.02 * dt_hours)
         obj.SetCoefficient(p_chg[t], BESS_WEAR_COST_PER_KWH * dt_hours)
         obj.SetCoefficient(p_dis[t], BESS_WEAR_COST_PER_KWH * dt_hours)
-    obj.SetCoefficient(peak_grid, PEAK_DEMAND_RATE_PER_KW_DAY)
+    obj.SetCoefficient(peak_grid, demand_rate)
     obj.SetMinimization()
 
     status_code = solver.Solve()
@@ -485,7 +448,7 @@ def solve_dispatch_optimization(req: OptimizationRequest) -> OptimizationRespons
             violations += 1
 
         ts = timestamps[t]
-        rate = tou_tariff_rate(ts.hour)
+        rate = tou_tariff_rate(ts.hour, req.season, req.tariffProfileId)
         opt_energy_cost += gi * rate * dt_hours
         opt_peak = max(opt_peak, gi)
         opt_solar_used += max(0.0, (solar[t] - go) * dt_hours)
@@ -507,7 +470,8 @@ def solve_dispatch_optimization(req: OptimizationRequest) -> OptimizationRespons
             )
         )
 
-    opt_total_cost = opt_energy_cost + opt_peak * PEAK_DEMAND_RATE_PER_KW_DAY
+    opt_demand_charge = opt_peak * demand_rate
+    opt_total_cost = opt_energy_cost + opt_demand_charge
     base_ev_a, base_ev_b = _unoptimized_ev_profiles(
         req.evHubATargetKwh, req.evHubBTargetKwh, timestamps, dt_hours
     )
@@ -518,16 +482,19 @@ def solve_dispatch_optimization(req: OptimizationRequest) -> OptimizationRespons
         net = (base_demand[t] + base_ev_a[t] + base_ev_b[t]) - solar[t]
         gi = max(0.0, net)
         go = max(0.0, -net)
-        base_energy_cost += gi * tou_tariff_rate(timestamps[t].hour) * dt_hours
+        base_energy_cost += (
+            gi * tou_tariff_rate(timestamps[t].hour, req.season, req.tariffProfileId) * dt_hours
+        )
         base_peak = max(base_peak, gi)
         base_solar_used += max(0.0, (solar[t] - go) * dt_hours)
-    base_total_cost = base_energy_cost + base_peak * PEAK_DEMAND_RATE_PER_KW_DAY
+    base_demand_charge = base_peak * demand_rate
+    base_total_cost = base_energy_cost + base_demand_charge
 
     solar_util_pct = (opt_solar_used / total_solar * 100.0) if total_solar > 0.0 else 100.0
     base_solar_util_pct = (base_solar_used / total_solar * 100.0) if total_solar > 0.0 else 100.0
-    base_ev_shortfall = max(
-        0.0, req.evHubATargetKwh - sum(v * dt_hours for v in base_ev_a)
-    ) + max(0.0, req.evHubBTargetKwh - sum(v * dt_hours for v in base_ev_b))
+    base_ev_shortfall = max(0.0, req.evHubATargetKwh - sum(v * dt_hours for v in base_ev_a)) + max(
+        0.0, req.evHubBTargetKwh - sum(v * dt_hours for v in base_ev_b)
+    )
     baseline_comparable = 1.0 if base_ev_shortfall <= 1.0 else 0.0
 
     return OptimizationResponse(
@@ -544,7 +511,11 @@ def solve_dispatch_optimization(req: OptimizationRequest) -> OptimizationRespons
         tariffAssumptions=tariff_info,
         metrics={
             "baselineTotalCostCurrency": round(base_total_cost, 2),
+            "baselineEnergyCostCurrency": round(base_energy_cost, 2),
+            "baselineDemandChargeCurrency": round(base_demand_charge, 2),
             "optimizedTotalCostCurrency": round(opt_total_cost, 2),
+            "optimizedEnergyCostCurrency": round(opt_energy_cost, 2),
+            "optimizedDemandChargeCurrency": round(opt_demand_charge, 2),
             "costDeltaCurrency": round(opt_total_cost - base_total_cost, 2),
             "baselinePeakDemandKw": round(base_peak, 2),
             "optimizedPeakDemandKw": round(opt_peak, 2),

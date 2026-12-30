@@ -37,7 +37,7 @@ services:
       ORIGIN_AUTH_SECRET: ${ORIGIN_AUTH_SECRET:?Set 32+ char ORIGIN_AUTH_SECRET in .env}
       EV_FIXTURES_ENABLED: "false"
       REQUIRE_SESSION_TOKEN: "true"
-      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-https://energyiq.rajeshgautam766.workers.dev}
+      CORS_ALLOWED_ORIGINS: ${RAILWAY_SIM_CORS_ALLOWED_ORIGINS:-https://energyiq.rajeshgautam766.workers.dev}
       LOKI_PUSH_URL: ""
       GRAFANA_PUBLIC_BASE_URL: ""
       GRAFANA_INTERNAL_URL: ""

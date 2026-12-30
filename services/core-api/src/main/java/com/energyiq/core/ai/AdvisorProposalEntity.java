@@ -40,6 +40,9 @@ public class AdvisorProposalEntity {
     @Column(name = "expected_sequence", nullable = false)
     private long expectedSequence;
 
+    @Column(name = "expected_control_revision")
+    private Long expectedControlRevision;
+
     @Column(name = "expected_season", length = 16)
     private String expectedSeason;
 
@@ -101,6 +104,8 @@ public class AdvisorProposalEntity {
     public String getPayloadSha256() { return payloadSha256; }
     public String getStatus() { return status; }
     public long getExpectedSequence() { return expectedSequence; }
+    public Long getExpectedControlRevision() { return expectedControlRevision; }
+    public void setExpectedControlRevision(Long expectedControlRevision) { this.expectedControlRevision = expectedControlRevision; }
     public String getExpectedSeason() { return expectedSeason; }
     public String getExpectedWeather() { return expectedWeather; }
     public String getSummary() { return summary; }

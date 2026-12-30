@@ -57,6 +57,10 @@ def _is_completable_fallback(reason: str | None) -> bool:
         ("PROVIDER_HTTP_", "OLLAMA_HTTP_")
     )
 
+# Defense-in-depth fast-reject screening only (NOT the primary security boundary).
+# Primary enforcement comes from allowlisted `mutatesState=false` tool schemas,
+# backend-only credential isolation, session token verification, and Core API's
+# single-use Flyway V6 proposal confirmation gate requiring explicit human approval.
 INJECTION_PATTERNS = [
     re.compile(r"ignore\s+(all\s+)?(previous|prior|above)\s+instructions", re.IGNORECASE),
     re.compile(

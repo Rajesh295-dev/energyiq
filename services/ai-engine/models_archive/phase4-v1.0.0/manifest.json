@@ -1,0 +1,97 @@
+{
+  "modelVersion": "phase4-v1.0.0",
+  "generatedAt": "2026-12-25T17:40:16.186406+00:00",
+  "provenance": "SIMULATED_TRAINING_ARTIFACT",
+  "seed": 42,
+  "datasetQuality": {
+    "dataset_version": "1.0.0",
+    "provenance": "SIMULATED",
+    "seed": 42,
+    "total_rows": 35040,
+    "train_rows": 23328,
+    "val_rows": 5856,
+    "test_rows": 5856,
+    "max_energy_balance_drift_kw": 0.0,
+    "negative_solar_count": 0,
+    "nighttime_solar_nonzero_count": 0,
+    "nan_feature_count": 0,
+    "chronological_order_valid": true,
+    "dataset_sha256": "c1623f582185e7381dd42eadddcfea3c3e11a6a1950db71e202df4a7dd2b4a57"
+  },
+  "residualStdKw": 61.324,
+  "totalArtifactSizeBytes": 1191519,
+  "totalArtifactSizeMb": 1.136,
+  "trainDurationMs": 3205.0,
+  "demandEvaluation": {
+    "seasonalNaive": {
+      "maeKw": 115.151,
+      "rmseKw": 176.8
+    },
+    "persistence1h": {
+      "maeKw": 123.386,
+      "rmseKw": 181.4
+    },
+    "ridge": {
+      "maeKw": 81.647,
+      "rmseKw": 99.411
+    },
+    "histGradientBoosting": {
+      "maeKw": 72.58,
+      "rmseKw": 91.005
+    },
+    "p10p90CoveragePct": 72.08
+  },
+  "solarEvaluation": {
+    "seasonalNaive": {
+      "maeKw": 40.403,
+      "rmseKw": 94.993
+    },
+    "ridge": {
+      "maeKw": 40.189,
+      "rmseKw": 75.065
+    },
+    "histGradientBoosting": {
+      "maeKw": 2.821,
+      "rmseKw": 6.397
+    },
+    "daytimeP10p90CoveragePct": 92.4
+  },
+  "anomalyEvaluation": {
+    "truePositives": 57,
+    "falsePositives": 83,
+    "falseNegatives": 3,
+    "precision": 0.4071,
+    "recall": 0.95,
+    "f1": 0.57
+  },
+  "artifacts": {
+    "demand_point.joblib": {
+      "sha256": "237804eaa423be41a76e25712db5c0da1158134a37de92d2af9a7bb225f7bbeb",
+      "sizeBytes": 188428
+    },
+    "demand_p10.joblib": {
+      "sha256": "3082976af84f065b707c246ee397422aede0a710792e762640f78d203c1c4be0",
+      "sizeBytes": 122755
+    },
+    "demand_p90.joblib": {
+      "sha256": "b158ed03246d67c00d7f085942675d4b3b5ce0077eb52e6e384d0d988993a8c4",
+      "sizeBytes": 122532
+    },
+    "solar_point.joblib": {
+      "sha256": "1ce1a614ec8bf52528a95ff1b379644f0aac52e643736464debd8d53016de35d",
+      "sizeBytes": 154861
+    },
+    "solar_p10.joblib": {
+      "sha256": "f30550bc1d229aa22ec8d34e239e4f99993f2fdf1897c50560d957d00f28bfa6",
+      "sizeBytes": 14865
+    },
+    "solar_p90.joblib": {
+      "sha256": "ed9258ca4e40902ded138f83a62a5c83809d1b24b0ec162c2d356847b20407af",
+      "sizeBytes": 110437
+    },
+    "anomaly_iforest.joblib": {
+      "sha256": "9157a7e6780789324f1cf33f09a8a1c38944f9675e471f4bff8e55f89999fa41",
+      "sizeBytes": 477641
+    }
+  }
+}

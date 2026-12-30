@@ -15,15 +15,12 @@ import joblib
 import numpy as np
 from pydantic import BaseModel, Field
 
-from app.forecasting.dataset import (
-    SEASON_PARAMS,
-    SEASONS,
-    WEATHER_SOLAR_ATTENUATION,
-    WEATHER_TEMP_OFFSET,
-    WEATHERS,
-    compute_solar_elevation_deg,
-)
+from app.forecasting.dataset import SEASONS, WEATHERS
 from app.forecasting.train import DEFAULT_MODELS_DIR, build_anomaly_features
+from app.physics.campus_physics import (
+    compute_solar_position,
+    load_physics_contract,
+)
 
 SeasonType = Literal["SPRING", "SUMMER", "FALL", "WINTER"]
 WeatherType = Literal["CLEAR", "PARTLY_CLOUDY", "OVERCAST", "FOG", "RAIN", "SNOW"]
@@ -156,13 +153,14 @@ class IntelligenceService:
     ) -> float:
         if override_temp is not None:
             return override_temp
-        sp = SEASON_PARAMS[season]
+        cfg = load_physics_contract()
+        sp = cfg["seasons"][season]
         hour = minutes_of_day / 60.0
         temp_wave = 0.5 - 0.5 * math.cos((2.0 * math.pi * (hour - 5.0)) / 24.0)
         return (
-            sp["temp_low"]
-            + (sp["temp_high"] - sp["temp_low"]) * temp_wave
-            + WEATHER_TEMP_OFFSET[weather]
+            float(sp["tempLowC"])
+            + (float(sp["tempHighC"]) - float(sp["tempLowC"])) * temp_wave
+            + float(cfg["weathers"][weather]["tempOffsetC"])
         )
 
     def forecast(self, req: ForecastRequest) -> ForecastResponse:
@@ -170,14 +168,15 @@ class IntelligenceService:
         started = time.perf_counter()
 
         steps = req.horizonHours * (60 // req.timestepMinutes)
-        start_utc = (
-            req.startTimestamp.astimezone(UTC)
+        # Preserve simulated local timezone offset instead of silently converting to UTC (SYS-04).
+        start_local = (
+            req.startTimestamp
             if req.startTimestamp.tzinfo
             else req.startTimestamp.replace(tzinfo=UTC)
         )
         season_code = SEASONS.index(req.season)
         weather_code = WEATHERS.index(req.weatherCondition)
-        atten = WEATHER_SOLAR_ATTENUATION[req.weatherCondition]
+        atten = float(load_physics_contract()["weathers"][req.weatherCondition]["solarAttenuation"])
 
         steps_per_hour = 60 // req.timestepMinutes
         lag_1h_steps = steps_per_hour
@@ -205,11 +204,11 @@ class IntelligenceService:
             baseline_ref = "Seasonal-Naive (t-24h)"
 
             for i in range(steps):
-                ts = start_utc + timedelta(minutes=req.timestepMinutes * i)
+                ts = start_local + timedelta(minutes=req.timestepMinutes * i)
                 doy = ts.timetuple().tm_yday
                 mins = ts.hour * 60 + ts.minute
                 dow = ts.weekday()
-                elev = compute_solar_elevation_deg(doy, mins)
+                elev, _ = compute_solar_position(doy, mins)
                 temp_c = self._step_temp_c(
                     req.season, req.weatherCondition, mins, req.outdoorTempC if i == 0 else None
                 )
@@ -283,10 +282,10 @@ class IntelligenceService:
             solar_history = [0.0] * 12
 
             for i in range(steps):
-                ts = start_utc + timedelta(minutes=req.timestepMinutes * i)
+                ts = start_local + timedelta(minutes=req.timestepMinutes * i)
                 doy = ts.timetuple().tm_yday
                 mins = ts.hour * 60 + ts.minute
-                elev = compute_solar_elevation_deg(doy, mins)
+                elev, _ = compute_solar_position(doy, mins)
                 temp_c = self._step_temp_c(
                     req.season, req.weatherCondition, mins, req.outdoorTempC if i == 0 else None
                 )
@@ -369,7 +368,7 @@ class IntelligenceService:
             doy = ts.timetuple().tm_yday
             mins = ts.hour * 60 + ts.minute
             dow = ts.weekday()
-            elev = compute_solar_elevation_deg(doy, mins)
+            elev, _ = compute_solar_position(doy, mins)
             hs = math.sin(2.0 * math.pi * mins / 1440.0)
             hc = math.cos(2.0 * math.pi * mins / 1440.0)
             lag_1h = obs.lag1hDemandKw if obs.lag1hDemandKw is not None else obs.observedDemandKw

@@ -46,7 +46,9 @@ public final class EvSimulationEngine {
     public static final String HUB_B_ID = "ev-south-hub";
     public static final int MAX_ACTIVE_VEHICLES = 40;
     public static final int MAX_EVENTS = 40;
-    private static final double MIN_HEADWAY_METERS = 6.0;
+    private static final double MIN_HEADWAY_METERS = 6.5;
+    private static final double MAX_ACCEL_MPS2 = 2.2;
+    private static final double MAX_DECEL_MPS2 = 2.8;
     private static final double ARRIVING_DURATION_LIVE_S = 2.0;
     private static final double PARKING_DURATION_LIVE_S = 6.0;
     private static final double PARKING_DURATION_FIXTURE_S = 4.0;
@@ -442,15 +444,17 @@ public final class EvSimulationEngine {
                     v.curtailmentReason = EvCurtailmentReason.NONE;
                 }
                 case PARKING -> {
-                    v.speedMps = 0.0;
                     v.chargingPowerKw = EvChargingPhysics.ZERO_KW;
                     v.stateTimerS += dtSeconds;
                     MutablePort port = getPort(v.destinationHubId, v.assignedPortId);
+                    double prevX = v.positionX;
+                    double prevZ = v.positionZ;
                     double alpha = Math.min(1.0, v.stateTimerS / parkDur);
                     double smooth = alpha * alpha * (3.0 - 2.0 * alpha);
                     v.positionX = v.fromX + (port.spec.bayX() - v.fromX) * smooth;
                     v.positionZ = v.fromZ + (port.spec.bayZ() - v.fromZ) * smooth;
                     v.headingRad = CampusRoadGraph.lerpAngle(v.fromHeading, port.spec.bayHeadingRad(), smooth);
+                    v.speedMps = alpha >= 1.0 ? 0.0 : Math.hypot(v.positionX - prevX, v.positionZ - prevZ) / Math.max(dtSeconds, 0.001);
                     if (alpha >= 1.0) {
                         v.stateTimerS = 0.0;
                         if (v.currentSocPct.compareTo(v.targetSocPct) < 0) {
@@ -491,12 +495,14 @@ public final class EvSimulationEngine {
                     if (v.unparking) {
                         v.stateTimerS += dtSeconds;
                         SamplePose exitStart = roadGraph.sampleRoute(v.routeId, 0.0);
+                        double prevX = v.positionX;
+                        double prevZ = v.positionZ;
                         double alpha = Math.min(1.0, v.stateTimerS / unparkDur);
                         double smooth = alpha * alpha * (3.0 - 2.0 * alpha);
                         v.positionX = v.fromX + (exitStart.x() - v.fromX) * smooth;
                         v.positionZ = v.fromZ + (exitStart.z() - v.fromZ) * smooth;
                         v.headingRad = CampusRoadGraph.lerpAngle(v.fromHeading, exitStart.headingRad(), smooth);
-                        v.speedMps = 1.8;
+                        v.speedMps = Math.hypot(v.positionX - prevX, v.positionZ - prevZ) / Math.max(dtSeconds, 0.001);
                         if (alpha >= 1.0) {
                             v.unparking = false;
                             v.stateTimerS = 0.0;
@@ -865,31 +871,66 @@ public final class EvSimulationEngine {
     private void advanceOnRoute(MutableVehicle v, double dtSeconds) {
         double totalLen = roadGraph.requireRoute(v.routeId).totalLengthMeters();
         SamplePose currentPose = roadGraph.sampleRoute(v.routeId, v.routeProgress);
-        double targetSpeed = Math.min(8.2, currentPose.speedLimitMps());
+        double desiredSpeed = Math.min(8.2, currentPose.speedLimitMps());
 
-        // Headway overlap avoidance for vehicles ahead on the exact same route
+        // Curvature-aware cornering speed cap: look ~4.5m ahead so turns slow naturally
+        if (totalLen > 1.0) {
+            double lookAheadFrac = Math.min(1.0, v.routeProgress + 4.5 / totalLen);
+            SamplePose aheadPose = roadGraph.sampleRoute(v.routeId, lookAheadFrac);
+            double turnAngleRad = Math.abs(CampusRoadGraph.wrapAngle(aheadPose.headingRad() - currentPose.headingRad()));
+            if (turnAngleRad > 0.35) {
+                desiredSpeed = Math.min(desiredSpeed, Math.max(3.2, 6.2 - turnAngleRad * 2.2));
+            }
+            // Gentle arrival deceleration when entering EV hub apron (EN_ROUTE only; exit clears cleanly)
+            double distToEndM = (1.0 - v.routeProgress) * totalLen;
+            if (v.status == EvLifecycleStatus.EN_ROUTE && distToEndM < 10.0) {
+                desiredSpeed = Math.min(desiredSpeed, Math.max(1.8, Math.sqrt(Math.max(0.0, 2.0 * MAX_DECEL_MPS2 * distToEndM * 0.6))));
+            }
+        }
+
+        // Cross-route world-space same-lane headway avoidance (prevents overlap on shared approach/exit lanes)
+        double fwdX = Math.sin(currentPose.headingRad());
+        double fwdZ = Math.cos(currentPose.headingRad());
+        double rightX = -fwdZ;
+        double rightZ = fwdX;
         double minGap = Double.POSITIVE_INFINITY;
         for (MutableVehicle other : vehicles.values()) {
             if (other == v) continue;
-            if (!v.routeId.equals(other.routeId)) continue;
-            if (other.status != EvLifecycleStatus.EN_ROUTE && other.status != EvLifecycleStatus.WAITING && other.status != EvLifecycleStatus.DEPARTING) {
+            if (other.status != EvLifecycleStatus.EN_ROUTE && other.status != EvLifecycleStatus.WAITING && other.status != EvLifecycleStatus.DEPARTING && other.status != EvLifecycleStatus.ARRIVING) {
                 continue;
             }
-            if (other.unparking || other.routeProgress <= v.routeProgress) continue;
-            double gapMeters = (other.routeProgress - v.routeProgress) * totalLen;
-            if (gapMeters < minGap) {
-                minGap = gapMeters;
+            if (other.unparking) continue;
+            double headingDiff = Math.abs(CampusRoadGraph.wrapAngle(other.headingRad - currentPose.headingRad()));
+            if (headingDiff > Math.toRadians(45.0)) continue;
+            double dx = other.positionX - currentPose.x();
+            double dz = other.positionZ - currentPose.z();
+            double longitudinal = dx * fwdX + dz * fwdZ;
+            double lateral = Math.abs(dx * rightX + dz * rightZ);
+            if (longitudinal > 0.25 && lateral < 1.85 && longitudinal < minGap) {
+                minGap = longitudinal;
             }
         }
         if (minGap < MIN_HEADWAY_METERS) {
-            targetSpeed = 0.0;
-        } else if (minGap < MIN_HEADWAY_METERS * 1.6) {
-            targetSpeed *= (minGap - MIN_HEADWAY_METERS) / (MIN_HEADWAY_METERS * 0.6);
+            desiredSpeed = 0.0;
+        } else if (minGap < MIN_HEADWAY_METERS * 2.1) {
+            desiredSpeed = Math.min(desiredSpeed, desiredSpeed * (minGap - MIN_HEADWAY_METERS) / (MIN_HEADWAY_METERS * 1.1));
         }
 
-        double deltaProgress = totalLen > 0.0 ? (targetSpeed * dtSeconds) / totalLen : 1.0;
+        // Smooth deterministic longitudinal acceleration & braking (no 0 <-> 8 m/s step jumps)
+        double nextSpeed;
+        if (desiredSpeed > v.speedMps) {
+            nextSpeed = Math.min(desiredSpeed, v.speedMps + MAX_ACCEL_MPS2 * dtSeconds);
+        } else {
+            nextSpeed = Math.max(desiredSpeed, v.speedMps - MAX_DECEL_MPS2 * dtSeconds);
+        }
+        if (minGap < MIN_HEADWAY_METERS && nextSpeed > 0.0) {
+            nextSpeed = 0.0;
+        }
+
+        double avgSpeed = 0.5 * (v.speedMps + nextSpeed);
+        double deltaProgress = totalLen > 0.0 ? (avgSpeed * dtSeconds) / totalLen : 1.0;
         v.routeProgress = Math.min(1.0, v.routeProgress + deltaProgress);
-        v.speedMps = targetSpeed;
+        v.speedMps = nextSpeed;
         SamplePose nextPose = roadGraph.sampleRoute(v.routeId, v.routeProgress);
         v.positionX = nextPose.x();
         v.positionZ = nextPose.z();

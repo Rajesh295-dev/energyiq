@@ -235,6 +235,115 @@ class AdvisorProposalSecurityTest {
     }
 
     @Test
+    void rejectsIncompatibleSeasonWeatherOnRegistrationAndWeatherPreconditionDriftOnApproval() {
+        var s = newSession("sec_compat_001");
+        String tokenHash = sessionAuthService.requireAuthorizedTokenHash(
+                s.sessionId(), s.sessionToken(), "test_compat");
+
+        assertThatThrownBy(() -> proposalService.registerProposalFromAdvisor(
+                s.sessionId(), tokenHash,
+                Map.of(
+                        "actionType", "UPDATE_SIMULATION",
+                        "summary", "Impossible spring snow",
+                        "payload", Map.of("season", "SPRING", "weatherCondition", "SNOW")
+                )))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode())
+                        .isEqualTo(HttpStatus.BAD_REQUEST));
+
+        simulationService.updateControls(
+                s.sessionId(),
+                new UpdateCampusSimulationRequest(Season.WINTER, WeatherCondition.CLEAR, null, null, null, null, null, null));
+        var proposal = createWinterProposal(s);
+        String id = String.valueOf(proposal.get("proposalId"));
+
+        // Change weather within same season -> expectedWeather precondition must reject with 409 CONFLICT
+        simulationService.updateControls(
+                s.sessionId(),
+                new UpdateCampusSimulationRequest(Season.WINTER, WeatherCondition.OVERCAST, null, null, null, null, null, null));
+        assertThatThrownBy(() -> proposalService.approveProposal(id, s.sessionId(), s.sessionToken(), null, false))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode())
+                        .isEqualTo(HttpStatus.CONFLICT));
+    }
+
+    @Test
+    void durableControlsSurviveMemoryEvictionRejectStaleRevisionAndBlockUnauthorizedHydration() {
+        var s = newSession("sec_v7_dur_001");
+        simulationService.updateControls(
+                s.sessionId(),
+                new UpdateCampusSimulationRequest(Season.WINTER, WeatherCondition.CLEAR, 600, null, null, null, null, null));
+        long revAfterInit = simulationService.getControlRevision(s.sessionId());
+        assertThat(revAfterInit).isGreaterThanOrEqualTo(1L);
+
+        // Simulate 1 Hz EV telemetry ticks advancing sequence (must NOT invalidate control_revision!)
+        var proposal = createWinterProposal(s);
+        String id = String.valueOf(proposal.get("proposalId"));
+        simulationService.stepSessionLive(s.sessionId(), 1.0);
+        simulationService.stepSessionLive(s.sessionId(), 1.0);
+        assertThat(simulationService.getControlRevision(s.sessionId())).isEqualTo(revAfterInit);
+
+        // Approval succeeds even though telemetry sequence advanced!
+        var applied = proposalService.approveProposal(id, s.sessionId(), s.sessionToken(), null, false);
+        assertThat(applied.get("status")).isEqualTo("APPLIED");
+        assertThat(simulationService.getControlRevision(s.sessionId())).isEqualTo(revAfterInit + 1L);
+
+        // Simulate process restart clearing in-memory session cache (control state persists in DB)
+        simulationService.evictSessionFromMemoryForTest(s.sessionId());
+        var rehydrated = simulationService.getCurrentState(s.sessionId());
+        assertThat(rehydrated.season()).isEqualTo(Season.WINTER);
+        assertThat(rehydrated.weatherCondition()).isEqualTo(WeatherCondition.SNOW);
+        assertThat(rehydrated.timeOfDayMinutes()).isEqualTo(600);
+
+        // Meaningful control change (same season/weather, clock changed) increments revision -> stale proposal 409!
+        var staleProp = createWinterProposal(s);
+        String staleId = String.valueOf(staleProp.get("proposalId"));
+        simulationService.updateControls(
+                s.sessionId(),
+                new UpdateCampusSimulationRequest(null, null, 780, null, null, null, null, null));
+        assertThatThrownBy(() -> proposalService.approveProposal(staleId, s.sessionId(), s.sessionToken(), null, false))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode())
+                        .isEqualTo(HttpStatus.CONFLICT));
+
+        // Expired session must not hydrate previously persisted controls
+        sessionAuthService.expireForTest(s.sessionId());
+        simulationService.evictSessionFromMemoryForTest(s.sessionId());
+        var freshAfterExpiry = simulationService.getCurrentState(s.sessionId());
+        assertThat(freshAfterExpiry.simulationMode()).isEqualTo("LIVE");
+        assertThat(freshAfterExpiry.weatherCondition()).isNotEqualTo(WeatherCondition.SNOW);
+    }
+
+    @Test
+    void failedControlPersistenceRollsBackProposalStatusInSameTransaction() {
+        var s = newSession("sec_v7_tx_001");
+        simulationService.updateControls(
+                s.sessionId(),
+                new UpdateCampusSimulationRequest(Season.WINTER, WeatherCondition.CLEAR, 600, null, null, null, null, null));
+        long revBefore = simulationService.getControlRevision(s.sessionId());
+
+        var tokenHash = sessionAuthService.requireAuthorizedTokenHash(
+                s.sessionId(), s.sessionToken(), "test_tx_rb");
+        var proposal = proposalService.registerProposalFromAdvisor(
+                s.sessionId(), tokenHash,
+                Map.of(
+                        "actionType", "UPDATE_SIMULATION",
+                        "summary", "Force invalid lighting zone on approval",
+                        "payload", Map.of("season", "WINTER", "weatherCondition", "SNOW")
+                ));
+        String id = String.valueOf(proposal.get("proposalId"));
+
+        // Verify direct invalid control update inside transaction rejects without advancing revision
+        assertThatThrownBy(() -> simulationService.persistControlsInTransaction(
+                s.sessionId(),
+                new UpdateCampusSimulationRequest(Season.SPRING, WeatherCondition.SNOW, null, null, null, null, null, null)))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(simulationService.getControlRevision(s.sessionId())).isEqualTo(revBefore);
+        assertThat(proposalService.getProposal(id, s.sessionId(), s.sessionToken()).get("status"))
+                .isEqualTo("PENDING");
+    }
+
+    @Test
     void firstFrameWebSocketAuthSendsZeroTelemetryUntilValidToken() throws Exception {
         var s = newSession("sec_ws_ff_001");
         var sentFrames = new java.util.concurrent.CopyOnWriteArrayList<String>();

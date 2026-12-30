@@ -9,6 +9,7 @@ import com.energyiq.core.common.Provenance;
 import com.energyiq.core.common.UnitSystem;
 import com.energyiq.core.lighting.LightingZoneEntity;
 import com.energyiq.core.lighting.LightingZoneRepository;
+import com.energyiq.core.security.VisitorSessionAuthService;
 import com.energyiq.core.simulation.CampusSimulationDtos.CampusBuildingStateDto;
 import com.energyiq.core.simulation.CampusSimulationDtos.CampusEnergyAssetStateDto;
 import com.energyiq.core.simulation.CampusSimulationDtos.CampusSimulationResponse;
@@ -35,6 +36,9 @@ import com.energyiq.core.simulation.ev.EvSimulationDtos.EvFixtureRequest;
 import com.energyiq.core.simulation.ev.EvSimulationDtos.EvFixtureStepRequest;
 import com.energyiq.core.simulation.ev.EvSimulationEngine;
 import com.energyiq.core.simulation.ev.EvTelemetryMetrics;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Duration;
@@ -44,10 +48,13 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.TextStyle;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -124,8 +131,13 @@ public class CampusSimulationService {
         String weatherMessage = "Using deterministic seasonal simulation.";
         Instant referenceInstant = Instant.now();
         long sequence = 0L;
+        long controlRevision = 0L;
         Instant lastTouched = Instant.now();
         final Map<String, ZoneOverride> overrides = new HashMap<>();
+        final Deque<DemandHistorySample> demandHistory = new ArrayDeque<>();
+        int lastRecordedHourBucket = -1;
+        LocalDate lastRecordedLocalDate = null;
+        String historyInvalidatedReason = "INSUFFICIENT_CAUSAL_HISTORY";
         EvSimulationEngine evEngine;
         Instant evSimTime = Instant.now();
         volatile EvSimulationSnapshot lastEvSnapshot;
@@ -139,6 +151,27 @@ public class CampusSimulationService {
         }
     }
 
+    public record DemandHistorySample(String timestampIso, double demandKw) {}
+
+    public record AdvisorForecastContext(
+            String simulatedLocalDate,
+            String timezone,
+            int timeOfDayMinutes,
+            List<Double> recentDemandKw,
+            List<String> recentDemandTimestamps,
+            int historyTimestepMinutes,
+            String historyInvalidatedReason
+    ) {}
+
+    public record PersistedControlCommit(
+            VisitorSimulationControlEntity entity,
+            boolean scenarioChanged,
+            boolean envChanged
+    ) {}
+
+    private static final int MAX_CAUSAL_HISTORY_HOURS = 168;
+    private static final TypeReference<Map<String, ZoneOverridePatch>> OVERRIDE_MAP_TYPE = new TypeReference<>() {};
+
     private final SimulationRunRepository runRepository;
     private final LightingZoneRepository zoneRepository;
     private final LightingZoneStateRepository stateRepository;
@@ -146,6 +179,9 @@ public class CampusSimulationService {
     private final DistributionLinkRepository linkRepository;
     private final WeatherProxyService weatherProxyService;
     private final EvTelemetryMetrics evMetrics;
+    private final VisitorSimulationControlRepository controlRepository;
+    private final VisitorSessionAuthService sessionAuthService;
+    private final ObjectMapper objectMapper;
     private final CampusRoadGraph roadGraph = CampusRoadGraph.loadDefault();
     private final ConcurrentHashMap<String, SessionState> sessions = new ConcurrentHashMap<>();
 
@@ -156,7 +192,10 @@ public class CampusSimulationService {
             EnergyAssetRepository assetRepository,
             DistributionLinkRepository linkRepository,
             WeatherProxyService weatherProxyService,
-            EvTelemetryMetrics evMetrics
+            EvTelemetryMetrics evMetrics,
+            VisitorSimulationControlRepository controlRepository,
+            VisitorSessionAuthService sessionAuthService,
+            ObjectMapper objectMapper
     ) {
         this.runRepository = runRepository;
         this.zoneRepository = zoneRepository;
@@ -165,6 +204,9 @@ public class CampusSimulationService {
         this.linkRepository = linkRepository;
         this.weatherProxyService = weatherProxyService;
         this.evMetrics = evMetrics;
+        this.controlRepository = controlRepository;
+        this.sessionAuthService = sessionAuthService;
+        this.objectMapper = objectMapper;
     }
 
     public static String normalizeSessionId(String rawSessionId) {
@@ -194,9 +236,202 @@ public class CampusSimulationService {
         }
         SessionState state = getOrCreateSession(sessionId);
         synchronized (state) {
+            hydrateFromAuthoritativeDbIfNeeded(state);
             state.lastTouched = Instant.now();
             return evaluateSession(state);
         }
+    }
+
+    @Transactional(readOnly = true)
+    public long getControlRevision(String rawSessionId) {
+        String sessionId = normalizeSessionId(rawSessionId);
+        if (sessionId == null) {
+            return getOrCreateRun().getSequence();
+        }
+        return controlRepository.findById(sessionId)
+                .filter(e -> e.getExpiresAt().isAfter(Instant.now()))
+                .map(VisitorSimulationControlEntity::getControlRevision)
+                .orElse(0L);
+    }
+
+    /**
+     * Authoritative SYS-03 Option A DB persistence executed inside the caller's PostgreSQL transaction
+     * (e.g., atomically with AdvisorProposalService's PENDING -> APPLIED transition).
+     */
+    @Transactional
+    public PersistedControlCommit persistControlsInTransaction(
+            String rawSessionId,
+            UpdateCampusSimulationRequest request
+    ) {
+        String sessionId = normalizeSessionId(rawSessionId);
+        if (sessionId == null) {
+            throw new IllegalArgumentException("X-Session-Id is required for persisted visitor controls.");
+        }
+        SessionState mem = getOrCreateSession(sessionId);
+        synchronized (mem) {
+            hydrateFromAuthoritativeDbIfNeeded(mem);
+        }
+        VisitorSimulationControlEntity current = controlRepository.findById(sessionId)
+                .filter(e -> e.getExpiresAt().isAfter(Instant.now()))
+                .orElseGet(() -> buildEntityFromMemory(mem));
+
+        Season curSeason = Season.valueOf(current.getSeason());
+        WeatherCondition curWeather = WeatherCondition.valueOf(current.getWeatherCondition());
+        int curDay = current.getDayOfYear();
+        int curMinutes = current.getTimeOfDayMinutes();
+        EffectiveMode curLighting = EffectiveMode.valueOf(current.getCampusLightingMode());
+        BigDecimal curDim = current.getCampusLightingDimPct();
+        Map<String, ZoneOverridePatch> overrides = parseOverridesJson(current.getZoneOverridesJson());
+
+        Season nextSeason = request.season() != null ? request.season() : curSeason;
+        int nextDay = request.dayOfYear() != null
+                ? request.dayOfYear()
+                : (request.season() != null ? nextSeason.representativeDayOfYear : curDay);
+        WeatherCondition nextWeather = request.weatherCondition() != null ? request.weatherCondition() : curWeather;
+        if (nextWeather == WeatherCondition.SNOW && nextSeason != Season.WINTER) {
+            if (request.weatherCondition() == WeatherCondition.SNOW) {
+                throw new IllegalArgumentException("Weather condition SNOW is restricted to WINTER.");
+            }
+            nextWeather = WeatherCondition.OVERCAST;
+        }
+        SeasonalProfileCalculator.validateSeasonWeather(nextSeason, nextWeather);
+
+        List<LightingZoneEntity> allZones = zoneRepository.findAllByOrderByIdAsc();
+        validateZoneOverrides(allZones, request.zoneOverrides());
+
+        int nextMinutes = request.timeOfDayMinutes() != null ? request.timeOfDayMinutes() : curMinutes;
+        EffectiveMode nextLighting = request.campusLightingMode() != null ? request.campusLightingMode() : curLighting;
+        BigDecimal nextDim = request.campusLightingDimPct() != null
+                ? request.campusLightingDimPct().setScale(2, RoundingMode.HALF_UP)
+                : curDim;
+        if (Boolean.TRUE.equals(request.clearZoneOverrides())) {
+            overrides.clear();
+        }
+        if (request.zoneOverrides() != null) {
+            for (Map.Entry<String, ZoneOverridePatch> e : request.zoneOverrides().entrySet()) {
+                EffectiveMode m = e.getValue().mode();
+                BigDecimal d = m == EffectiveMode.DIM
+                        ? (e.getValue().dimPct() != null ? e.getValue().dimPct() : BigDecimal.valueOf(50))
+                        : null;
+                overrides.put(e.getKey(), new ZoneOverridePatch(m, d));
+            }
+        }
+        boolean scenarioChanged = nextSeason != curSeason || nextWeather != curWeather || nextMinutes != curMinutes;
+        boolean envChanged = request.season() != null || request.weatherCondition() != null
+                || request.timeOfDayMinutes() != null || request.dayOfYear() != null;
+
+        Instant now = Instant.now();
+        long nextRevision = current.getControlRevision() + 1L;
+        String tokenHash = sessionAuthService.getRegisteredTokenHash(sessionId);
+        Instant expiresAt = sessionAuthService.getSessionExpiresAtOrDefault(sessionId);
+        current.applySnapshot(
+                tokenHash != null ? tokenHash : current.getSessionTokenHash(),
+                nextRevision,
+                current.getTimezone(),
+                current.getLatitudeDeg(),
+                current.getLongitudeDeg(),
+                current.getLocationLabel(),
+                "EXPLORE",
+                nextSeason.name(),
+                nextDay,
+                current.getLocalDate(),
+                nextWeather.name(),
+                nextMinutes,
+                nextLighting.name(),
+                nextDim,
+                serializeOverridesJson(overrides),
+                expiresAt,
+                now
+        );
+        VisitorSimulationControlEntity saved = controlRepository.saveAndFlush(current);
+        return new PersistedControlCommit(saved, scenarioChanged, envChanged);
+    }
+
+    public void syncMemoryFromCommittedEntity(
+            String sessionId,
+            VisitorSimulationControlEntity committed,
+            boolean scenarioChanged,
+            boolean envChanged
+    ) {
+        SessionState state = getOrCreateSession(sessionId);
+        synchronized (state) {
+            boolean clearsWeather = envChanged || scenarioChanged;
+            applyEntityToMemory(state, committed, clearsWeather);
+            if (envChanged) {
+                reinitSessionEvFleet(state);
+            }
+            if (scenarioChanged) {
+                invalidateDemandHistory(state, "SCENARIO_CHANGED");
+            }
+            state.sequence += 1L;
+            state.lastTouched = Instant.now();
+            CampusSimulationResponse evaluated = evaluateSession(state);
+            if (scenarioChanged) {
+                evMetrics.recordScenarioTransition(
+                        state.simulationMode,
+                        state.season.name(),
+                        state.weather.name(),
+                        state.timeOfDayMinutes,
+                        evaluated.campusTotalDemandKw().doubleValue(),
+                        evaluated.solarGenerationKw().doubleValue(),
+                        evaluated.netGridImportKw().doubleValue()
+                );
+            }
+        }
+    }
+
+    public CampusSimulationResponse evaluateCommittedEntity(String sessionId, VisitorSimulationControlEntity committed) {
+        SessionState state = getOrCreateSession(sessionId);
+        synchronized (state) {
+            if (state.controlRevision < committed.getControlRevision()) {
+                applyEntityToMemory(state, committed, true);
+            }
+            return evaluateSession(state);
+        }
+    }
+
+    public AdvisorForecastContext getAdvisorForecastContext(String rawSessionId) {
+        String sessionId = normalizeSessionId(rawSessionId);
+        if (sessionId == null) {
+            return new AdvisorForecastContext(
+                    LocalDate.now(ZoneId.of("America/New_York")).toString(),
+                    "America/New_York",
+                    DEFAULT_TIME_MINUTES,
+                    List.of(),
+                    List.of(),
+                    60,
+                    "INSUFFICIENT_CAUSAL_HISTORY"
+            );
+        }
+        SessionState state = getOrCreateSession(sessionId);
+        synchronized (state) {
+            hydrateFromAuthoritativeDbIfNeeded(state);
+            List<Double> values = new ArrayList<>(state.demandHistory.size());
+            List<String> timestamps = new ArrayList<>(state.demandHistory.size());
+            for (DemandHistorySample sample : state.demandHistory) {
+                values.add(sample.demandKw());
+                timestamps.add(sample.timestampIso());
+            }
+            return new AdvisorForecastContext(
+                    state.localDate.toString(),
+                    state.timezone,
+                    state.timeOfDayMinutes,
+                    values,
+                    timestamps,
+                    60,
+                    values.size() < 24 ? state.historyInvalidatedReason : null
+            );
+        }
+    }
+
+    @Transactional
+    public int cleanupExpiredPersistedControls() {
+        return controlRepository.deleteExpired(Instant.now());
+    }
+
+    /** Test helper simulating a core-api process restart by clearing only transient in-memory state. */
+    public void evictSessionFromMemoryForTest(String sessionId) {
+        sessions.remove(sessionId);
     }
 
     @Transactional
@@ -215,6 +450,7 @@ public class CampusSimulationService {
         }
         SessionState state = getOrCreateSession(sessionId);
         synchronized (state) {
+            hydrateFromAuthoritativeDbIfNeeded(state);
             Season nextSeason = request.season() != null ? request.season() : state.season;
             int nextDay = request.dayOfYear() != null
                     ? request.dayOfYear()
@@ -245,11 +481,14 @@ public class CampusSimulationService {
                 state.weatherSource = WeatherProxyService.SOURCE_MANUAL;
                 state.weatherMessage = "Manual explore scenario active (deterministic simulated weather).";
             }
+            boolean timeJump = request.timeOfDayMinutes() != null
+                    && Math.abs(request.timeOfDayMinutes() - state.timeOfDayMinutes) > 60;
             boolean scenarioChanged = nextSeason != state.season
                     || nextWeather != state.weather
                     || (request.timeOfDayMinutes() != null && !request.timeOfDayMinutes().equals(state.timeOfDayMinutes));
             boolean envChanged = request.season() != null || request.weatherCondition() != null
                     || request.timeOfDayMinutes() != null || request.dayOfYear() != null;
+            boolean invalidateHistory = nextSeason != state.season || nextWeather != state.weather || timeJump;
             state.season = nextSeason;
             state.dayOfYear = nextDay;
             state.weather = nextWeather;
@@ -278,9 +517,14 @@ public class CampusSimulationService {
                 // Reproducibly re-initialize fleet for the new scenario hour/season/weather
                 reinitSessionEvFleet(state);
             }
+            if (invalidateHistory) {
+                invalidateDemandHistory(state, "SCENARIO_CHANGED");
+            }
             state.simulationMode = "EXPLORE";
+            state.controlRevision += 1L;
             state.sequence += 1L;
             state.lastTouched = Instant.now();
+            persistAuthoritativeControls(state);
             CampusSimulationResponse evaluated = evaluateSession(state);
             if (scenarioChanged) {
                 evMetrics.recordScenarioTransition(
@@ -324,7 +568,7 @@ public class CampusSimulationService {
         return syncEnvironment(sessionId, syncRequest != null ? syncRequest : new SyncEnvironmentRequest(null, null, null, null, null, true, null));
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public CampusSimulationResponse syncEnvironment(String rawSessionId, SyncEnvironmentRequest request) {
         String sessionId = normalizeSessionId(rawSessionId);
         if (sessionId == null) {
@@ -430,9 +674,12 @@ public class CampusSimulationService {
             if (shouldReinitEv) {
                 state.evSimTime = refInstant;
                 reinitSessionEvFleet(state);
+                invalidateDemandHistory(state, "ENVIRONMENT_SYNCED");
             }
+            state.controlRevision += 1L;
             state.sequence += 1L;
             state.lastTouched = Instant.now();
+            persistAuthoritativeControls(state);
             CampusSimulationResponse evaluated = evaluateSession(state);
             if ("EXPLORE".equals(previousMode)) {
                 evMetrics.recordScenarioTransition(
@@ -504,6 +751,7 @@ public class CampusSimulationService {
                     BigDecimal.ZERO,
                     new BigDecimal("5000.000")
             );
+            invalidateDemandHistory(state, "FIXTURE_MODE");
             state.sequence += 1L;
             state.lastTouched = Instant.now();
             return evaluateSessionWithEvRefresh(state, true);
@@ -600,9 +848,179 @@ public class CampusSimulationService {
             fresh.referenceInstant = now.toInstant();
             fresh.evSimTime = now.toInstant();
             reinitSessionEvFleet(fresh);
+            hydrateFromAuthoritativeDbIfNeeded(fresh);
             evMetrics.setActiveSessions(sessions.size());
             return fresh;
         });
+    }
+
+    private void hydrateFromAuthoritativeDbIfNeeded(SessionState state) {
+        var opt = controlRepository.findById(state.sessionId);
+        if (opt.isEmpty()) {
+            return;
+        }
+        VisitorSimulationControlEntity db = opt.get();
+        Instant now = Instant.now();
+        if (!db.getExpiresAt().isAfter(now)) {
+            // Never allow expired persisted controls to re-enter active memory
+            controlRepository.deleteById(state.sessionId);
+            return;
+        }
+        String currentTokenHash = sessionAuthService.getRegisteredTokenHash(state.sessionId);
+        if (db.getSessionTokenHash() != null
+                && (currentTokenHash == null
+                        || !VisitorSessionAuthService.constantTimeEquals(db.getSessionTokenHash(), currentTokenHash))) {
+            // Unauthorized or rotated session must not inherit previously persisted controls
+            return;
+        }
+        if (db.getControlRevision() > state.controlRevision) {
+            applyEntityToMemory(state, db, false);
+            reinitSessionEvFleet(state);
+        }
+    }
+
+    private void persistAuthoritativeControls(SessionState state) {
+        VisitorSimulationControlEntity entity = controlRepository.findById(state.sessionId)
+                .orElseGet(() -> buildEntityFromMemory(state));
+        String tokenHash = sessionAuthService.getRegisteredTokenHash(state.sessionId);
+        Instant expiresAt = sessionAuthService.getSessionExpiresAtOrDefault(state.sessionId);
+        entity.applySnapshot(
+                tokenHash != null ? tokenHash : entity.getSessionTokenHash(),
+                state.controlRevision,
+                state.timezone,
+                state.latitudeDeg,
+                state.longitudeDeg,
+                state.locationLabel,
+                state.simulationMode,
+                state.season.name(),
+                state.dayOfYear,
+                state.localDate,
+                state.weather.name(),
+                state.timeOfDayMinutes,
+                state.campusLightingMode.name(),
+                state.campusLightingDimPct,
+                serializeOverridesJson(toOverridePatchMap(state.overrides)),
+                expiresAt,
+                Instant.now()
+        );
+        controlRepository.save(entity);
+    }
+
+    private VisitorSimulationControlEntity buildEntityFromMemory(SessionState state) {
+        String tokenHash = sessionAuthService.getRegisteredTokenHash(state.sessionId);
+        Instant expiresAt = sessionAuthService.getSessionExpiresAtOrDefault(state.sessionId);
+        return new VisitorSimulationControlEntity(
+                state.sessionId,
+                tokenHash,
+                state.controlRevision,
+                state.timezone,
+                state.latitudeDeg,
+                state.longitudeDeg,
+                state.locationLabel,
+                state.simulationMode,
+                state.season.name(),
+                state.dayOfYear,
+                state.localDate,
+                state.weather.name(),
+                state.timeOfDayMinutes,
+                state.campusLightingMode.name(),
+                state.campusLightingDimPct,
+                serializeOverridesJson(toOverridePatchMap(state.overrides)),
+                expiresAt,
+                Instant.now()
+        );
+    }
+
+    private void applyEntityToMemory(
+            SessionState state,
+            VisitorSimulationControlEntity db,
+            boolean clearExternalWeather
+    ) {
+        state.controlRevision = db.getControlRevision();
+        state.timezone = db.getTimezone();
+        state.latitudeDeg = db.getLatitudeDeg();
+        state.longitudeDeg = db.getLongitudeDeg();
+        state.locationLabel = db.getLocationLabel();
+        state.simulationMode = db.getSimulationMode();
+        state.season = Season.valueOf(db.getSeason());
+        state.dayOfYear = db.getDayOfYear();
+        state.localDate = db.getLocalDate();
+        state.weather = WeatherCondition.valueOf(db.getWeatherCondition());
+        state.timeOfDayMinutes = db.getTimeOfDayMinutes();
+        state.campusLightingMode = EffectiveMode.valueOf(db.getCampusLightingMode());
+        state.campusLightingDimPct = db.getCampusLightingDimPct().setScale(2, RoundingMode.HALF_UP);
+        state.overrides.clear();
+        for (Map.Entry<String, ZoneOverridePatch> e : parseOverridesJson(db.getZoneOverridesJson()).entrySet()) {
+            state.overrides.put(e.getKey(), new ZoneOverride(e.getValue().mode(), e.getValue().dimPct()));
+        }
+        if (clearExternalWeather) {
+            state.observedTempC = null;
+            state.observedCloudCoverPct = null;
+            state.observedPrecipitationMm = null;
+            state.observedWmoCode = null;
+            state.weatherStale = false;
+            state.externalObservedWeather = false;
+            state.weatherSource = WeatherProxyService.SOURCE_MANUAL;
+            state.weatherMessage = "Manual explore scenario active (deterministic simulated weather).";
+        }
+    }
+
+    private void invalidateDemandHistory(SessionState state, String reason) {
+        state.demandHistory.clear();
+        state.lastRecordedHourBucket = -1;
+        state.lastRecordedLocalDate = null;
+        state.historyInvalidatedReason = reason;
+    }
+
+    private void recordCausalDemandSampleIfNewHour(SessionState state, double demandKw) {
+        if (state.evEngine != null && state.evEngine.fixture().isTestFixture()) {
+            return;
+        }
+        int hourBucket = state.timeOfDayMinutes / 60;
+        if (state.lastRecordedHourBucket == hourBucket && state.localDate.equals(state.lastRecordedLocalDate)) {
+            return;
+        }
+        ZonedDateTime simZdt = state.localDate
+                .atTime(hourBucket, 0)
+                .atZone(ZoneId.of(state.timezone));
+        state.demandHistory.addLast(new DemandHistorySample(simZdt.toOffsetDateTime().toString(), roundDemand(demandKw)));
+        while (state.demandHistory.size() > MAX_CAUSAL_HISTORY_HOURS) {
+            state.demandHistory.removeFirst();
+        }
+        state.lastRecordedHourBucket = hourBucket;
+        state.lastRecordedLocalDate = state.localDate;
+        if (state.demandHistory.size() >= 24) {
+            state.historyInvalidatedReason = null;
+        }
+    }
+
+    private static double roundDemand(double v) {
+        return BigDecimal.valueOf(v).setScale(2, RoundingMode.HALF_UP).doubleValue();
+    }
+
+    private Map<String, ZoneOverridePatch> toOverridePatchMap(Map<String, ZoneOverride> overrides) {
+        Map<String, ZoneOverridePatch> out = new LinkedHashMap<>();
+        overrides.forEach((k, v) -> out.put(k, new ZoneOverridePatch(v.mode, v.dimPct)));
+        return out;
+    }
+
+    private String serializeOverridesJson(Map<String, ZoneOverridePatch> overrides) {
+        try {
+            return objectMapper.writeValueAsString(overrides);
+        } catch (JsonProcessingException ex) {
+            throw new IllegalStateException("Failed to serialize zone overrides", ex);
+        }
+    }
+
+    private Map<String, ZoneOverridePatch> parseOverridesJson(String json) {
+        if (json == null || json.isBlank()) {
+            return new LinkedHashMap<>();
+        }
+        try {
+            return new LinkedHashMap<>(objectMapper.readValue(json, OVERRIDE_MAP_TYPE));
+        } catch (JsonProcessingException ex) {
+            throw new IllegalStateException("Failed to parse persisted zone overrides", ex);
+        }
     }
 
     private void reinitSessionEvFleet(SessionState state) {
@@ -733,6 +1151,7 @@ public class CampusSimulationService {
         s.lastSolarKw = response.solarGenerationKw().doubleValue();
         s.lastGridImportKw = response.netGridImportKw().doubleValue();
         s.lastReconciliationErrKw = response.campusDoubleCountErrorKw().doubleValue();
+        recordCausalDemandSampleIfNewHour(s, s.lastDemandKw);
         publishGlobalAggregateMetrics();
         return response;
     }
@@ -835,7 +1254,7 @@ public class CampusSimulationService {
                 "EXPLORE",
                 WeatherProxyService.SOURCE_MANUAL,
                 null,
-                "Persistent database singleton simulation (V5 compatibility mode).",
+                "Persistent database singleton simulation (legacy V2–V5 compatibility endpoint).",
                 false,
                 false,
                 null,
@@ -1038,7 +1457,7 @@ public class CampusSimulationService {
                                 + asset.getMaxDischargeKw().setScale(0, RoundingMode.HALF_UP) + " kW",
                         BigDecimal.ZERO.setScale(3, RoundingMode.HALF_UP),
                         "Initial SoC " + asset.getInitialSocPct().setScale(0, RoundingMode.HALF_UP)
-                                + "% (stationary in Phase 3A)",
+                                + "% (stationary in live twin; dispatch modeled in optimizer)",
                         feeders, Provenance.SIMULATED
                 ));
             } else if (asset.getCategory() == AssetCategory.UTILITY_GRID) {

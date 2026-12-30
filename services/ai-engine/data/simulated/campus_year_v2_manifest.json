@@ -1,0 +1,22 @@
+{
+  "datasetVersion" : "campus_year_v2",
+  "provenance" : "SIMULATED",
+  "generatedAt" : "2026-12-26T05:13:52.015192Z",
+  "generatedBy" : "AuthoritativePhysicsExporterTest (Java core-api + Flyway V1-V7 H2 PG-mode)",
+  "seed" : 42,
+  "totalRows" : 35040,
+  "timestepMinutes" : 15,
+  "buildingCount" : 8,
+  "lightingZoneCount" : 20,
+  "nonLightingRatedKwSum" : 3564.2,
+  "buildingLightingRatedKwSum" : 785.8,
+  "outdoorLightingRatedKwSum" : 55.44,
+  "fileName" : "campus_year_v2.csv.gz",
+  "fileBytes" : 1232152,
+  "datasetSha256" : "7293ca994a35203929f8ae75b9f8d738f83649c11cef4846687f9680a8627ad4",
+  "maxEnergyBalanceDriftKw" : 0.0,
+  "negativeSolarCount" : 0,
+  "nighttimeSolarNonzeroCount" : 0,
+  "tariffProfileId" : "tariff-campus-java-v1",
+  "isVerifiedUtilityTariff" : false
+}

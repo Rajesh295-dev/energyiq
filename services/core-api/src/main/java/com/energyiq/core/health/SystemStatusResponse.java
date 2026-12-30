@@ -8,5 +8,17 @@ public record SystemStatusResponse(
         ServiceStatus overallStatus,
         Instant checkedAt,
         String dataClassification,
-        List<ServiceHealthSnapshot> services
-) {}
+        List<ServiceHealthSnapshot> services,
+        boolean evFixturesEnabled
+) {
+    /** Backward-compatible constructor defaulting evFixturesEnabled to false (fail-closed). */
+    public SystemStatusResponse(
+            String schemaVersion,
+            ServiceStatus overallStatus,
+            Instant checkedAt,
+            String dataClassification,
+            List<ServiceHealthSnapshot> services
+    ) {
+        this(schemaVersion, overallStatus, checkedAt, dataClassification, services, false);
+    }
+}

@@ -96,7 +96,8 @@ def create_app() -> FastAPI:
         version=settings.version,
         description=(
             "Internal analytics service for EnergyIQ. Called exclusively by core-api "
-            "over private networking. Forecasting, optimization, and MCP arrive in Phases 4-5."
+            "over private networking. Provides ML forecasting, anomaly detection, "
+            "OR-Tools optimization, and bounded Advisor tool execution; stdio MCP is local-only."
         ),
         docs_url="/docs" if settings.env == "local" else None,
         redoc_url=None,

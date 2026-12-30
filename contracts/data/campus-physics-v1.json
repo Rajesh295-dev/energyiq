@@ -1,0 +1,103 @@
+{
+  "schemaVersion": "1.0.0",
+  "provenance": "SIMULATED",
+  "unitSystem": "SI",
+  "description": "Minimal authoritative scalar physics and tariff contract shared between core-api (Java) and ai-engine (Python). Building catalogs, lighting zones, and load equations remain owned exclusively by PostgreSQL V1-V7 and Java calculators.",
+  "latitudeDeg": 40.0,
+  "solarRatedKw": 1200.0,
+  "solarDerateFactor": 0.92,
+  "solarTempRefC": 25.0,
+  "solarTempCoeffPerC": 0.0035,
+  "solarTempFactorMin": 0.86,
+  "solarTempFactorMax": 1.06,
+  "gridCapacityKw": 5000.0,
+  "bess": {
+    "assetId": "bess-central-01",
+    "capacityKwh": 2000.0,
+    "maxPowerKw": 500.0,
+    "minSocPct": 10.0,
+    "maxSocPct": 95.0,
+    "rampKwPerHour": 250.0,
+    "roundTripEfficiency": 0.90,
+    "wearCostUsdPerKwh": 0.005
+  },
+  "evHubs": {
+    "hubAId": "ev-west-hub",
+    "hubAMaxKw": 350.0,
+    "hubAPorts": 16,
+    "hubBId": "ev-east-hub",
+    "hubBMaxKw": 220.0,
+    "hubBPorts": 10
+  },
+  "seasons": {
+    "SPRING": {
+      "representativeDayOfYear": 110,
+      "tempLowC": 8.0,
+      "tempHighC": 19.0,
+      "baseHvacFactor": 0.95,
+      "academicOccupancyFactor": 1.00,
+      "tariffSeasonFactor": 1.00
+    },
+    "SUMMER": {
+      "representativeDayOfYear": 172,
+      "tempLowC": 19.0,
+      "tempHighC": 33.0,
+      "baseHvacFactor": 1.18,
+      "academicOccupancyFactor": 0.78,
+      "tariffSeasonFactor": 1.10
+    },
+    "FALL": {
+      "representativeDayOfYear": 266,
+      "tempLowC": 10.0,
+      "tempHighC": 21.0,
+      "baseHvacFactor": 0.98,
+      "academicOccupancyFactor": 1.05,
+      "tariffSeasonFactor": 1.00
+    },
+    "WINTER": {
+      "representativeDayOfYear": 355,
+      "tempLowC": -4.0,
+      "tempHighC": 5.0,
+      "baseHvacFactor": 1.14,
+      "academicOccupancyFactor": 0.96,
+      "tariffSeasonFactor": 1.05
+    }
+  },
+  "weathers": {
+    "CLEAR": { "solarAttenuation": 1.00, "tempOffsetC": 0.0 },
+    "PARTLY_CLOUDY": { "solarAttenuation": 0.72, "tempOffsetC": -1.0 },
+    "OVERCAST": { "solarAttenuation": 0.30, "tempOffsetC": -2.2 },
+    "FOG": { "solarAttenuation": 0.42, "tempOffsetC": -1.6 },
+    "RAIN": { "solarAttenuation": 0.20, "tempOffsetC": -3.0 },
+    "SNOW": { "solarAttenuation": 0.18, "tempOffsetC": -3.5 }
+  },
+  "defaultTariffProfileId": "tariff-campus-java-v1",
+  "tariffs": {
+    "tariff-campus-java-v1": {
+      "classification": "SIMULATED_CAMPUS_DEFAULT",
+      "description": "Default EnergyIQ campus TOU schedule matching SeasonalProfileCalculator.java, with modeled daily peak demand charge.",
+      "offPeakUsdPerKwh": 0.09,
+      "midPeakUsdPerKwh": 0.15,
+      "onPeakUsdPerKwh": 0.26,
+      "onPeakHours": [14, 15, 16, 17, 18, 19],
+      "midPeakHours": [7, 8, 9, 10, 11, 12, 13, 20, 21],
+      "offPeakHours": [22, 23, 0, 1, 2, 3, 4, 5, 6],
+      "applySeasonFactor": true,
+      "modeledDemandChargeUsdPerKwDay": 0.40,
+      "isVerifiedUtilityTariff": false
+    },
+    "tariff-spec007-historical-v1": {
+      "classification": "SIMULATED_HISTORICAL_SPEC007",
+      "description": "Historical spec-007 TOU profile retained strictly for reproducing archived decision_eval_v1.json benchmarks.",
+      "offPeakUsdPerKwh": 0.10,
+      "midPeakUsdPerKwh": 0.16,
+      "onPeakUsdPerKwh": 0.28,
+      "onPeakHours": [16, 17, 18, 19],
+      "midPeakHours": [7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 21],
+      "offPeakHours": [22, 23, 0, 1, 2, 3, 4, 5, 6],
+      "applySeasonFactor": false,
+      "modeledDemandChargeUsdPerKwDay": 0.40,
+      "isVerifiedUtilityTariff": false
+    }
+  }
+}

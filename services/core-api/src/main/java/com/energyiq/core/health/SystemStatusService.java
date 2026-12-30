@@ -1,6 +1,7 @@
 package com.energyiq.core.health;
 
 import com.energyiq.core.ai.AiEngineClient;
+import com.energyiq.core.config.OriginAuthProperties;
 import com.energyiq.core.observability.PublicEventLogPublisher;
 import com.energyiq.core.observability.PublicEventLogPublisher.Channel;
 import com.energyiq.core.observability.PublicEventLogPublisher.Level;
@@ -23,6 +24,7 @@ public class SystemStatusService {
     private final AiEngineClient aiEngineClient;
     private final String schemaVersion;
     private final PublicEventLogPublisher eventPublisher;
+    private final boolean evFixturesEnabled;
     private volatile ServiceStatus lastOverallStatus = null;
 
     public SystemStatusService(
@@ -30,7 +32,7 @@ public class SystemStatusService {
             AiEngineClient aiEngineClient,
             String schemaVersion
     ) {
-        this(dataSource, aiEngineClient, schemaVersion, null);
+        this(dataSource, aiEngineClient, schemaVersion, null, null);
     }
 
     @Autowired
@@ -38,12 +40,14 @@ public class SystemStatusService {
             DataSource dataSource,
             AiEngineClient aiEngineClient,
             @Value("${energyiq.schema-version:1.0.0}") String schemaVersion,
-            @Nullable PublicEventLogPublisher eventPublisher
+            @Nullable PublicEventLogPublisher eventPublisher,
+            @Nullable OriginAuthProperties originAuthProperties
     ) {
         this.dataSource = dataSource;
         this.aiEngineClient = aiEngineClient;
         this.schemaVersion = schemaVersion;
         this.eventPublisher = eventPublisher;
+        this.evFixturesEnabled = originAuthProperties != null && originAuthProperties.isEvFixturesEnabled();
     }
 
     public SystemStatusResponse getSystemStatus() {
@@ -82,7 +86,8 @@ public class SystemStatusService {
                 overall,
                 checkedAt,
                 "OPERATIONAL_STATUS",
-                List.of(core, database, aiEngine)
+                List.of(core, database, aiEngine),
+                evFixturesEnabled
         );
     }
 
