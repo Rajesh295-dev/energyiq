@@ -67,10 +67,10 @@ export const CLOSING_REFLECTION = {
 export const EXECUTIVE_METRICS: ValidatedResultMetric[] = [
   {
     label: 'Passing automated tests',
-    value: '215',
-    detail: 'Java 72 (+1 skip) · Python 45 · Web 98 · 9/9 contracts',
+    value: '216',
+    detail: 'Java 72+1 PG16 IT (+1 skip) · Python 45 · Web 98',
     scope: 'verified-local',
-    scopeLabel: 'Local PASS',
+    scopeLabel: 'CI + Local PASS',
     evidenceIds: ['EIQ-EV-13'],
   },
   {
@@ -101,18 +101,18 @@ export const EXECUTIVE_METRICS: ValidatedResultMetric[] = [
 
 export const VERIFIED_LEDGER = {
   verifiedToday: [
-    '215 passing application tests (72 Java + 1 skipped PostgresMigrationIT, 45 Python, 98 Frontend) and 9/9 validated contracts.',
-    'Authoritative Java/PostgreSQL campus_year_v2 dataset (35,040 rows, 0.0 kW balance drift) with cross-language parity tests.',
-    'Flyway V6/V7 single-transaction proposal + durable simulation controls (control_revision decoupled from 1 Hz EV ticks).',
-    'Local 512 MiB Compose qualification (375/375 HTTP 200, 102.8 ms p95, 84.6% gzip, CpuAdmissionGuard(2) 63.9 s → 74.9 ms).',
-    '15 Meshopt architectural/EV GLBs (3.1 MB, 724 draw calls, -46.8%) plus accessible CampusFallback2D when WebGL is unavailable.',
+    '216 passing automated tests (72 Java unit/slice + 1 PG16 IT + 1 skipped exporter, 45 Python, 98 Web) and 9/9 contracts (CI run 52717377234).',
+    'PostgreSQL 16 Flyway V1–V7 integration verified in CI (PostgresMigrationIT PASS, 6.34 s) alongside campus_year_v2 (35,040 rows, 0.0 kW drift).',
+    'Deployed cloud stack live: Cloudflare Worker (same-origin gateway, Access JWT, VITE_API_BASE_URL guard) + Railway Core API/AI Engine/PG16 + Oracle Cloud VM (Grafana OSS, Alloy, Nginx, IP-based Let\'s Encrypt TLS).',
+    'Cloud observability & session hardening verified: Bearer scrape auth (Alloy → Grafana Cloud), Loki Basic auth (HTTP 204/200 owner-verified), 3 public dashboards in Monitor, and session recovery race fixes.',
+    'Historical local benchmarks (not prod SLAs): 512 MiB Compose sim (375/375 HTTP 200, 102.8 ms p95, 84.6% gzip, CpuAdmissionGuard(2) 63.9 s → 74.9 ms) and 15 Meshopt GLBs (3.1 MB, 724 draw calls).',
   ],
   pendingOrLimited: [
-    'Real PostgreSQL 16 Flyway V7 integration testing remains pending host/CI execution.',
-    'Live cloud staging re-verification behind Cloudflare Access remains pending owner run; Oracle Always Free stays deferred.',
-    'Visitor session credentials (X-Session-Token) remain in-memory (2h TTL, reset on core-api restart) even though V7 control state persists.',
+    'Private AI Engine and PostgreSQL infrastructure metrics remain unavailable in cloud monitoring (not exposed publicly).',
+    'Visitor session credentials (X-Session-Token) remain in-memory (2h TTL, reset on Railway redeploy) even though V7 control state persists.',
     'Both ML datasets and tariff profiles are synthetic SIMULATED reference data, not physical utility meters or live SCADA.',
     'v2 demand P10–P90 empirical interval coverage (72.76%) stays below an 80% target.',
+    'Free-tier capacity and service quotas remain operational constraints (no SLA guarantees); redacted Oracle Nginx/Alloy configs and probe logs are pending repository archival.',
   ],
 };
 

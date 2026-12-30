@@ -591,7 +591,7 @@ export const JOURNAL_MILESTONES: JournalMilestoneEntry[] = [
     commits: 'local draft on 6ed00a3',
     title: 'Flyway V7 Durable Controls, Hybrid Physics & phase4-v2.0.0',
     summary: 'Delivered typed validated AI DTOs, single-TX Flyway V7 durable controls with control_revision, Hybrid Java-exported campus_year_v2, DST-aware causal clock & cold-start UI, phase4-v2.0.0, 4-fault ablation, and decision_eval_v2.json.',
-    verification: '215 passing tests (72 Java + 1 skipped PostgresMigrationIT, 45 Py, 98 Web), 9/9 contracts, secret scan PASS; PG16 V7 IT pending.',
+    verification: '216 passing tests (72 Java + 1 PG16 IT + 1 skipped exporter, 45 Py, 98 Web), 9/9 contracts, secret scan PASS (CI run 52717377234).',
     scope: 'partial',
     evidenceIds: ['EIQ-EV-13'],
   },

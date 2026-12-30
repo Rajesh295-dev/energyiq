@@ -233,10 +233,10 @@ export const EVIDENCE_REGISTRY: Record<string, EvidenceRecord> = {
     ],
     adrs: ['ADR-0009', 'ADR-0010'],
     specs: ['007-ai-intelligence', '008-security-interoperability', '009-ai-qualification'],
-    observedResult: '215 passing application tests (72 Java + 1 skipped PostgresMigrationIT, 45 Python, 98 Frontend) and 9/9 contract checks PASS. Flyway V7 single-TX proposal + control_revision, Java-exported campus_year_v2 (35,040 rows, 0.0 kW drift), phase4-v2.0.0 & decision_eval_v2.json verified locally.',
-    scope: 'partial',
-    scopeLabel: '215 tests PASS · PG16 V7 pending',
-    limitation: 'PostgreSQL 16 V7 integration (PostgresMigrationIT) and live Cloudflare Access staging verification remain pending; visitor session tokens stay in-memory (2h TTL); ML models & tariffs remain synthetic.',
+    observedResult: '216 passing application tests (72 Java unit/slice + 1 PG16 IT + 1 skipped AuthoritativePhysicsExporterTest, 45 Python, 98 Frontend) and 9/9 contract checks PASS (CI run 52717377234). Flyway V1–V7 applied on real PostgreSQL 16 (PostgresMigrationIT 1/1 PASS, 6.34 s).',
+    scope: 'verified-local',
+    scopeLabel: '216 tests PASS · PG16 V7 CI PASS',
+    limitation: 'Visitor session tokens stay in-memory (2h TTL, reset on Railway redeploy); ML models & tariffs remain synthetic; private AI Engine/PG metrics remain unavailable in cloud monitoring; redacted Oracle configs pending archival.',
   },
 };
 

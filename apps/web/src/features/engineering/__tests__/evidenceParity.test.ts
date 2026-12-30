@@ -133,15 +133,15 @@ describe('Inside EnergyIQ evidence parity & publication hygiene', () => {
       expect(serialized).not.toContain(token);
     }
 
-    // Verify EIQ-EV-06 & EIQ-EV-13 stay synchronized with v2 and latest 215-test baseline
+    // Verify EIQ-EV-06 & EIQ-EV-13 stay synchronized with v2 and latest 216-test baseline
     expect(EVIDENCE_REGISTRY['EIQ-EV-06'].observedResult).toContain('phase4-v2.0.0');
     expect(EVIDENCE_REGISTRY['EIQ-EV-06'].observedResult).toContain('66.555 kW');
-    expect(EVIDENCE_REGISTRY['EIQ-EV-13'].observedResult).toContain('215 passing application tests');
+    expect(EVIDENCE_REGISTRY['EIQ-EV-13'].observedResult).toContain('216 passing application tests');
     expect(EVIDENCE_REGISTRY['EIQ-EV-13'].observedResult).toContain('9/9 contract checks');
     const execText = JSON.stringify(EXECUTIVE_METRICS);
     expect(execText).toContain('"14"');
     expect(execText).toContain('"26"');
-    expect(execText).toContain('"215"');
+    expect(execText).toContain('"216"');
     expect(execText).toContain('5–28 ms');
   });
 
