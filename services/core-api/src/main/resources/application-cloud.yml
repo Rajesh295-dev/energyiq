@@ -23,10 +23,10 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: ${MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE:health,info}
   endpoint:
     prometheus:
-      enabled: false
+      enabled: ${PROMETHEUS_ENDPOINT_ENABLED:false}
 
 energyiq:
   ai-engine:

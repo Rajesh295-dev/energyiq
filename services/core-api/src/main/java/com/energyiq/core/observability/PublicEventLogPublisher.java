@@ -3,9 +3,11 @@ package com.energyiq.core.observability;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -14,20 +16,27 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
 /**
- * Publishes an isolated, allowlisted, sanitized domain event stream to Grafana Loki OSS
- * (`stream="public_events"`) when `LOKI_PUSH_URL` is configured. Never forwards raw container
- * logs, session IDs, IP addresses, credentials, connection strings, or stack traces.
+ * Publishes an isolated, allowlisted, sanitized domain event stream to Grafana Loki OSS or
+ * Grafana Cloud Loki (`stream="public_events"`) when `LOKI_PUSH_URL` is configured. Supports
+ * optional HTTP Basic authentication via `LOKI_USERNAME` and `LOKI_WRITE_TOKEN` (fails safely when
+ * partially configured). Never forwards raw container logs, session IDs, IP addresses, credentials,
+ * connection strings, or stack traces.
  */
 @Component
 public class PublicEventLogPublisher {
+
+    private static final Logger log = LoggerFactory.getLogger(PublicEventLogPublisher.class);
 
     public enum Channel {
         CAMPUS_ENERGY("campus-energy"),
@@ -77,6 +86,8 @@ public class PublicEventLogPublisher {
     private final ObjectMapper objectMapper;
     private final RestClient restClient;
     private final boolean enabled;
+    private final boolean basicAuthEnabled;
+    private final boolean configurationError;
     private final java.util.concurrent.atomic.AtomicInteger consecutiveFlushFailures =
             new java.util.concurrent.atomic.AtomicInteger(0);
     private final java.util.concurrent.atomic.AtomicReference<Instant> lastFlushSuccessAt =
@@ -87,9 +98,19 @@ public class PublicEventLogPublisher {
     public PublicEventLogPublisher(
             ObjectMapper objectMapper,
             RestClient.Builder builder,
-            @Value("${energyiq.observability.loki-push-url:}") String lokiPushUrl
+            @Value("${energyiq.observability.loki-push-url:}") String lokiPushUrl,
+            @Value("${energyiq.observability.loki-username:}") String lokiUsername,
+            @Value("${energyiq.observability.loki-write-token:}") String lokiWriteToken
     ) {
-        this(objectMapper, builder, lokiPushUrl, true);
+        this(objectMapper, builder, lokiPushUrl, lokiUsername, lokiWriteToken, true);
+    }
+
+    PublicEventLogPublisher(
+            ObjectMapper objectMapper,
+            RestClient.Builder builder,
+            String lokiPushUrl
+    ) {
+        this(objectMapper, builder, lokiPushUrl, "", "", true);
     }
 
     PublicEventLogPublisher(
@@ -98,11 +119,48 @@ public class PublicEventLogPublisher {
             String lokiPushUrl,
             boolean configureTimeouts
     ) {
+        this(objectMapper, builder, lokiPushUrl, "", "", configureTimeouts);
+    }
+
+    PublicEventLogPublisher(
+            ObjectMapper objectMapper,
+            RestClient.Builder builder,
+            String lokiPushUrl,
+            String lokiUsername,
+            String lokiWriteToken,
+            boolean configureTimeouts
+    ) {
         this.objectMapper = objectMapper;
-        String trimmed = lokiPushUrl == null ? "" : lokiPushUrl.trim();
-        this.enabled = !trimmed.isEmpty();
-        if (this.enabled) {
-            RestClient.Builder configured = builder.baseUrl(trimmed);
+        String trimmedUrl = lokiPushUrl == null ? "" : lokiPushUrl.trim();
+        String trimmedUser = lokiUsername == null ? "" : lokiUsername.trim();
+        String trimmedToken = lokiWriteToken == null ? "" : lokiWriteToken.trim();
+
+        boolean hasUser = !trimmedUser.isEmpty();
+        boolean hasToken = !trimmedToken.isEmpty();
+        boolean partialAuth = hasUser != hasToken;
+
+        if (trimmedUrl.isEmpty()) {
+            this.enabled = false;
+            this.basicAuthEnabled = false;
+            this.configurationError = false;
+            this.restClient = null;
+        } else if (partialAuth) {
+            this.enabled = false;
+            this.basicAuthEnabled = false;
+            this.configurationError = true;
+            this.restClient = null;
+            String missingVar = hasUser ? "LOKI_WRITE_TOKEN" : "LOKI_USERNAME";
+            log.warn("Loki publisher disabled safely: partial cloud credentials detected ({} is missing).", missingVar);
+        } else {
+            this.enabled = true;
+            this.basicAuthEnabled = hasUser;
+            this.configurationError = false;
+            RestClient.Builder configured = builder.baseUrl(trimmedUrl);
+            if (this.basicAuthEnabled) {
+                String credentials = trimmedUser + ":" + trimmedToken;
+                String encoded = Base64.getEncoder().encodeToString(credentials.getBytes(StandardCharsets.UTF_8));
+                configured = configured.defaultHeader(HttpHeaders.AUTHORIZATION, "Basic " + encoded);
+            }
             if (configureTimeouts) {
                 SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
                 factory.setConnectTimeout(Duration.ofMillis(500));
@@ -110,8 +168,6 @@ public class PublicEventLogPublisher {
                 configured = configured.requestFactory(factory);
             }
             this.restClient = configured.build();
-        } else {
-            this.restClient = null;
         }
     }
 
@@ -138,6 +194,14 @@ public class PublicEventLogPublisher {
 
     public boolean isEnabled() {
         return enabled;
+    }
+
+    public boolean isBasicAuthEnabled() {
+        return basicAuthEnabled;
+    }
+
+    public boolean hasConfigurationError() {
+        return configurationError;
     }
 
     public int getConsecutiveFlushFailures() {

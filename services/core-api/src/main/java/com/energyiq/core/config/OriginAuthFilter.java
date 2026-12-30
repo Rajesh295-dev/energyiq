@@ -19,11 +19,17 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
  * Enforces fail-closed server-side origin authentication on all API, WebSocket, and actuator
- * endpoints except minimal health probes (/actuator/health*).
+ * endpoints except minimal health probes (/actuator/health*). When origin auth is enabled,
+ * GET /actuator/prometheus is exclusively authenticated with the dedicated Bearer
+ * OBSERVABILITY_SCRAPE_TOKEN and fails closed when missing or invalid.
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 1)
 public class OriginAuthFilter extends OncePerRequestFilter {
+    private static final String PROMETHEUS_PATH = "/actuator/prometheus";
+    private static final String AUTHORIZATION_HEADER = "Authorization";
+    private static final String BEARER_PREFIX = "Bearer ";
+
     private static final Set<String> PUBLIC_HEALTH_PATHS = Set.of(
             "/actuator/health",
             "/actuator/health/liveness",
@@ -57,26 +63,57 @@ public class OriginAuthFilter extends OncePerRequestFilter {
             HttpServletResponse response,
             FilterChain filterChain
     ) throws ServletException, IOException {
+        if (isPrometheusScrapeRequest(request)) {
+            String bearerToken = extractBearerToken(request.getHeader(AUTHORIZATION_HEADER));
+            if (!properties.matchesScrapeToken(bearerToken)) {
+                response.setHeader("WWW-Authenticate", "Bearer realm=\"energyiq-metrics\"");
+                writeUnauthorized(response, "Valid observability scrape authentication is required.");
+                return;
+            }
+            filterChain.doFilter(request, response);
+            return;
+        }
+
         String headerName = properties.getOriginAuth().getHeaderName();
         String provided = request.getHeader(headerName);
         if (!properties.matchesSecret(provided)) {
-            String correlationId = MDC.get(CorrelationIdFilter.MDC_KEY);
-            if (correlationId == null || correlationId.isBlank()) {
-                correlationId = response.getHeader(CorrelationIdFilter.HEADER);
-            }
-            response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
-            response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-            response.setHeader("Cache-Control", "no-store");
-            ErrorResponse body = new ErrorResponse(
-                    "UNAUTHORIZED",
-                    "Valid origin authentication is required.",
-                    Instant.now(),
-                    correlationId != null ? correlationId : "uncorrelated",
-                    List.of()
-            );
-            objectMapper.writeValue(response.getOutputStream(), body);
+            writeUnauthorized(response, "Valid origin authentication is required.");
             return;
         }
         filterChain.doFilter(request, response);
+    }
+
+    private boolean isPrometheusScrapeRequest(HttpServletRequest request) {
+        return "GET".equalsIgnoreCase(request.getMethod())
+                && PROMETHEUS_PATH.equals(request.getRequestURI());
+    }
+
+    private String extractBearerToken(String authorizationHeader) {
+        if (authorizationHeader == null || authorizationHeader.length() <= BEARER_PREFIX.length()) {
+            return null;
+        }
+        if (!authorizationHeader.regionMatches(true, 0, BEARER_PREFIX, 0, BEARER_PREFIX.length())) {
+            return null;
+        }
+        String token = authorizationHeader.substring(BEARER_PREFIX.length()).trim();
+        return token.isEmpty() ? null : token;
+    }
+
+    private void writeUnauthorized(HttpServletResponse response, String message) throws IOException {
+        String correlationId = MDC.get(CorrelationIdFilter.MDC_KEY);
+        if (correlationId == null || correlationId.isBlank()) {
+            correlationId = response.getHeader(CorrelationIdFilter.HEADER);
+        }
+        response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        response.setHeader("Cache-Control", "no-store");
+        ErrorResponse body = new ErrorResponse(
+                "UNAUTHORIZED",
+                message,
+                Instant.now(),
+                correlationId != null ? correlationId : "uncorrelated",
+                List.of()
+        );
+        objectMapper.writeValue(response.getOutputStream(), body);
     }
 }

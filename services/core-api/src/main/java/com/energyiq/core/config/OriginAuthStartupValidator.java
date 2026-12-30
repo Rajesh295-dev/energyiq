@@ -84,6 +84,22 @@ public class OriginAuthStartupValidator {
                 );
             }
         }
+
+        String scrapeToken = properties.getObservabilityScrapeToken();
+        if (cloudOrRailway && scrapeToken != null && !scrapeToken.isBlank()) {
+            String trimmedToken = scrapeToken.trim();
+            if (trimmedToken.length() < MIN_SECRET_LENGTH) {
+                throw new IllegalStateException(
+                        "Fail-closed security guard: OBSERVABILITY_SCRAPE_TOKEN must be at least 32 characters when configured in cloud/Railway deployments."
+                );
+            }
+            String lowerToken = trimmedToken.toLowerCase(Locale.ROOT);
+            if (lowerToken.contains("change-me") || lowerToken.contains("changeme") || lowerToken.contains("replace-with")) {
+                throw new IllegalStateException(
+                        "Fail-closed security guard: OBSERVABILITY_SCRAPE_TOKEN must not use a placeholder value."
+                );
+            }
+        }
     }
 
     private boolean isRailwayEnvironment() {

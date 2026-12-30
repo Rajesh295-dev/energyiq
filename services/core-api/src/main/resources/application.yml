@@ -81,6 +81,8 @@ energyiq:
     grafana-public-base-url: ${GRAFANA_PUBLIC_BASE_URL:}
     probe-timeout-ms: ${GRAFANA_PROBE_TIMEOUT_MS:500}
     loki-push-url: ${LOKI_PUSH_URL:}
+    loki-username: ${LOKI_USERNAME:}
+    loki-write-token: ${LOKI_WRITE_TOKEN:}
     campus-summary-interval-ms: ${CAMPUS_SUMMARY_INTERVAL_MS:10000}
     system-health-summary-interval-ms: ${SYSTEM_HEALTH_SUMMARY_INTERVAL_MS:15000}
   security:
@@ -88,6 +90,7 @@ energyiq:
       enabled: ${ORIGIN_AUTH_ENABLED:false}
       secret: ${ORIGIN_AUTH_SECRET:}
       header-name: X-EnergyIQ-Origin-Auth
+    observability-scrape-token: ${OBSERVABILITY_SCRAPE_TOKEN:}
     ev-fixtures-enabled: ${EV_FIXTURES_ENABLED:true}
     require-session-token: ${REQUIRE_SESSION_TOKEN:true}
   weather:

@@ -149,15 +149,39 @@ class OriginAuthSecurityTest {
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("at least 32 characters");
 
-        OriginAuthProperties validProps = new OriginAuthProperties();
-        validProps.getOriginAuth().setEnabled(true);
-        validProps.getOriginAuth().setSecret(VALID_SECRET);
-        validProps.setEvFixturesEnabled(false);
+        OriginAuthProperties badCorsValidatorProps = new OriginAuthProperties();
+        badCorsValidatorProps.getOriginAuth().setEnabled(true);
+        badCorsValidatorProps.getOriginAuth().setSecret(VALID_SECRET);
+        badCorsValidatorProps.setEvFixturesEnabled(false);
         OriginAuthStartupValidator badCorsValidator = new OriginAuthStartupValidator(
-                validProps, new MockEnvironment(), "http://localhost:5173"
+                badCorsValidatorProps, new MockEnvironment(), "http://localhost:5173"
         );
         assertThatThrownBy(() -> badCorsValidator.validate(true))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("CORS_ALLOWED_ORIGINS");
+
+        OriginAuthProperties weakScrapeTokenProps = new OriginAuthProperties();
+        weakScrapeTokenProps.getOriginAuth().setEnabled(true);
+        weakScrapeTokenProps.getOriginAuth().setSecret(VALID_SECRET);
+        weakScrapeTokenProps.setEvFixturesEnabled(false);
+        weakScrapeTokenProps.setObservabilityScrapeToken("too-short-token");
+        OriginAuthStartupValidator weakScrapeTokenValidator = new OriginAuthStartupValidator(
+                weakScrapeTokenProps, new MockEnvironment(), "https://energyiq.rajeshgautam766.workers.dev"
+        );
+        assertThatThrownBy(() -> weakScrapeTokenValidator.validate(true))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("OBSERVABILITY_SCRAPE_TOKEN must be at least 32 characters");
+
+        OriginAuthProperties placeholderScrapeTokenProps = new OriginAuthProperties();
+        placeholderScrapeTokenProps.getOriginAuth().setEnabled(true);
+        placeholderScrapeTokenProps.getOriginAuth().setSecret(VALID_SECRET);
+        placeholderScrapeTokenProps.setEvFixturesEnabled(false);
+        placeholderScrapeTokenProps.setObservabilityScrapeToken("change-me-0123456789abcdef0123456789abcdef");
+        OriginAuthStartupValidator placeholderScrapeTokenValidator = new OriginAuthStartupValidator(
+                placeholderScrapeTokenProps, new MockEnvironment(), "https://energyiq.rajeshgautam766.workers.dev"
+        );
+        assertThatThrownBy(() -> placeholderScrapeTokenValidator.validate(true))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("must not use a placeholder value");
     }
 }

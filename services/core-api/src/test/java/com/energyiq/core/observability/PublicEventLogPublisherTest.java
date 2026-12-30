@@ -1,6 +1,8 @@
 package com.energyiq.core.observability;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.headerDoesNotExist;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withNoContent;
@@ -10,8 +12,11 @@ import com.energyiq.core.observability.PublicEventLogPublisher.Level;
 import com.energyiq.core.simulation.ev.EvTelemetryMetrics;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
@@ -150,5 +155,94 @@ class PublicEventLogPublisherTest {
         publisher.flushBatch();
         server.verify();
         assertThat(recoveredBody.get()).contains("Loki event stream recovered after 1 failed flush attempt(s).");
+    }
+
+    @Test
+    void sendsBasicAuthHeaderWhenCloudCredentialsAreConfigured() {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        String expectedAuth = "Basic " + Base64.getEncoder()
+                .encodeToString("123456:glc_test_write_token".getBytes(StandardCharsets.UTF_8));
+
+        server.expect(requestTo("https://logs-prod.grafana.net/loki/api/v1/push"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header(HttpHeaders.AUTHORIZATION, expectedAuth))
+                .andRespond(withNoContent());
+
+        PublicEventLogPublisher publisher = new PublicEventLogPublisher(
+                new ObjectMapper(),
+                builder,
+                "https://logs-prod.grafana.net/loki/api/v1/push",
+                "123456",
+                "glc_test_write_token",
+                false
+        );
+
+        assertThat(publisher.isEnabled()).isTrue();
+        assertThat(publisher.isBasicAuthEnabled()).isTrue();
+        assertThat(publisher.hasConfigurationError()).isFalse();
+
+        publisher.publish(Channel.SYSTEM_HEALTH, Level.INFO, "Cloud Loki push verification.");
+        publisher.flushBatch();
+        server.verify();
+    }
+
+    @Test
+    void omitsAuthorizationHeaderForUnauthenticatedLocalLoki() {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+
+        server.expect(requestTo("http://loki:3100/loki/api/v1/push"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(headerDoesNotExist(HttpHeaders.AUTHORIZATION))
+                .andRespond(withNoContent());
+
+        PublicEventLogPublisher publisher = new PublicEventLogPublisher(
+                new ObjectMapper(),
+                builder,
+                "http://loki:3100/loki/api/v1/push",
+                "",
+                "",
+                false
+        );
+
+        assertThat(publisher.isEnabled()).isTrue();
+        assertThat(publisher.isBasicAuthEnabled()).isFalse();
+        assertThat(publisher.hasConfigurationError()).isFalse();
+
+        publisher.publish(Channel.CAMPUS_ENERGY, Level.INFO, "Local Loki push verification.");
+        publisher.flushBatch();
+        server.verify();
+    }
+
+    @Test
+    void failsSafelyWhenCloudLokiCredentialsArePartiallyConfigured() {
+        PublicEventLogPublisher missingToken = new PublicEventLogPublisher(
+                new ObjectMapper(),
+                RestClient.builder(),
+                "https://logs-prod.grafana.net/loki/api/v1/push",
+                "123456",
+                "",
+                false
+        );
+        assertThat(missingToken.isEnabled()).isFalse();
+        assertThat(missingToken.isBasicAuthEnabled()).isFalse();
+        assertThat(missingToken.hasConfigurationError()).isTrue();
+        missingToken.publish(Channel.SYSTEM_HEALTH, Level.INFO, "Should be dropped safely.");
+        missingToken.flushBatch();
+
+        PublicEventLogPublisher missingUsername = new PublicEventLogPublisher(
+                new ObjectMapper(),
+                RestClient.builder(),
+                "https://logs-prod.grafana.net/loki/api/v1/push",
+                "   ",
+                "glc_test_write_token",
+                false
+        );
+        assertThat(missingUsername.isEnabled()).isFalse();
+        assertThat(missingUsername.isBasicAuthEnabled()).isFalse();
+        assertThat(missingUsername.hasConfigurationError()).isTrue();
+        missingUsername.publish(Channel.SYSTEM_HEALTH, Level.INFO, "Should be dropped safely.");
+        missingUsername.flushBatch();
     }
 }

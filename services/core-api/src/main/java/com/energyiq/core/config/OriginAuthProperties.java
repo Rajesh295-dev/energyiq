@@ -10,6 +10,7 @@ import org.springframework.stereotype.Component;
 public class OriginAuthProperties {
     private final OriginAuth originAuth = new OriginAuth();
     private boolean evFixturesEnabled = true;
+    private String observabilityScrapeToken = "";
 
     public OriginAuth getOriginAuth() {
         return originAuth;
@@ -23,8 +24,27 @@ public class OriginAuthProperties {
         this.evFixturesEnabled = evFixturesEnabled;
     }
 
+    public String getObservabilityScrapeToken() {
+        return observabilityScrapeToken;
+    }
+
+    public void setObservabilityScrapeToken(String observabilityScrapeToken) {
+        this.observabilityScrapeToken = observabilityScrapeToken;
+    }
+
     public boolean matchesSecret(String candidate) {
         String expected = originAuth.getSecret();
+        if (expected == null || expected.isBlank() || candidate == null || candidate.isBlank()) {
+            return false;
+        }
+        return MessageDigest.isEqual(
+                expected.getBytes(StandardCharsets.UTF_8),
+                candidate.getBytes(StandardCharsets.UTF_8)
+        );
+    }
+
+    public boolean matchesScrapeToken(String candidate) {
+        String expected = observabilityScrapeToken;
         if (expected == null || expected.isBlank() || candidate == null || candidate.isBlank()) {
             return false;
         }
