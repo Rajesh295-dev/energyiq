@@ -9,6 +9,7 @@ export interface WorkerEnv {
   CF_ACCESS_TEAM_DOMAIN?: string;
   CF_ACCESS_AUD?: string;
   ALLOWED_OPERATOR_EMAIL?: string;
+  PUBLIC_VISITOR_ACCESS?: string;
   ALLOWED_ORIGINS?: string;
   RATE_LIMIT_MAX_REQUESTS?: string;
   JWKS_FETCHER?: (url: string) => Promise<Response>;
@@ -42,6 +43,10 @@ const JWKS_REFRESH_COOLDOWN_MS = 30_000;
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const DEFAULT_RATE_LIMIT_MAX = 120;
 const MAX_RATE_LIMIT_ENTRIES = 256;
+// Public edge budgets are per Worker isolate, not globally distributed quotas.
+const PUBLIC_GLOBAL_RATE_LIMIT = 600;
+const PUBLIC_SESSION_RATE_LIMIT = 5;
+const PUBLIC_AI_RATE_LIMIT = 10;
 
 const CORRELATION_ID_RE = /^[A-Za-z0-9._-]{8,64}$/;
 const SESSION_ID_RE = /^[a-zA-Z0-9_-]{8,64}$/;
@@ -53,7 +58,7 @@ const ASSET_CATEGORY_RE = /^[A-Z_]{1,32}$/;
 const ASSET_ID_PARAM_RE = /^[a-z0-9-]{1,64}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-const RESERVED_PREFIXES = ['/actuator', '/v3/api-docs', '/swagger-ui', '/api-docs'];
+const RESERVED_PREFIXES = ['/actuator', '/v3/api-docs', '/swagger-ui', '/api-docs', '/internal'];
 const RESERVED_EXACT = new Set(['/swagger-ui.html']);
 
 const ROUTE_METHODS = new Map<string, ReadonlySet<string>>([
@@ -224,7 +229,7 @@ function buildSanitizedQuery(pathname: string, searchParams: URLSearchParams): {
   return { ok: true, query: '' };
 }
 
-function checkRateLimit(key: string, maxRequests: number): { allowed: boolean; retryAfterSec: number } {
+function checkRateLimit(key: string, maxRequests: number, rejectWhenFull = false): { allowed: boolean; retryAfterSec: number } {
   const now = Date.now();
   const existing = rateLimitBuckets.get(key);
   if (!existing || existing.resetAt <= now) {
@@ -233,6 +238,8 @@ function checkRateLimit(key: string, maxRequests: number): { allowed: boolean; r
         if (v.resetAt <= now) rateLimitBuckets.delete(k);
       }
       if (rateLimitBuckets.size >= MAX_RATE_LIMIT_ENTRIES) {
+        // Don't allow public clients to evict active rate-limit buckets by churning IPs.
+        if (rejectWhenFull) return { allowed: false, retryAfterSec: 60 };
         const oldestKey = rateLimitBuckets.keys().next().value;
         if (oldestKey !== undefined) rateLimitBuckets.delete(oldestKey);
       }
@@ -503,6 +510,7 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
 
   const upstreamOrigin = validateUpstreamOrigin(env.CORE_API_ORIGIN);
   const originSecret = env.ORIGIN_AUTH_SECRET?.trim();
+  const publicAccess = env.PUBLIC_VISITOR_ACCESS?.trim() === 'true';
   const teamDomain = env.CF_ACCESS_TEAM_DOMAIN?.trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
   const accessAud = env.CF_ACCESS_AUD?.trim();
   const allowedOperator = env.ALLOWED_OPERATOR_EMAIL?.trim().toLowerCase();
@@ -511,10 +519,7 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
     !upstreamOrigin ||
     !originSecret ||
     originSecret.length < 32 ||
-    !teamDomain ||
-    !accessAud ||
-    !allowedOperator ||
-    !EMAIL_RE.test(allowedOperator)
+    (!publicAccess && (!teamDomain || !accessAud || !allowedOperator || !EMAIL_RE.test(allowedOperator)))
   ) {
     return jsonError(503, 'GATEWAY_MISCONFIGURED', 'Cloud gateway security configuration is incomplete.', correlationId);
   }
@@ -522,39 +527,74 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
   const parsedLimit = Number(env.RATE_LIMIT_MAX_REQUESTS ?? DEFAULT_RATE_LIMIT_MAX);
   const rateLimitMax = Number.isFinite(parsedLimit) && parsedLimit >= 1 ? Math.floor(parsedLimit) : DEFAULT_RATE_LIMIT_MAX;
 
-  const jwt = extractAccessJwt(request);
-  if (!jwt) {
-    const clientIp = request.headers.get('CF-Connecting-IP')?.trim() || 'anonymous';
-    const rl = checkRateLimit(`unauth:${clientIp}`, Math.min(30, rateLimitMax));
-    if (!rl.allowed) {
-      return jsonError(429, 'RATE_LIMITED', 'Too many unauthenticated requests.', correlationId, {
-        'Retry-After': String(rl.retryAfterSec),
+  if (publicAccess) {
+    // Cloudflare supplies this trusted ingress header; never use client-supplied X-Forwarded-For.
+    const clientIp = request.headers.get('CF-Connecting-IP')?.trim();
+    if (!clientIp) {
+      return jsonError(403, 'PUBLIC_INGRESS_REQUIRED', 'Public API access requires Cloudflare ingress.', correlationId);
+    }
+
+    const budgets: [string, number][] = [
+      ['public:all', PUBLIC_GLOBAL_RATE_LIMIT],
+      [`public:ip:${clientIp}`, Math.min(rateLimitMax, DEFAULT_RATE_LIMIT_MAX)],
+    ];
+    if (pathname === '/api/v1/sessions') budgets.push([`public:session:${clientIp}`, PUBLIC_SESSION_RATE_LIMIT]);
+    if (pathname.startsWith('/api/v1/ai/')) budgets.push([`public:ai:${clientIp}`, PUBLIC_AI_RATE_LIMIT]);
+
+    for (const [key, limit] of budgets) {
+      const result = checkRateLimit(key, limit, true);
+      if (!result.allowed) {
+        return jsonError(429, 'RATE_LIMITED', 'Public API rate limit exceeded.', correlationId, {
+          'Retry-After': String(result.retryAfterSec),
+        });
+      }
+    }
+
+    const sessionScoped = pathname.startsWith('/api/v1/ai/') ||
+      (pathname.startsWith('/api/v1/simulation/') && pathname !== '/api/v1/simulation/campus/cities');
+    if (sessionScoped) {
+      const id = request.headers.get('X-Session-Id')?.trim() ?? '';
+      const token = request.headers.get('X-Session-Token')?.trim() ?? '';
+      if (!SESSION_ID_RE.test(id) || !SESSION_TOKEN_RE.test(token)) {
+        return jsonError(401, 'SESSION_REQUIRED', 'A visitor session credential is required.', correlationId);
+      }
+      // Core API still validates actual ownership, expiration and authorization.
+    }
+  } else {
+    const jwt = extractAccessJwt(request);
+    if (!jwt) {
+      const clientIp = request.headers.get('CF-Connecting-IP')?.trim() || 'anonymous';
+      const rl = checkRateLimit(`unauth:${clientIp}`, Math.min(30, rateLimitMax));
+      if (!rl.allowed) {
+        return jsonError(429, 'RATE_LIMITED', 'Too many unauthenticated requests.', correlationId, {
+          'Retry-After': String(rl.retryAfterSec),
+        });
+      }
+      return jsonError(401, 'UNAUTHORIZED', 'Verified Cloudflare Access authentication is required.', correlationId);
+    }
+
+    let jwtPayload: AccessJwtPayload | null = null;
+    try {
+      jwtPayload = await verifyAccessJwt(jwt, teamDomain!, accessAud!, env);
+    } catch {
+      return jsonError(503, 'AUTH_VERIFICATION_UNAVAILABLE', 'Unable to verify Access signing keys.', correlationId);
+    }
+
+    if (!jwtPayload) {
+      return jsonError(401, 'UNAUTHORIZED', 'Invalid or expired Cloudflare Access token.', correlationId);
+    }
+
+    const email = jwtPayload.email!.trim().toLowerCase();
+    if (email !== allowedOperator) {
+      return jsonError(403, 'FORBIDDEN', 'Authenticated user is not authorized for staging access.', correlationId);
+    }
+
+    const rateResult = checkRateLimit(`op:${email}`, rateLimitMax);
+    if (!rateResult.allowed) {
+      return jsonError(429, 'RATE_LIMITED', 'Rate limit exceeded for staging operator.', correlationId, {
+        'Retry-After': String(rateResult.retryAfterSec),
       });
     }
-    return jsonError(401, 'UNAUTHORIZED', 'Verified Cloudflare Access authentication is required.', correlationId);
-  }
-
-  let jwtPayload: AccessJwtPayload | null = null;
-  try {
-    jwtPayload = await verifyAccessJwt(jwt, teamDomain, accessAud, env);
-  } catch {
-    return jsonError(503, 'AUTH_VERIFICATION_UNAVAILABLE', 'Unable to verify Access signing keys.', correlationId);
-  }
-
-  if (!jwtPayload) {
-    return jsonError(401, 'UNAUTHORIZED', 'Invalid or expired Cloudflare Access token.', correlationId);
-  }
-
-  const email = jwtPayload.email!.trim().toLowerCase();
-  if (email !== allowedOperator) {
-    return jsonError(403, 'FORBIDDEN', 'Authenticated user is not authorized for staging access.', correlationId);
-  }
-
-  const rateResult = checkRateLimit(`op:${email}`, rateLimitMax);
-  if (!rateResult.allowed) {
-    return jsonError(429, 'RATE_LIMITED', 'Rate limit exceeded for staging operator.', correlationId, {
-      'Retry-After': String(rateResult.retryAfterSec),
-    });
   }
 
   if (method === 'PUT' || method === 'POST') {

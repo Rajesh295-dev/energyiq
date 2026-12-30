@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import time
 from collections.abc import Callable
 from datetime import UTC, date, datetime
@@ -237,12 +238,44 @@ def _compact_tool_list_for_llm() -> list[dict[str, Any]]:
     ]
 
 
+def _validate_tool_arguments(schema: dict[str, Any], args: Any) -> None:
+    """Enforce the catalog's flat, closed input schemas before dispatch.
+
+    Only JSON strings, finite numbers and integers are accepted as declared.
+    Do not coerce strings or booleans into numbers or silently ignore extra
+    fields supplied by an untrusted model.
+    """
+    if not isinstance(args, dict):
+        raise ValueError("Tool arguments must be a JSON object.")
+    properties = schema["properties"]
+    if set(args) - set(properties) or set(schema["required"]) - set(args):
+        raise ValueError("Unexpected or missing tool arguments.")
+    for key, value in args.items():
+        rule = properties[key]
+        field_type = rule["type"]
+        if field_type == "string":
+            if not isinstance(value, str) or ("enum" in rule and value not in rule["enum"]):
+                raise ValueError("Invalid tool argument.")
+        elif field_type in ("integer", "number"):
+            if type(value) not in (int, float):
+                raise ValueError("Invalid numeric tool argument.")
+            if isinstance(value, float) and not math.isfinite(value):
+                raise ValueError("Non-finite tool argument.")
+            if field_type == "integer" and isinstance(value, float) and not value.is_integer():
+                raise ValueError("Non-integer tool argument.")
+            if value < rule["minimum"] or value > rule["maximum"]:
+                raise ValueError("Tool argument out of range.")
+        else:
+            raise ValueError("Unsupported tool schema type.")
+
+
 class BoundedToolExecutor:
     """Executes strictly allowlisted, non-mutating EnergyIQ tools scoped to one session."""
 
     def __init__(self, context: CampusStateContext, session_key: str) -> None:
         self.context = context
         self.session_key = session_key
+        self._schemas = {tool["name"]: tool["inputSchema"] for tool in get_mcp_tool_manifest()["tools"]}
         self._handlers: dict[str, Callable[[dict[str, Any]], tuple[dict[str, Any], str, str]]] = {
             "energyiq_get_campus_state": self._get_campus_state,
             "energyiq_get_demand_forecast": self._get_demand_forecast,
@@ -257,7 +290,7 @@ class BoundedToolExecutor:
         self, tool_name: str, raw_args: dict[str, Any] | None = None
     ) -> tuple[dict[str, Any], ToolCallAudit]:
         started = time.perf_counter()
-        args = raw_args if isinstance(raw_args, dict) else {}
+        args = {} if raw_args is None else raw_args
         handler = self._handlers.get(tool_name)
         if handler is None:
             audit = ToolCallAudit(
@@ -270,6 +303,7 @@ class BoundedToolExecutor:
             return {"error": "TOOL_NOT_ALLOWED"}, audit
 
         try:
+            _validate_tool_arguments(self._schemas[tool_name], args)
             data, provenance, summary = handler(args)
             audit = ToolCallAudit(
                 toolName=tool_name,

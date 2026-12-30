@@ -6,6 +6,8 @@ import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -28,11 +30,13 @@ public class VisitorSessionAuthService {
     public static final String SESSION_TOKEN_HEADER = "X-Session-Token";
     private static final Duration SESSION_TTL = Duration.ofHours(2);
     private static final int MAX_ACTIVE_SESSIONS = 500;
+    private static final int MAX_SESSION_ISSUES_PER_MINUTE = 30;
     private static final Pattern SESSION_ID_PATTERN = Pattern.compile("^[a-zA-Z0-9_-]{8,64}$");
 
     private static final Logger log = LoggerFactory.getLogger(VisitorSessionAuthService.class);
     private final SecureRandom secureRandom = new SecureRandom();
     private final Map<String, SessionRecord> sessions = new ConcurrentHashMap<>();
+    private final Deque<Instant> recentIssues = new ArrayDeque<>();
     private final boolean requireSessionToken;
 
     @Autowired
@@ -54,8 +58,17 @@ public class VisitorSessionAuthService {
         }
     }
 
-    public IssuedSession issueSession(String requestedSessionId) {
-        evictExpired(Instant.now());
+    public synchronized IssuedSession issueSession(String requestedSessionId) {
+        Instant admissionTime = Instant.now();
+        evictExpired(admissionTime);
+        Instant windowStart = admissionTime.minusSeconds(60);
+        while (!recentIssues.isEmpty() && !recentIssues.peekFirst().isAfter(windowStart)) {
+            recentIssues.removeFirst();
+        }
+        if (recentIssues.size() >= MAX_SESSION_ISSUES_PER_MINUTE) {
+            throw new ResponseStatusException(
+                    HttpStatus.TOO_MANY_REQUESTS, "Visitor session issuance rate limit reached.");
+        }
         if (sessions.size() >= MAX_ACTIVE_SESSIONS) {
             log.warn("SECURITY_EVENT=SESSION_CAPACITY_LIMIT active={}", sessions.size());
             throw new ResponseStatusException(
@@ -77,6 +90,7 @@ public class VisitorSessionAuthService {
         Instant now = Instant.now();
         Instant expiresAt = now.plus(SESSION_TTL);
         sessions.put(sessionId, new SessionRecord(sha256Hex(rawToken), now, expiresAt));
+        recentIssues.addLast(now);
         return new IssuedSession(sessionId, rawToken, expiresAt);
     }
 
@@ -84,7 +98,7 @@ public class VisitorSessionAuthService {
      * Validates session ownership. When requireSessionToken=true (default runtime mode),
      * unregistered/arbitrary X-Session-Id values and missing/wrong/expired tokens are rejected.
      */
-    public void verifyAccessIfRegistered(String sessionId, String sessionToken, String context) {
+    public synchronized void verifyAccessIfRegistered(String sessionId, String sessionToken, String context) {
         if (sessionId == null || sessionId.isBlank()) {
             if (requireSessionToken) {
                 log.warn("SECURITY_EVENT=SESSION_ID_MISSING context={}", context);
@@ -122,7 +136,7 @@ public class VisitorSessionAuthService {
      * Strict check used by proposal creation, approval, dismissal, and read endpoints:
      * requires a registered, unexpired sessionId AND matching X-Session-Token.
      */
-    public String requireAuthorizedTokenHash(String sessionId, String sessionToken, String context) {
+    public synchronized String requireAuthorizedTokenHash(String sessionId, String sessionToken, String context) {
         if (sessionId == null || sessionId.isBlank() || sessionToken == null || sessionToken.isBlank()) {
             log.warn("SECURITY_EVENT=SESSION_CREDENTIAL_MISSING context={}", context);
             throw new ResponseStatusException(
@@ -148,7 +162,7 @@ public class VisitorSessionAuthService {
         return presentedHash;
     }
 
-    public boolean isWebSocketAuthorized(String sessionId, String sessionToken) {
+    public synchronized boolean isWebSocketAuthorized(String sessionId, String sessionToken) {
         if (sessionId == null || sessionId.isBlank()) {
             return false;
         }
@@ -177,7 +191,7 @@ public class VisitorSessionAuthService {
     /**
      * Checks whether a session remains active (not expired) for continuing WS telemetry delivery.
      */
-    public boolean isSessionActive(String sessionId) {
+    public synchronized boolean isSessionActive(String sessionId) {
         if (sessionId == null || sessionId.isBlank()) {
             return false;
         }
@@ -196,7 +210,7 @@ public class VisitorSessionAuthService {
     /**
      * Returns the SHA-256 hash of a registered, unexpired session credential (internal Java use only).
      */
-    public String getRegisteredTokenHash(String sessionId) {
+    public synchronized String getRegisteredTokenHash(String sessionId) {
         if (sessionId == null || sessionId.isBlank()) {
             return null;
         }
@@ -210,7 +224,7 @@ public class VisitorSessionAuthService {
     /**
      * Returns the expiration timestamp of a registered session, or a default TTL from now when unregistered.
      */
-    public Instant getSessionExpiresAtOrDefault(String sessionId) {
+    public synchronized Instant getSessionExpiresAtOrDefault(String sessionId) {
         if (sessionId != null && !sessionId.isBlank()) {
             SessionRecord record = sessions.get(sessionId);
             if (record != null && !record.isExpired(Instant.now())) {
@@ -220,7 +234,7 @@ public class VisitorSessionAuthService {
         return Instant.now().plus(SESSION_TTL);
     }
 
-    public void expireForTest(String sessionId) {
+    public synchronized void expireForTest(String sessionId) {
         SessionRecord record = sessions.get(sessionId);
         if (record != null) {
             sessions.put(sessionId, new SessionRecord(record.tokenHash(), record.createdAt(), Instant.now().minusSeconds(1)));

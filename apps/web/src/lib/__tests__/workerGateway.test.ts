@@ -425,6 +425,10 @@ describe('Cloudflare Worker API Gateway', () => {
       '/actuator/',
       '/actuator/health',
       '/actuator/prometheus',
+      '/internal',
+      '/internal/observability/ai-engine/metrics',
+      '/internal/observability/postgres/metrics',
+      '/api-docs',
       '/v3/api-docs',
       '/v3/api-docs/',
       '/v3/api-docs/swagger-config',
@@ -528,4 +532,74 @@ describe('Cloudflare Worker API Gateway', () => {
       expect(blocked.status).toBe(403);
     }
   });
+  it('opts in to anonymous API access without weakening the protected default or upstream authentication', async () => {
+    const path = `${STAGING_BASE}/api/v1/system/status`;
+    const request = () => new Request(path, {
+      headers: { 'CF-Connecting-IP': '192.0.2.10', 'X-EnergyIQ-Origin-Auth': 'spoofed', Cookie: 'test=1' },
+    });
+    const protectedEnv = makeEnv();
+    expect((await handleWorkerRequest(request(), protectedEnv)).status).toBe(401);
+    expect(protectedEnv.UPSTREAM_FETCHER).not.toHaveBeenCalled();
+    const env = makeEnv({
+      PUBLIC_VISITOR_ACCESS: 'true', CF_ACCESS_TEAM_DOMAIN: undefined,
+      CF_ACCESS_AUD: undefined, ALLOWED_OPERATOR_EMAIL: undefined,
+    });
+    expect((await handleWorkerRequest(request(), env)).status).toBe(200);
+    expect(env.JWKS_FETCHER).not.toHaveBeenCalled();
+    const headers = vi.mocked(env.UPSTREAM_FETCHER!).mock.calls[0][1]!.headers as Headers;
+    expect(headers.get('X-EnergyIQ-Origin-Auth')).toBe(ORIGIN_SECRET);
+    expect(headers.has('Cookie')).toBe(false);
+    expect((await handleWorkerRequest(request(), { ...env, ORIGIN_AUTH_SECRET: undefined })).status).toBe(503);
+    expect((await handleWorkerRequest(new Request(path), env)).status).toBe(403);
+  });
+
+  it('requires visitor credentials on scoped routes and preserves CSRF and private endpoint protection', async () => {
+    const env = makeEnv({ PUBLIC_VISITOR_ACCESS: 'true' });
+    const headers = { 'CF-Connecting-IP': '192.0.2.11', Origin: STAGING_BASE };
+    const chat = `${STAGING_BASE}/api/v1/ai/advisor/chat`;
+    expect((await handleWorkerRequest(new Request(chat, { method: 'POST', headers }), env)).status).toBe(401);
+    const scoped = { ...headers, 'X-Session-Id': 'visitor-test-1', 'X-Session-Token': 'st_' + 'a'.repeat(64) };
+    expect((await handleWorkerRequest(new Request(chat, {
+      method: 'POST', headers: { ...scoped, Origin: 'https://other.invalid' },
+    }), env)).status).toBe(403);
+    expect((await handleWorkerRequest(new Request(chat, { method: 'POST', headers: scoped }), env)).status).toBe(200);
+    for (const path of ['/actuator/prometheus', '/internal/observability/postgres/metrics', '/api/v1/ai/tools']) {
+      expect((await handleWorkerRequest(new Request(STAGING_BASE + path, { headers }), env)).status).toBe(403);
+    }
+    expect((await handleWorkerRequest(new Request(STAGING_BASE + '/ws/ev', { headers }), env)).status).toBe(426);
+    expect(env.UPSTREAM_FETCHER).toHaveBeenCalledTimes(1);
+  });
+
+  it('bounds public session issuance and expensive requests per IP with retry hints', async () => {
+    const env = makeEnv({ PUBLIC_VISITOR_ACCESS: 'true' });
+    const headers = { 'CF-Connecting-IP': '192.0.2.12', Origin: STAGING_BASE };
+    const post = (path: string, extra = {}) => handleWorkerRequest(new Request(STAGING_BASE + path, {
+      method: 'POST', headers: { ...headers, ...extra },
+    }), env);
+    for (let i = 0; i < 5; i++) expect((await post('/api/v1/sessions')).status).toBe(200);
+    const limited = await post('/api/v1/sessions');
+    expect(limited.status).toBe(429);
+    expect(Number(limited.headers.get('Retry-After'))).toBeGreaterThan(0);
+    const scoped = { 'X-Session-Id': 'visitor-test-1', 'X-Session-Token': 'st_' + 'a'.repeat(64) };
+    for (let i = 0; i < 10; i++) expect((await post('/api/v1/ai/advisor/chat', scoped)).status).toBe(200);
+    expect((await post('/api/v1/ai/advisor/chat', scoped)).status).toBe(429);
+    expect(env.UPSTREAM_FETCHER).toHaveBeenCalledTimes(15);
+  });
+
+  it('bounds aggregate public API requests and rejects new identities when active buckets are full', async () => {
+    const env = makeEnv({ PUBLIC_VISITOR_ACCESS: 'true' });
+    const get = (ip: string) => handleWorkerRequest(new Request(STAGING_BASE + '/api/v1/system/status', {
+      headers: { 'CF-Connecting-IP': ip },
+    }), env);
+    for (let i = 0; i < 600; i++) {
+      expect((await get('192.0.2.' + (1 + Math.floor(i / 100)))).status).toBe(200);
+    }
+    expect((await get('192.0.2.99')).status).toBe(429);
+    clearGatewayCachesForTests();
+    for (let i = 0; i < 255; i++) {
+      expect((await get('2001:db8::' + i.toString(16))).status).toBe(200);
+    }
+    expect((await get('2001:db8::aaaa')).status).toBe(429);
+  });
+
 });
