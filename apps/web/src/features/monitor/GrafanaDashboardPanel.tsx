@@ -25,7 +25,7 @@ export function GrafanaDashboardPanel({
   catalog,
   isLoading,
   onRetry,
-  iframeMinHeightClassName = 'min-h-[560px] lg:min-h-0',
+  iframeMinHeightClassName = 'min-h-[calc(100dvh-120px)] lg:min-h-0',
 }: GrafanaDashboardPanelProps) {
   const { isCloudMode, baseUrl, embedUrl, available } = resolveGrafanaEmbedState(descriptor, catalog);
 
@@ -46,15 +46,29 @@ export function GrafanaDashboardPanel({
       <section
         data-testid={`grafana-panel-${descriptor.id}`}
         aria-label={`${descriptor.title} dashboard`}
-        className="flex min-h-0 flex-1 flex-col bg-[#111217]"
+        className="flex min-h-0 w-full min-w-0 max-w-full flex-1 flex-col bg-[#111217]"
       >
-        <iframe
-          title={`${descriptor.title} — Grafana OSS Public Dashboard`}
-          src={embedUrl}
-          loading="lazy"
-          className={`${iframeMinHeightClassName} w-full flex-1 border-0 bg-[#111217]`}
-          referrerPolicy="no-referrer"
-        />
+        <div className="flex w-full min-w-0 items-center justify-between gap-2 border-b border-[#22262e] bg-[#181b1f] px-3 py-1.5 text-[11px] text-[#9fa7b3] md:hidden">
+          <span className="truncate">Best scrolled full-screen on mobile</span>
+          <a
+            href={embedUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="shrink-0 whitespace-nowrap font-semibold text-[#A3C99A] no-underline hover:underline"
+          >
+            Open full screen &#8599;
+          </a>
+        </div>
+        <div className={`${iframeMinHeightClassName} relative block w-full min-w-0 max-w-full flex-1 bg-[#111217]`}>
+          <iframe
+            title={`${descriptor.title} — Grafana OSS Public Dashboard`}
+            src={embedUrl}
+            width="100%"
+            height="100%"
+            className="absolute inset-0 block h-full w-full border-0 bg-[#111217]"
+            referrerPolicy="no-referrer"
+          />
+        </div>
       </section>
     );
   }

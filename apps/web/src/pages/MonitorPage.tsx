@@ -294,7 +294,7 @@ export function MonitorPage({
   return (
     <div
       ref={workspaceRef}
-      className="eiq-monitor-dark flex min-h-0 flex-1 flex-col bg-[var(--mon-bg)] text-[var(--mon-ink)]"
+      className="eiq-monitor-dark flex min-h-0 w-full min-w-0 max-w-full flex-1 flex-col overflow-x-hidden bg-[var(--mon-bg)] text-[var(--mon-ink)]"
       data-testid="monitor-page"
     >
       {/* Integrated Dark Observability Workspace Tab Strip (fixed height across all 5 tabs) */}
@@ -363,7 +363,7 @@ export function MonitorPage({
       </div>
 
       {/* Independent Scrollable Content Area below Persistent Monitor Navigation */}
-      <div className="flex min-h-0 flex-1 flex-col lg:overflow-y-auto">
+      <div className="flex min-h-0 w-full min-w-0 max-w-full flex-1 flex-col lg:overflow-y-auto">
 
       {/* Tab 1: Interactive Live Twin & 26-Port EV Inspector (Session-Specific Telemetry) */}
       {activeTab === 'twin' && simQuery.isLoading && !sim && (
@@ -697,7 +697,7 @@ export function MonitorPage({
 
       {/* Tabs 2–4: Public-Safe Grafana OSS Dashboards + Compact Expandable System Readiness */}
       {activeTab === 'system-health' ? (
-        <div className="flex min-h-0 flex-1 flex-col" data-testid="monitor-panel-system-health">
+        <div className="flex min-h-0 w-full min-w-0 max-w-full flex-1 flex-col" data-testid="monitor-panel-system-health">
           <div className="eiq-status-dark shrink-0">
             <SystemStatusPanel compact />
           </div>
@@ -706,7 +706,7 @@ export function MonitorPage({
             catalog={dashboardsQuery.data}
             isLoading={dashboardsQuery.isLoading}
             onRetry={() => void dashboardsQuery.refetch()}
-            iframeMinHeightClassName="min-h-[1640px]"
+            iframeMinHeightClassName="min-h-[calc(100dvh-160px)] md:min-h-[1640px]"
           />
         </div>
       ) : (
