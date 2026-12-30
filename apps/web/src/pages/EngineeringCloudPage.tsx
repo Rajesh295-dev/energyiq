@@ -5,6 +5,7 @@ import {
   CLOUD_OPS_METRICS,
   CLOUD_OPS_SECTIONS,
   CLOUD_REFLECTION,
+  PRIVATE_RELAY_COPY,
   DISTRIBUTED_DEPLOYMENT_ROLES,
   INFRASTRUCTURE_TRADEOFFS,
   LOCAL_TO_CLOUD_COPY,
@@ -157,7 +158,7 @@ export function EngineeringCloudPage({ onNavigateSubRoute }: EngineeringCloudPag
               <p className="eiq-code text-[11px] font-semibold uppercase tracking-wider text-[#255485]">02 &middot; Topology</p>
               <h2 id="s2-heading" className="eiq-pub-serif mt-2 text-3xl font-semibold text-[var(--pub-ink)]">Distributed Deployment</h2>
               <p className="mt-4 text-[15.5px] leading-[1.72] text-[#283429]">
-                I split the deployed system across four focused roles rather than forcing every workload onto one VM or adding extra backend infrastructure.
+                I split application hosting, data and observability across four focused infrastructure roles. GroqCloud is a separate outbound dependency for conversational AI inference, not a fifth hosting or monitoring service.
               </p>
             </div>
             <div className="mx-auto max-w-[980px]">
@@ -190,6 +191,12 @@ export function EngineeringCloudPage({ onNavigateSubRoute }: EngineeringCloudPag
             <div className="mx-auto max-w-[980px]">
               <TelemetryFlowExplorer />
             </div>
+            <div className="mx-auto mt-8 max-w-[68ch]">
+              <h3 className="eiq-pub-serif text-2xl font-semibold text-[var(--pub-ink)]">{PRIVATE_RELAY_COPY.title}</h3>
+              {PRIVATE_RELAY_COPY.paragraphs.map((p, i) => (
+                <p key={i} className="mt-4 text-[15.5px] leading-[1.72] text-[#283429]">{p}</p>
+              ))}
+            </div>
           </section>
 
           <section id="cloud-security" aria-labelledby="s4-heading" className="scroll-mt-24 border-b border-[var(--pub-border)] pb-14">
@@ -210,7 +217,7 @@ export function EngineeringCloudPage({ onNavigateSubRoute }: EngineeringCloudPag
               <p className="eiq-code text-[11px] font-semibold uppercase tracking-wider text-[#874807]">05 &middot; Debugging &amp; Proof</p>
               <h2 id="s5-heading" className="eiq-pub-serif mt-2 text-3xl font-semibold text-[var(--pub-ink)]">Production Investigations &amp; Validation</h2>
               <p className="mt-4 text-[15.5px] leading-[1.72] text-[#283429]">
-                Most failures surfaced at integration boundaries rather than inside isolated business logic. These four condensed investigations separate confirmed root causes from preventive hardening, paired with a five-layer validation matrix separating repo/CLI checks from owner-verified deployed evidence.
+                Most failures surfaced at integration boundaries rather than inside isolated business logic. These five condensed investigations separate confirmed root causes from preventive hardening, paired with a five-layer validation matrix separating repo/CLI checks from owner-verified deployed evidence.
               </p>
             </div>
             <div className="mx-auto max-w-[980px]">

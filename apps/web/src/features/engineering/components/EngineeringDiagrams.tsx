@@ -223,8 +223,8 @@ const ARCH_NODES: Record<ArchNodeId, ArchNodeSpec> = {
   },
   llm: {
     id: 'llm',
-    title: 'Provider-Agnostic LLM',
-    runtime: 'GroqCloud · Ollama · Fallback',
+    title: 'GroqCloud Inference',
+    runtime: 'gpt-oss-20b · Optional local',
     tag: 'Bounded Explanation',
     accent: '#874807',
     fill: '#fbf1df',
@@ -233,8 +233,8 @@ const ARCH_NODES: Record<ArchNodeId, ArchNodeSpec> = {
     y: 72,
     w: 148,
     h: 92,
-    owns: 'Generates grounded explanations and structured action proposals without executing state changes directly.',
-    boundary: 'Two-phase quota reserve/reconcile protects free-tier limits (10 RPM / 7,200 TPM / 190,000 TPD); regex screen backs allowlists.',
+    owns: 'GroqCloud hosts openai/gpt-oss-20b for conversational inference. The Advisor uses grounded tools and can propose actions, but does not execute state changes directly; optional Ollama and deterministic fallback keep the provider interface interchangeable.',
+    boundary: 'Provider credentials stay server-side. Two-phase reserve/reconcile protects configured budgets (10 RPM / 7,200 TPM / 190,000 TPD); regex screening backs server-side tool allowlists.',
     failureMode: 'Automatically degrades to zero-key DeterministicFallbackProvider with grounded local tool outputs on quota or outage.',
     sourcePath: 'services/ai-engine/app/advisor/engine.py',
   },
@@ -289,7 +289,7 @@ export function SystemArchitectureFlowDiagram() {
         <svg
           viewBox="0 0 950 292"
           role="img"
-          aria-label="Interactive three-runtime architecture diagram connecting Cloudflare Worker Edge, Java 21 Core API, private PostgreSQL 16, stateless FastAPI AI Engine, and provider-agnostic LLM layer."
+          aria-label="Interactive three-runtime architecture diagram connecting Cloudflare Worker Edge, Java 21 Core API, private PostgreSQL 16, stateless FastAPI AI Engine, and GroqCloud inference with optional local and deterministic alternatives."
           className="h-auto w-full min-w-[680px]"
         >
           {/* Trust Zone Backdrop: Public Edge vs Private Internal Network */}

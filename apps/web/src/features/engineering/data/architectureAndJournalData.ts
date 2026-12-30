@@ -411,7 +411,7 @@ export const FAILURE_POSTMORTEMS: ChallengePostmortemData[] = [
   },
   {
     id: 'pm-advisor-quota-si',
-    title: 'Advisor GLOBAL_TPM_LIMIT, MAX_ITERATIONS_REACHED, & 5 kW Unit Slip',
+    title: 'GroqCloud Advisor: Token Budget, Tool-Step Limit & 5 kW Unit Slip',
     domain: 'AI & Optimization',
     severity: 'High',
     evidenceIds: ['EIQ-EV-08'],
@@ -421,7 +421,7 @@ export const FAILURE_POSTMORTEMS: ChallengePostmortemData[] = [
     rootCause: 'Estimated token reservations lacked actual usage reconciliation; tool exhaustion exited straight to generic fallback without invoking missing intent tools; LLM misread MW/kW magnitude in prose.',
     solution: 'Implemented two-phase reserve/reconcile accounting, bounded post-iteration/quota local completion (max 2 extra local tool calls), and authoritative SI unit enforcement/sanitization.',
     regressionPrevention: 'Added regression tests in test_battery_and_grid_answers.py and isolated live rerun validation (40/40 pytest PASS).',
-    remainingUnresolved: 'Groq free-tier 10 RPM / 7,200 TPM limits still route burst concurrent chats cleanly to deterministic fallback.',
+    remainingUnresolved: 'Configured GroqCloud budgets (10 RPM / 7,200 TPM) can route burst concurrent chats to deterministic fallback. Bounded live evaluation is not a sustained production inference load test.',
   },
   {
     id: 'pm-512m-saturation',
@@ -493,6 +493,20 @@ export const FAILURE_POSTMORTEMS: ChallengePostmortemData[] = [
     regressionPrevention: 'Automated transactional tests verify 1 Hz tick stability, concurrent double approval (1 APPLIED / 1 409), memory eviction rehydration, clock-only drift (409), rollback integrity, and expired-session blocking.',
     remainingUnresolved: 'Real PostgreSQL 16 Flyway V7 integration testing remains pending host execution. Visitor credentials (X-Session-Token) remain in-memory (2h TTL) and reset on core-api restart.',
   },
+  {
+    id: 'pm-private-metrics-relay',
+    title: 'Private Metrics Relay: Missing Telemetry Is Not Zero',
+    domain: 'Observability',
+    severity: 'Medium',
+    evidenceIds: ['EIQ-EV-17', 'EIQ-EV-18'],
+    expected: 'Cloud monitoring should report measured CPU, memory, throughput, database activity and source freshness without exposing private services.',
+    happened: 'Private AI/PG telemetry was absent from cloud monitoring; zero substitution made the combined CPU/memory query appear complete. PostgreSQL TPS remained unavailable even after ingestion.',
+    investigation: 'Probed dedicated endpoints with and without scrape credentials, compared relay off/on under 512 MiB, and inspected Grafana Explore: all jobs up, private source timestamps advancing, datname=railway.',
+    rootCause: 'No cross-provider private route to AI Engine/PostgreSQL; dashboard assumed missing AI data meant zero and selected only the local database name.',
+    solution: 'Opt-in asynchronous Core API relay with bounded workers, allowlisted metrics, read-only catalog queries, source timestamps, exact GET Bearer-only auth; Alloy jobs and dashboard selectors updated without public private-service proxies.',
+    regressionPrevention: 'Local relay and authentication tests (including GET-only boundary), disabled/enabled HTTP probes, freshness cutoff, 512 MiB comparison, and owner-verified deployed dashboards.',
+    remainingUnresolved: 'Core API is a shared scrape failure domain; sustained cloud failure/usage testing and redacted configuration archival remain pending.',
+  },
 ];
 
 export const JOURNAL_MILESTONES: JournalMilestoneEntry[] = [
@@ -545,7 +559,7 @@ export const JOURNAL_MILESTONES: JournalMilestoneEntry[] = [
     phase: 'Phases 4–5',
     date: '2026-12-25',
     commits: '9efe19b',
-    title: 'Applied ML, OR-Tools CBC Dispatch & Advisor UI',
+    title: 'Applied ML, OR-Tools CBC Dispatch & GroqCloud Advisor',
     summary: '35,040-row deterministic dataset, HGB demand/solar + IF anomaly models (1.136 MB), OR-Tools 24h solver (6–18 ms Det / 19 ms host smoke), GroqCloud + fallback Advisor.',
     verification: '47/47 host Java BUILD SUCCESS, 23/23 pytest, 58/58 Vitest, Groq HTTP 200 Winter snow flow.',
     scope: 'verified-local',
@@ -567,7 +581,7 @@ export const JOURNAL_MILESTONES: JournalMilestoneEntry[] = [
     phase: 'Phase 8B',
     date: '2026-12-25',
     commits: '797e19b, 6ed00a3',
-    title: 'Rolling 6h Dispatch, Causal 168h Replay & Live Groq Eval',
+    title: 'Rolling 6h Dispatch, Causal 168h Replay & Live GroqCloud Evaluation',
     summary: 'Closed forecast-to-optimizer loop, ran 6-scenario causal replay against identical actuals, and verified live GroqCloud safety/grounding/quota fixes.',
     verification: '6/6 oracle bounds valid, Winter Clear rolling 96×15m $18,780.04, 22/22 det bench, 5/6 live Groq + injection block.',
     scope: 'verified-local',
@@ -594,5 +608,16 @@ export const JOURNAL_MILESTONES: JournalMilestoneEntry[] = [
     verification: '216 passing tests (72 Java + 1 PG16 IT + 1 skipped exporter, 45 Py, 98 Web), 9/9 contracts, secret scan PASS (CI run 52717377234).',
     scope: 'partial',
     evidenceIds: ['EIQ-EV-13'],
+  },
+  {
+    id: 'ms-10',
+    phase: 'Cloud Observability',
+    date: '2026-12-30',
+    commits: 'ebce3c2, 0888b7a, dcd63ae',
+    title: 'Private Metrics Relay & Honest Cloud Telemetry',
+    summary: 'Closed the AI Engine/PostgreSQL monitoring gap via bounded, authenticated Core API collection; fixed zero fallbacks and cloud database labels without adding infrastructure.',
+    verification: '224 passing local application tests (1 skip); 120/120 HTTP 200 in 512 MiB comparison; owner verified 401/404/200 relay behavior, three scrape jobs up and live private-source series.',
+    scope: 'verified-deployed',
+    evidenceIds: ['EIQ-EV-17', 'EIQ-EV-18'],
   },
 ];

@@ -474,28 +474,26 @@ export function EngineeringPage({
                       <figure className="my-7 overflow-hidden rounded-xl border border-[#2c323d] bg-[#111217]">
                         <img
                           src="/assets/case-study/monitor-dashboard.webp"
-                          alt="2x Retina EnergyIQ dark operational monitoring view displaying Live Twin and EV metrics, 2,233 kW demand, 0.0 kW balance reconciliation and EV drift, 8 of 26 charging ports active, and the 24h Campus Energy Activity trend chart"
+                          alt="EnergyIQ dark operational monitoring view showing System Health, service readiness, CPU, memory, PostgreSQL transactions, API throughput and latency"
                           loading="lazy"
-                          width={2880}
-                          height={1800}
-                          className="aspect-[16/10] w-full object-cover"
+                          className="block h-auto w-full object-contain"
                         />
                         <figcaption className="border-t border-[#2c323d] bg-[#181b1f] px-4 py-2.5 text-xs leading-relaxed text-[#c7d0d9]">
-                          Local infrastructure monitoring: Grafana and Prometheus capture JVM and Python resource utilization, PostgreSQL transaction activity, API throughput, response latency, and active sessions across the EnergyIQ Docker environment.
+                          Deployed infrastructure monitoring (2026-12-30): Grafana displays actual Core API, AI Engine and PostgreSQL telemetry, including resource usage, transaction activity, API throughput, response latency and active sessions. The campus energy simulation remains synthetic.
                         </figcaption>
                       </figure>
                       {postmortems.length > 0 && (
                         <div className="mt-6 space-y-2.5">
                           <div className="flex flex-wrap items-baseline justify-between gap-2 pb-1">
                             <h3 className="text-sm font-bold text-[var(--pub-ink)]">
-                              Three Headline Engineering Cases (of 11 documented)
+                              Three Headline Engineering Cases (of {FAILURE_POSTMORTEMS.length} documented)
                             </h3>
                             <button
                               type="button"
                               onClick={() => onNavigateSubRoute('journal')}
                               className="cursor-pointer text-xs font-semibold text-[#1a5229] underline-offset-2 hover:underline"
                             >
-                              Browse all 11 postmortems &amp; timeline &#8594;
+                              Browse all {FAILURE_POSTMORTEMS.length} postmortems &amp; timeline &#8594;
                             </button>
                           </div>
                           {postmortems.map((pm, idx) => (
@@ -616,7 +614,7 @@ export function EngineeringPage({
                 onClick={() => onNavigateSubRoute('journal')}
                 className="cursor-pointer rounded-full border border-[var(--pub-border-strong)] bg-[var(--pub-paper)] px-4 py-2 text-xs font-semibold text-[var(--pub-ink)] transition-colors hover:bg-[#ebe8dc]"
               >
-                Browse All 11 Postmortems
+                Browse All {FAILURE_POSTMORTEMS.length} Postmortems
               </button>
               <a
                 href={GITHUB_REPO_URL}

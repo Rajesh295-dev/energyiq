@@ -2,14 +2,14 @@
 
 - **Status**: Refined Editorial Draft & Interactive Blueprint (`2026-12-30`) — **Frontend route `/engineering/cloud` NOT yet implemented.**
 - **Navigation**: `Case Study` (`/engineering`) → `Architecture` (`/engineering/architecture`) → **`Cloud & Ops` (`/engineering/cloud`)** → `Engineering Log` (`/engineering/journal`).
-- **Editorial Scope**: Primary narrative targets ~1,700 words in a consistent first-person engineering voice. Detailed configuration commands, full operational checklists, and all **11** complete incident postmortems live separately in [cloud-incidents-reference.md](../engineering/cloud-incidents-reference.md) and [CLOUD_OBSERVABILITY.md](../../observability/CLOUD_OBSERVABILITY.md).
+- **Editorial Scope**: Primary narrative targets ~1,700 words in a consistent first-person engineering voice. Detailed configuration commands, full operational checklists, and all **12** complete incident postmortems live separately in [cloud-incidents-reference.md](../engineering/cloud-incidents-reference.md) and [CLOUD_OBSERVABILITY.md](../../observability/CLOUD_OBSERVABILITY.md).
 - **Provenance Rule**: Distinguishes **repository-verified** facts (code, automated tests, CI), **owner-verified deployed-environment evidence** (`2026-12-30`, not independently reproduced in repo tests), and **pending** checks. Zero secrets, tokens, IPs, account identifiers, or private keys.
 
 ---
 
 ## Chapter 06 Bridge Copy (`/engineering`)
 
-> "Moving EnergyIQ out of Docker Compose meant splitting traffic across Cloudflare Workers, Railway, Oracle Cloud, and Grafana Cloud without exposing private services or exceeding free-tier limits. The standalone [Cloud & Ops](/engineering/cloud) page covers the hybrid architecture, authenticated telemetry pipelines, four production investigations, and the trade-offs that stayed unresolved."
+> "Moving EnergyIQ out of Docker Compose meant splitting traffic across Cloudflare Workers, Railway, Oracle Cloud, and Grafana Cloud without exposing private services or exceeding free-tier limits. The standalone [Cloud & Ops](/engineering/cloud) page covers the hybrid architecture, authenticated telemetry pipelines, five production investigations, and the trade-offs that stayed unresolved."
 
 ---
 
@@ -31,12 +31,14 @@ My goal was not to claim enterprise scale or zero operational cost. It was to bu
 
 ## 2. Distributed Deployment
 
-I split the deployed system across four focused roles instead of trying to run every workload on one VM or adding extra backend infrastructure:
+I split application hosting, data and observability across four focused infrastructure roles instead of adding extra backend infrastructure:
 
 - **Cloudflare Workers** serves the React frontend (`VITE_API_BASE_URL=same-origin`) and acts as the same-origin API gateway. It verifies Cloudflare Access JWTs, enforces same-origin CSRF checks on state-changing requests, blocks reserved paths (`/actuator*`, `/v3/api-docs*`, `/swagger-ui*`) with `HTTP 403` before SPA fallback, strips browser cookies and auth headers, and injects `X-EnergyIQ-Origin-Auth` server-to-server. For the current deployment design, the gateway returns `HTTP 426` on `/ws/*` and the client uses bounded `2s` gzip REST polling rather than WebSocket streaming.
 - **Railway** hosts Spring Boot Core API, Python FastAPI AI Engine, and PostgreSQL 16. Core API is the only service accepting external traffic (from the Worker, plus dedicated Bearer scrape requests on `GET /actuator/prometheus` when explicitly enabled). AI Engine and PostgreSQL remain private with no public proxy.
 - **Oracle Cloud Ubuntu VM** hosts Grafana OSS, Grafana Alloy, and Nginx. Alloy scrapes Core API every `5s` (`4s` timeout) using a dedicated Bearer token and an 18-metric allowlist, then remote-writes to Grafana Cloud. Nginx terminates TLS with an IP-based Let's Encrypt certificate and restricts public access to the three curated public dashboards and their required supporting endpoints (*owner-verified `2026-12-30`*; raw VM configs remain pending repo archival).
 - **Grafana Cloud** stores managed Prometheus metrics and Loki logs so the small VM does not carry long-term time-series or log retention state. Core API pushes sanitized public domain events directly to Grafana Cloud Loki using HTTP Basic authentication, and Grafana OSS queries Grafana Cloud through dedicated read credentials.
+
+**External conversational inference — GroqCloud:** The private FastAPI AI Engine supports server-side calls to GroqCloud (`openai/gpt-oss-20b`), with optional local Ollama and deterministic fallback. The provider supplies language interpretation and explanation grounded in bounded tools; scikit-learn, OR-Tools and Core API own prediction, optimization and validated control execution respectively. Provider quota and outages can degrade the Advisor to grounded local tools without permitting LLM writes. The bounded owner-executed Dec 25 evaluation is recorded in EIQ-EV-08, not a fresh production inference load test.
 
 ### Why this architecture?
 
@@ -70,7 +72,7 @@ My core security rule for this migration was simple: **an observability credenti
 
 ## 5. Four Featured Production Investigations
 
-Most failures during this migration surfaced at integration boundaries rather than inside isolated business logic. Below are four condensed investigations; all **11** complete postmortems live in the [Engineering Log](/engineering/journal) (source: [cloud-incidents-reference.md](../engineering/cloud-incidents-reference.md)).
+Most failures during this migration surfaced at integration boundaries rather than inside isolated business logic. Below are five condensed investigations; all **12** complete postmortems live in the [Engineering Log](/engineering/journal) (source: [cloud-incidents-reference.md](../engineering/cloud-incidents-reference.md)).
 
 ### 1. Loki Ingestion: Wrong Endpoint Masked by Silent Failure
 - **Symptom**: No EnergyIQ events appeared in Grafana Cloud Loki despite all three environment variables being set on Railway, and Core API logs showed neither startup confirmation nor errors.
@@ -102,10 +104,10 @@ Most failures during this migration surfaced at integration boundaries rather th
 
 I chose to keep this architecture candid about what it does not cover yet:
 
-- **Partial private-service metrics.** *System Health* queries `ai-engine` and `postgres-exporter` metrics that are not exposed publicly on Railway. Those panels stay honestly unavailable until an internal collector runs inside the Railway private network.
+- **Shared monitoring failure domain.** Private AI Engine and PostgreSQL infrastructure metrics are now relayed via Core API without public service proxies. If Core API fails, all three scrape jobs fail; sustained production outage testing remains open.
 - **In-memory visitor sessions.** `VisitorSessionAuthService` stores hashed tokens in memory (`2h` TTL, max `500` sessions). Flyway `V7` persists simulation *controls*, not session *credentials*, so Railway redeployments invalidate active sessions.
 - **Free-tier capacity and quotas.** Railway `512 MiB` caps, GroqCloud free-tier rate/token budgets, per-isolate Worker rate limiting, Oracle VM availability, and Grafana Cloud quotas all bound throughput. I make no production SLA claim and no zero-cost claim without billing evidence.
-- **Pending repository reconciliations.** The deployed `gridPos` dashboard fixes need to be synced into `observability/grafana/dashboards/public/*.json`, the `vite.config.ts` build guard needs its own commit, and redacted Oracle/Nginx/Alloy configs are still pending archival in Git.
+- **Pending repository reconciliations.** The deployed `gridPos` dashboard fixes need to be synced into `observability/grafana/dashboards/public/*.json`, the `vite.config.ts` build guard is now committed (8df95a8), and redacted Oracle/Nginx/Alloy configs are still pending archival in Git.
 
 ---
 
@@ -126,7 +128,13 @@ Designed to match EnergyIQ's existing editorial tokens (warm ivory canvas `--pub
 | **1. Hybrid Cloud Topology** | Keyboard-navigable SVG node diagram (matching `EngineeringDiagrams.tsx`) | Four-provider split (Cloudflare Worker, Railway, Oracle VM, Grafana Cloud), trust boundaries, private unexposed `ai-engine`/PG16, and owner-verified vs. repo-verified badges. |
 | **2. Prometheus & Loki Telemetry Flows** | Dual-lane animated SVG flow toggle (`Metrics Pull` vs. `Events Push`) | Alloy `5s`/`4s` Bearer scrape → 18-metric allowlist → Grafana Cloud Prometheus vs. Core API client-side sanitizer → Basic auth `HTTP 204` push → Loki `public_events` (`HTTP 200` query). |
 | **3. Authentication & Trust Boundaries** | Interactive boundary selector highlighting allowed vs. rejected status codes | Least-privilege isolation: Access JWT, `X-EnergyIQ-Origin-Auth`, `OBSERVABILITY_SCRAPE_TOKEN` (`GET /actuator/prometheus` only), Loki Basic auth, Grafana Cloud read creds, Nginx restricted `POST` queries + scoped `GET` annotations + `404` admin blocks. |
-| **4. Four Featured Investigation Steppers** | Expandable step-through cards (*Symptom → Hypothesis → Probe → Evidence → Root Cause vs. Hardening → Fix → Verification*) | Condenses Loki `302→204→200`, Session Recovery (`lastSessionInitError` + `failedToken`), Worker build-vs-deploy + Vite guard, and Oracle/Nginx/TLS/`gridPos`/annotations. Links out to all **11** full records on `/engineering/journal`. |
+| **4. Five Featured Investigation Steppers** | Expandable step-through cards (*Symptom → Hypothesis → Probe → Evidence → Root Cause vs. Hardening → Fix → Verification*) | Condenses Loki `302→204→200`, Session Recovery (`lastSessionInitError` + `failedToken`), Worker build-vs-deploy + Vite guard, Oracle/Nginx/TLS/`gridPos`/annotations, and private telemetry relay. Links out to all **12** full records on `/engineering/journal`. |
 | **5. Five-Layer Validation Matrix** | Filterable status table (`Automated` / `Infrastructure` / `Integration` / `Security` / `Browser`) | Separates repo/CLI-verified checks (`73` Java run / `1` skipped, `96` Vitest, `9/9` contracts, `512 MiB` sim, `HttpServer` test) from owner-verified deployed checks (`2026-12-30`) and pending checks. |
 | **6. Infrastructure Trade-Offs** | Compact comparison cards (Alternative Considered → Chosen → Trade-Off → Revisit Trigger) | Railway vs. single Oracle VM, Grafana OSS behind Nginx vs. co-located in Railway, Alloy pull vs. Java push, IP-based Let's Encrypt vs. waiting for custom DNS, in-memory sessions vs. PostgreSQL/Redis, REST polling design vs. WS. |
 | **7. Personal Engineering Reflection** | Editorial pull-quote + first-person closing column (matching Ch 06/Closing Reflection style) | First-person takeaways on isolating layers, honest root-cause attribution, verifying live deployments beyond CI badges, and narrow public boundaries. |
+
+### Private telemetry follow-up (2026-12-30)
+
+The initial deployment could not observe private AI/PG infrastructure metrics. Some combined resource queries substituted zero for absent AI data. An opt-in asynchronous relay through the existing Core API closed this gap without exposing private services or provisioning another cloud service. Exact GET Bearer-only endpoints return bounded cached samples or 503 when unavailable/stale. Cloud Alloy scrapes the two logical relay jobs at 10s; local direct scrapes remain unchanged. Source timestamps distinguish collection age from scrape success.
+
+The 512 MiB local comparison returned 60/60 HTTP 200 in each mode, p95 22.08 vs 22.00 ms and sampled peak memory 293.3 vs 293.8 MiB, no OOM. This is a short qualification, not a production SLA. Owner verified deployed authentication probes, three up=1 jobs, private-source age ~0–16s and populated Monitor charts. PostgreSQL selectors now cover energyiq and railway; aggregate CPU/memory no longer substitutes zero for missing AI telemetry. See EIQ-EV-17/18 and the operational record. The primary trade-off remains Core API availability as a monitoring dependency.

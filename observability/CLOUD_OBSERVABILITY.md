@@ -164,7 +164,7 @@ It preserves:
 `PublicEventLogPublisher` now logs a sanitized startup `INFO` line (`basicAuth`, timeouts — never credentials/URLs), rate-limited failure `WARN` lines (`httpStatus=<code>` or `exception=<Type>(<CauseType>)` every `30s`), recovery `INFO`, and tracks `successfulFlushes`, `deliveredEvents`, and `droppedEvents`. Default timeouts are configurable via `LOKI_CONNECT_TIMEOUT_MS` (`2000` ms) and `LOKI_READ_TIMEOUT_MS` (`5000` ms). The scheduled flush task runs inside `runFlushSafely()` catching `Throwable` so unexpected errors cannot silently halt publishing.
 
 ### Outstanding Operational Limitations & Reconciliations
-- Private `ai-engine` and PostgreSQL infrastructure metrics remain unavailable in cloud monitoring (do not expose private services publicly).
+- Private AI Engine and PostgreSQL telemetry is now deployed via the opt-in Core API relay (see deployed verification below). Private services remain unexposed; all three scrape jobs share the Core API failure domain.
 - **Repository `gridPos` verification (`2026-12-30`)**: Programmatic validation of all `7` dashboard JSON files (`3` public + `4` internal, `62` panels) confirmed `schemaVersion: 39`, `0` missing `gridPos` entries, and `0` out-of-bounds panels (`0 <= x`, `x + w <= 24`, `w > 0`, `h > 0`). Live Oracle dashboard exports should still be diffed if any panel placement was adjusted manually on the VM.
 - Visitor session tokens remain in-memory (`2h` TTL) on `core-api` and reset on redeployment.
 - Free-tier quotas/capacity remain operational constraints with no SLA guarantees.

@@ -78,7 +78,7 @@ export function HomepageSystemExplorer() {
                   Recorded deployment capture
                 </span>
                 <span className="text-[#9aa5b1]">
-                  Captured 2026-12-27 &middot; Static preview (no live iframe)
+                  Captured 2026-12-30 &middot; Static preview (no live iframe)
                 </span>
               </div>
               <a
@@ -89,18 +89,16 @@ export function HomepageSystemExplorer() {
                 <span aria-hidden="true">&#8594;</span>
               </a>
             </div>
-            <div className="aspect-[16/10] w-full overflow-hidden bg-[#111217]">
+            <div className="w-full overflow-hidden bg-[#111217]">
               <img
                 src="/assets/case-study/monitor-dashboard.webp"
-                alt="Recorded dark monitoring capture of EnergyIQ Monitor showing live campus energy, EV operations, and balance diagnostics"
-                width={2880}
-                height={1800}
+                alt="Recorded EnergyIQ System Health dashboard with service readiness, CPU, memory, PostgreSQL transactions, API throughput and latency"
                 loading="lazy"
-                className="h-full w-full object-contain"
+                className="block h-auto w-full object-contain"
               />
             </div>
             <figcaption className="border-t border-[#2c323d] bg-[#181b1f] px-4 py-2.5 text-xs leading-relaxed text-[#c7d0d9]">
-              Authentic recorded dark monitoring capture from <span className="eiq-code text-[#e6edf3]">/monitor</span> (captured 2026-12-27). Rendered as a static image on the case study homepage so zero background telemetry requests or embedded Grafana iframes run here. Values shown are <span className="eiq-code">SIMULATED</span> campus data at capture time; unavailable private metrics are not fabricated or hidden.
+              Recorded deployed System Health dashboard from <span className="eiq-code text-[#e6edf3]">/monitor</span> (2026-12-30). Real service telemetry includes AI Engine and PostgreSQL metrics through the authenticated private relay; campus energy values remain <span className="eiq-code">SIMULATED</span>. This static preview makes no background telemetry requests or Grafana iframe calls.
             </figcaption>
           </figure>
         )}

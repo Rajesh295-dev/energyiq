@@ -38,8 +38,16 @@ const SERVICE_BOUNDARIES_TABLE: ComparisonTableData = {
       label: 'Applied AI & Optimization Engine',
       values: [
         'Python 3.12 + FastAPI + uv',
-        'phase4-v2.0.0 HGB/IF inference, OR-Tools CBC MILP, 7 MCP tools, GroqCloud/Ollama/Fallback',
+        'phase4-v2.0.0 HGB/IF inference, OR-Tools CBC MILP, 7 MCP tools; orchestrates conversational inference',
         'Stateless compute (zero DB creds); private network only; CpuAdmissionGuard(2)',
+      ],
+    },
+    {
+      label: 'Conversational Inference (External Provider)',
+      values: [
+        'GroqCloud · openai/gpt-oss-20b',
+        'Natural-language interpretation and tool-grounded explanations; optional Ollama and deterministic fallback',
+        'Server-side credentials; bounded budgets and tools; no direct DB access or state mutation',
       ],
     },
     {
@@ -52,7 +60,7 @@ const SERVICE_BOUNDARIES_TABLE: ComparisonTableData = {
     },
   ],
   footnote: 'Root contracts/ (OpenAPI YAML + JSON Schema + shared EV road graph + campus-physics-v1.json) validated by scripts/validate_contracts.py (9/9 PASS).',
-  evidenceIds: ['EIQ-EV-01', 'EIQ-EV-05', 'EIQ-EV-09', 'EIQ-EV-13'],
+  evidenceIds: ['EIQ-EV-01', 'EIQ-EV-05', 'EIQ-EV-08', 'EIQ-EV-09', 'EIQ-EV-13'],
 };
 
 export function EngineeringArchitecturePage({

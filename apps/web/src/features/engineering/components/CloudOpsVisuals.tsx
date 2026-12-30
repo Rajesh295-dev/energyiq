@@ -47,7 +47,7 @@ export function HybridCloudTopologyDiagram() {
             Interactive Hybrid Topology
           </p>
           <h3 id="cloud-topology-diagram-heading" className="mt-1 text-base font-bold text-[var(--pub-ink)] sm:text-lg">
-            Four-Provider Runtime &amp; Observability Split
+            Hybrid Cloud Runtime &amp; Observability Split
           </h3>
           <p className="mt-1 text-xs leading-relaxed text-[var(--pub-ink-muted)]">
             Select any node (or use arrow keys) to inspect its role, security rule, and verification scope.
@@ -62,7 +62,7 @@ export function HybridCloudTopologyDiagram() {
         <svg
           viewBox="0 0 830 250"
           role="img"
-          aria-label="Interactive hybrid cloud architecture connecting Browser Visitor, Cloudflare Worker, Railway Core API, private AI Engine and PostgreSQL 16, Oracle Cloud Ubuntu VM, and Grafana Cloud."
+          aria-label="Interactive hybrid cloud architecture connecting Browser Visitor, Cloudflare Worker, Railway Core API, private AI Engine and PostgreSQL 16, Oracle Cloud Ubuntu VM, Grafana Cloud, and the external GroqCloud inference provider."
           className="h-auto w-full min-w-[680px]"
         >
           {/* Private Railway zone */}
@@ -74,7 +74,7 @@ export function HybridCloudTopologyDiagram() {
           {/* Observability zone */}
           <rect x="200" y="142" width="444" height="98" rx="12" fill="#f7f1e7" stroke="#c9b498" strokeWidth="1.2" strokeDasharray="5 4" />
           <text x="214" y="156" fontSize="9.5" fontWeight="700" fill="#6d4008" letterSpacing="0.06em">
-            OBSERVABILITY PLANE (SEPARATE FROM APP 512 MiB BUDGET)
+            OBSERVABILITY STORAGE &amp; UI (OFF APP 512 MiB BUDGET)
           </text>
 
           {/* Edges */}
@@ -86,15 +86,21 @@ export function HybridCloudTopologyDiagram() {
           <line x1="536" y1="92" x2="536" y2="164" stroke="#0f695f" strokeWidth="2.1" className="eiq-flow-line" />
           <line x1="390" y1="193" x2="454" y2="193" stroke="#0f695f" strokeWidth="2.1" className="eiq-flow-line" />
 
+          {/* Private AI Engine outbound inference (not a Railway-hosted service) */}
+          <line x1="729" y1="92" x2="734.5" y2="164" stroke="#874807" strokeWidth="1.9" strokeDasharray="5 3" className="eiq-flow-line" />
+          <path d="M 730 157 L 734.5 164 L 738 156" fill="none" stroke="#874807" strokeWidth="1.5" />
+          <rect x="687" y="119" width="90" height="14" rx="3" fill="#faf8f2" stroke="#dcc3a3" strokeWidth="0.8" />
+          <text x="732" y="129" textAnchor="middle" fontSize="7.4" fontWeight="700" fill="#6d4008">Outbound HTTPS</text>
+
           {/* Edge labels */}
           <rect x="383" y="45" width="42" height="14" rx="3" fill="#faf8f2" stroke="#c8d5e3" strokeWidth="0.8" />
           <text x="404" y="55" textAnchor="middle" fontSize="7.4" fontWeight="700" fill="#183459">Origin</text>
 
           <rect x="599" y="45" width="44" height="14" rx="3" fill="#faf8f2" stroke="#d0c6ea" strokeWidth="0.8" />
-          <text x="621" y="55" textAnchor="middle" fontSize="7.4" fontWeight="700" fill="#341e73">Private</text>
+          <text x="621" y="55" textAnchor="middle" fontSize="7.4" fontWeight="700" fill="#341e73">App + relay</text>
 
           <rect x="358" y="119" width="76" height="14" rx="3" fill="#faf8f2" stroke="#dcc3a3" strokeWidth="0.8" />
-          <text x="396" y="129" textAnchor="middle" fontSize="7.4" fontWeight="700" fill="#6d4008">Bearer 5s Pull</text>
+          <text x="396" y="129" textAnchor="middle" fontSize="7.4" fontWeight="700" fill="#6d4008">Bearer 5/10s</text>
 
           <rect x="498" y="119" width="76" height="14" rx="3" fill="#faf8f2" stroke="#bdd9d3" strokeWidth="0.8" />
           <text x="536" y="129" textAnchor="middle" fontSize="7.4" fontWeight="700" fill="#0d473f">Loki Basic 204</text>

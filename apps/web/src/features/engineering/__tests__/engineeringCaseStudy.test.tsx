@@ -64,7 +64,7 @@ describe('Inside EnergyIQ Hybrid Editorial Publication', () => {
     // Simplified executive metrics & 6 chapters
     expect(screen.getByText('14')).toBeInTheDocument();
     expect(screen.getByText('26')).toBeInTheDocument();
-    expect(screen.getByText('216')).toBeInTheDocument();
+    expect(screen.getByText('224')).toBeInTheDocument();
     expect(screen.getByText('5–28 ms')).toBeInTheDocument();
     expect(CASE_STUDY_CHAPTERS).toHaveLength(6);
     for (const chap of CASE_STUDY_CHAPTERS) {
@@ -90,6 +90,9 @@ describe('Inside EnergyIQ Hybrid Editorial Publication', () => {
     expect(within(sysArchRegion).getByText('Zero DB creds in AI')).toBeInTheDocument();
     await user.click(within(sysArchRegion).getByRole('button', { name: /Inspect Applied AI & Optimizer/i }));
     expect(within(sysArchRegion).getByText(/Zero database credentials and zero write authority/i)).toBeInTheDocument();
+
+    await user.click(within(sysArchRegion).getByRole('button', { name: /Inspect GroqCloud Inference/i }));
+    expect(within(sysArchRegion).getByText(/GroqCloud hosts openai\/gpt-oss-20b for conversational inference/i)).toBeInTheDocument();
 
     // Chapter 05 Spec-Driven Development & audit methodology strip + closing reflection
     expect(screen.getByRole('heading', { name: /How AI-Assisted Velocity Stayed Accountable/i })).toBeInTheDocument();
@@ -152,10 +155,10 @@ describe('Inside EnergyIQ Hybrid Editorial Publication', () => {
     expect(screen.getByAltText(/EnergyIQ dark operational monitoring view/i)).toHaveAttribute('loading', 'lazy');
 
     // Click inline evidence citation -> accessible dialog
-    const evButtons = screen.getAllByRole('button', { name: 'EIQ-EV-13' });
+    const evButtons = screen.getAllByRole('button', { name: 'EIQ-EV-17' });
     await user.click(evButtons[0]);
     const dialog = screen.getByRole('dialog');
-    expect(within(dialog).getByText(/216 passing application tests/i)).toBeInTheDocument();
+    expect(within(dialog).getByText(/224 passing application tests/i)).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Close evidence details' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
@@ -184,7 +187,7 @@ describe('Inside EnergyIQ Hybrid Editorial Publication', () => {
     expect(screen.getByRole('button', { name: /Phase 2/i })).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('filters all 11 postmortems, vertical chronology, and master evidence index on /engineering/journal', async () => {
+  it('filters all 12 postmortems, vertical chronology, and master evidence index on /engineering/journal', async () => {
     const user = userEvent.setup();
     render(
       <EngineeringShell
@@ -194,8 +197,8 @@ describe('Inside EnergyIQ Hybrid Editorial Publication', () => {
       />,
     );
 
-    expect(screen.getByRole('heading', { name: /Documented Failures & Root-Cause Traces \(11\)/i })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: /Master Evidence Index \(EIQ-EV-01 – EIQ-EV-13\)/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Documented Failures & Root-Cause Traces \(12\)/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Master Evidence Index \(EIQ-EV-01 – EIQ-EV-18\)/i })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Security & Auth' }));
     expect(screen.getByRole('heading', { name: /Documented Failures & Root-Cause Traces \(2\)/i })).toBeInTheDocument();
@@ -279,6 +282,13 @@ describe('Inside EnergyIQ Hybrid Editorial Publication', () => {
     ]);
 
     const user = userEvent.setup();
+    expect(screen.getByRole('heading', { name: 'Closing the Observability Gap Without Expanding the Attack Surface' })).toBeInTheDocument();
+
+    expect(screen.getByText(/GroqCloud is a separate outbound dependency for conversational AI inference/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /GroqCloud: GroqCloud \(External\)/i }));
+    expect(screen.getByText(/External conversational inference using openai\/gpt-oss-20b/i)).toBeInTheDocument();
+
     // Interactive topology node selection
     await user.click(screen.getByRole('button', { name: /Oracle Ubuntu VM/i }));
     expect(screen.getByText(/Restricted POST panel queries/i)).toBeInTheDocument();
@@ -315,7 +325,7 @@ describe('Inside EnergyIQ Hybrid Editorial Publication', () => {
 
     const user = userEvent.setup();
     await user.click(within(tabs).getByRole('tab', { name: 'Cloud Architecture' }));
-    expect(within(explorer).getByRole('heading', { name: /Four-Provider Runtime & Observability Split/i })).toBeInTheDocument();
+    expect(within(explorer).getByRole('heading', { name: /Hybrid Cloud Runtime & Observability Split/i })).toBeInTheDocument();
 
     await user.click(within(tabs).getByRole('tab', { name: 'Monitor' }));
     expect(within(explorer).getByText(/Recorded deployment capture/i)).toBeInTheDocument();

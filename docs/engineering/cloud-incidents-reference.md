@@ -1,6 +1,6 @@
-# Cloud & Observability Incident Reference (All 11 Investigations)
+# Cloud & Observability Incident Reference (All 12 Investigations)
 
-- **Purpose**: Canonical technical reference holding all **11** complete cloud/observability incident investigations to feed the **Engineering Log** (`/engineering/journal`), keeping the public **Cloud & Ops** narrative ([cloud-and-ops-draft.md](../case-study/cloud-and-ops-draft.md)) focused and readable (~1,700 words).
+- **Purpose**: Canonical technical reference holding all **12** complete cloud/observability incident investigations to feed the **Engineering Log** (`/engineering/journal`), keeping the public **Cloud & Ops** narrative ([cloud-and-ops-draft.md](../case-study/cloud-and-ops-draft.md)) focused and readable (~1,700 words).
 - **Provenance Legend**:
   - **Repo/CLI-verified**: Directly observed in repository code, automated tests, GitHub API, or CLI output.
   - **Owner-verified deployed (`2026-12-30`)**: Directly verified by the project owner in live environments; raw redacted transcripts remain pending archival in Git.
@@ -131,3 +131,11 @@
 - **Verification**: Transient `404` notifications cleared; admin/login/root remained `HTTP 404` (*owner-verified `2026-12-30`*).
 - **Lesson**: Allowlist the exact read-only route and method rather than widening Nginx with wildcards.
 - **Remaining uncertainty**: Redacted Nginx `location` block pending archival.
+
+### Incident 12 — Private Metrics and Misleading Aggregate Fallbacks (2026-12-30)
+
+- **Symptom**: Missing private AI/PG infrastructure metrics and combined CPU/memory queries substituting zero for absent AI series.
+- **Root cause**: Private network reachability plus dashboard assumptions about missing series and the local database label.
+- **Fix**: Opt-in asynchronous Core API relay with bounded collection, dedicated exact-GET Bearer auth, freshness timestamps, separate Alloy allowlists; removed zero fallbacks and corrected the database selectors.
+- **Verification**: Local qualification EIQ-EV-17; owner-verified live EIQ-EV-18, all three jobs up, fresh private-source timestamps and populated charts.
+- **Trade-off**: A Core API outage now interrupts all three scrape targets; no new service provisioned, but extended cloud failure and usage validation remain pending.

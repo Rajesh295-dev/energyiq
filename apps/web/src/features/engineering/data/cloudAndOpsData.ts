@@ -1,7 +1,7 @@
 import type { VerificationScope } from './types';
 
 export interface CloudTopologyNode {
-  id: 'browser' | 'worker' | 'core' | 'private' | 'oracle' | 'grafanaCloud';
+  id: 'browser' | 'worker' | 'core' | 'private' | 'oracle' | 'grafanaCloud' | 'groqCloud';
   label: string;
   subtitle: string;
   provider: string;
@@ -100,7 +100,7 @@ export const CLOUD_OPS_META = {
 
 export const CLOUD_OPS_METRICS = [
   { value: '4', label: 'Cloud roles', detail: 'Workers · Railway · Oracle · Grafana Cloud' },
-  { value: '18', label: 'Allowlisted metrics', detail: '5s scrape · 4s timeout · Bearer auth' },
+  { value: '18', label: 'Core API metric allowlist', detail: '5s Core · 10s relay · 4s timeout' },
   { value: '3', label: 'Public dashboards', detail: 'System Health · Campus Energy · EV Ops' },
   { value: '5', label: 'Validation layers', detail: 'Repo/CLI vs. owner-verified deployed' },
 ];
@@ -137,14 +137,14 @@ export const DISTRIBUTED_DEPLOYMENT_ROLES = [
     role: 'Application Compute & Database',
     scope: 'partial' as VerificationScope,
     scopeLabel: 'Deployed · private DB/AI',
-    body: 'Hosts Spring Boot Core API, Python FastAPI AI Engine, and PostgreSQL 16. Only Core API accepts external traffic (from the Worker, plus dedicated Bearer scrape requests on GET /actuator/prometheus when explicitly opted in). AI Engine and PostgreSQL remain private with no public proxy.',
+    body: 'Hosts Spring Boot Core API, Python FastAPI AI Engine, and PostgreSQL 16. Only Core API accepts external traffic (from the Worker, plus dedicated Bearer-protected metric endpoints when explicitly opted in). Its asynchronous relay collects private AI Engine and PostgreSQL telemetry; neither private service has a public proxy. The AI Engine can call GroqCloud as a separate outbound inference dependency.',
   },
   {
     name: 'Oracle Cloud Ubuntu VM',
     role: 'Grafana OSS, Alloy & Nginx',
     scope: 'partial' as VerificationScope,
     scopeLabel: 'Owner-verified · config pending repo',
-    body: 'Runs Grafana Alloy to scrape Core API every 5s (4s timeout) with Bearer auth and an 18-metric allowlist before remote-writing to Grafana Cloud. Runs Grafana OSS behind Nginx with an IP-based Let’s Encrypt TLS certificate, exposing only the three curated public dashboards and their required supporting endpoints.',
+    body: 'Runs Grafana Alloy to scrape Core API every 5s and both private-metric relay jobs every 10s (4s timeout), with Bearer auth and source-specific allowlists before remote-writing to Grafana Cloud. Runs Grafana OSS behind Nginx with an IP-based Let’s Encrypt TLS certificate, exposing only the three curated public dashboards and their required supporting endpoints.',
   },
   {
     name: 'Grafana Cloud',
@@ -195,7 +195,7 @@ export const CLOUD_TOPOLOGY_NODES: CloudTopologyNode[] = [
   {
     id: 'core',
     label: 'Core API (Java 21)',
-    subtitle: 'Spring Boot · 512 MiB class',
+    subtitle: 'Spring Boot · Metrics relay',
     provider: 'Railway',
     x: 428,
     y: 34,
@@ -204,8 +204,8 @@ export const CLOUD_TOPOLOGY_NODES: CloudTopologyNode[] = [
     fill: '#ebf3ea',
     stroke: '#1B3528',
     textFill: '#162b20',
-    role: 'Owns campus physics, EV simulation, visitor sessions, V6/V7 proposals, dedicated GET /actuator/prometheus Bearer auth, and sanitized Loki event publishing.',
-    securityRule: 'Fails closed on Origin Auth; OBSERVABILITY_SCRAPE_TOKEN is accepted exclusively on exact GET /actuator/prometheus.',
+    role: 'Owns campus physics, EV simulation, visitor sessions, V6/V7 proposals, dedicated Bearer scrape endpoints, bounded asynchronous private telemetry collection, and sanitized Loki event publishing.',
+    securityRule: 'Fails closed on Origin Auth; OBSERVABILITY_SCRAPE_TOKEN is accepted only on the three exact GET scrape endpoints; never as application auth.',
     evidenceScope: 'verified-deployed',
     scopeLabel: 'Repo & live-verified',
     sourceRef: 'OriginAuthFilter.java',
@@ -222,10 +222,10 @@ export const CLOUD_TOPOLOGY_NODES: CloudTopologyNode[] = [
     fill: '#f1eef8',
     stroke: '#5335a6',
     textFill: '#2f1c61',
-    role: 'Stateless Python ML/OR-Tools compute and single-owner PostgreSQL 16 (Flyway V1–V7).',
-    securityRule: 'Zero public proxy. Private AI Engine and PostgreSQL infrastructure metrics remain partially unavailable in cloud monitoring.',
-    evidenceScope: 'partial',
-    scopeLabel: 'Private · partial cloud metrics',
+    role: 'Stateless Python ML/OR-Tools compute, bounded GroqCloud inference through the Advisor provider abstraction, and single-owner PostgreSQL 16 (Flyway V1–V7).',
+    securityRule: 'Zero public proxy. Core API collects allowlisted AI metrics and read-only PostgreSQL catalog aggregates over the private network.',
+    evidenceScope: 'verified-deployed',
+    scopeLabel: 'Private · relayed telemetry',
     sourceRef: 'observability/CLOUD_OBSERVABILITY.md',
   },
   {
@@ -240,7 +240,7 @@ export const CLOUD_TOPOLOGY_NODES: CloudTopologyNode[] = [
     fill: '#fbf3e8',
     stroke: '#874807',
     textFill: '#542c04',
-    role: 'Alloy pulls 18 allowlisted Core API metrics every 5s (4s timeout) using Bearer auth. Nginx terminates IP-based Let’s Encrypt TLS and exposes only the three curated dashboards.',
+    role: 'Alloy pulls Core API every 5s and AI/PG relay jobs every 10s (4s timeout) using Bearer auth and separate allowlists. Nginx terminates IP-based Let’s Encrypt TLS and exposes only the three curated dashboards.',
     securityRule: 'Restricted POST panel queries + scoped GET annotations permitted; login, root, and datasource admin return HTTP 404.',
     evidenceScope: 'partial',
     scopeLabel: 'Owner-verified · config pending repo',
@@ -264,22 +264,40 @@ export const CLOUD_TOPOLOGY_NODES: CloudTopologyNode[] = [
     scopeLabel: 'Owner-verified · Basic auth in repo',
     sourceRef: 'PublicEventLogPublisher.java',
   },
+  {
+    id: 'groqCloud',
+    label: 'GroqCloud',
+    subtitle: 'External · gpt-oss-20b',
+    provider: 'GroqCloud (External)',
+    x: 657,
+    y: 164,
+    w: 155,
+    h: 58,
+    fill: '#fbf1df',
+    stroke: '#874807',
+    textFill: '#5e3305',
+    role: 'External conversational inference using openai/gpt-oss-20b via the private AI Engine Advisor. Tool-grounded explanations and proposals do not directly execute state changes.',
+    securityRule: 'Outbound HTTPS with server-side provider credentials; bounded tools and token budgets. Optional local or deterministic fallback on provider failure. No public access to private AI Engine or PostgreSQL.',
+    evidenceScope: 'verified-local',
+    scopeLabel: 'Bounded live eval · Dec 25',
+    sourceRef: 'EIQ-EV-08',
+  },
 ];
 
 export const TELEMETRY_FLOWS: TelemetryFlowSpec[] = [
   {
     id: 'metrics',
     label: 'Metrics Pull (Prometheus)',
-    title: 'Alloy Pull → 18-Metric Allowlist → Grafana Cloud',
-    summary: 'Preserves job="core-api", service="core-api", 5s scrape interval, and 4s timeout without adding a custom push-metrics client inside Java.',
-    cadence: '5s scrape · 4s timeout',
+    title: 'Core API & Private Relay → Alloy → Grafana Cloud',
+    summary: 'Preserves local metric semantics and job labels; cloud postgres-exporter is a logical job backed by Core API, not a standalone exporter.',
+    cadence: '5s Core · 10s relay · 4s timeout',
     auth: 'Authorization: Bearer <OBSERVABILITY_SCRAPE_TOKEN>',
-    boundaryRule: 'Exact GET /actuator/prometheus only; Prometheus stays disabled in application-cloud.yml unless explicitly opted in.',
+    boundaryRule: 'Exact GET /actuator/prometheus and /internal/observability/{ai-engine,postgres}/metrics; opt-in only, 503 when relay source is unavailable or stale.',
     steps: [
       {
         step: '1',
         actor: 'Core API',
-        detail: 'Exposes Micrometer metrics in Prometheus text format only when PROMETHEUS_ENDPOINT_ENABLED=true.',
+        detail: 'Exposes opt-in Micrometer metrics and periodically collects private AI/PG snapshots (10s poll; 25s stale cutoff). Scrapes read cached snapshots, not private services synchronously.',
         statusNote: 'Default: disabled',
       },
       {
@@ -291,8 +309,8 @@ export const TELEMETRY_FLOWS: TelemetryFlowSpec[] = [
       {
         step: '3',
         actor: 'Grafana Alloy',
-        detail: 'Pulls every 5s, keeps only the 18 allowlisted dashboard metrics (incl. up), and drops everything else before egress.',
-        statusNote: 'job=core-api',
+        detail: 'Pulls Core API every 5s and private relay endpoints every 10s; separate allowlists retain up, native metrics and source collection timestamps.',
+        statusNote: '3 logical scrape jobs',
       },
       {
         step: '4',
@@ -364,8 +382,8 @@ export const TRUST_BOUNDARIES: TrustBoundaryRow[] = [
     id: 'alloy-metrics',
     boundary: 'Grafana Alloy ↔ Railway Core API',
     mechanism: 'Authorization: Bearer <OBSERVABILITY_SCRAPE_TOKEN>',
-    permits: 'Exact GET /actuator/prometheus only',
-    rejects: 'POST/HEAD /actuator/prometheus, /actuator/info, /actuator/env, /api/v1/**, WebSockets (all 401)',
+    permits: 'Exact GET /actuator/prometheus and /internal/observability/{ai-engine,postgres}/metrics',
+    rejects: 'Relay HEAD/POST (including valid origin credentials), origin-only or missing scrape token, and scrape-token access to application/admin routes (401)',
     semanticsNote: 'Observability scrape token can never authenticate as an application or admin credential.',
     scope: 'verified-deployed',
     scopeLabel: 'Repo & owner-verified',
@@ -448,7 +466,7 @@ export const FEATURED_INVESTIGATIONS: FeaturedInvestigation[] = [
       { label: 'Symptom', detail: 'Workers Builds reported success on GitHub while production kept serving older code. Immediately after a direct wrangler deploy, the live UI reported a missing VITE_API_BASE_URL configuration error.' },
       { label: 'Probe & Evidence', detail: 'Comparing live Worker deployment history showed production had not moved past an earlier Dec 26 deployment despite the green build check. Inspecting the local build confirmed VITE_API_BASE_URL=same-origin was omitted, inlining undefined into the JS bundle.' },
       { label: 'Confirmed Root Cause', detail: 'CI build status did not equal live promotion, and there was no Vite-level production guard (only the Dockerfile checked the build arg).', tone: 'confirmed' },
-      { label: 'Fix & Verification', detail: 'Rebuilt explicitly with VITE_API_BASE_URL=same-origin, verified the output bundle contained "same-origin" and zero Railway URLs, deployed directly via wrangler deploy (keep_vars: true), and added a validation guard in vite.config.ts (pending its own separate commit).', tone: 'hardening' },
+      { label: 'Fix & Verification', detail: 'Rebuilt explicitly with VITE_API_BASE_URL=same-origin, verified the output bundle contained "same-origin" and zero Railway URLs, deployed directly via wrangler deploy (keep_vars: true), and added a validation guard in vite.config.ts (subsequently committed in 8df95a8).', tone: 'hardening' },
     ],
     lesson: 'Always verify the active platform version and the built artifact, and enforce required build vars inside the build tool itself.',
   },
@@ -468,7 +486,33 @@ export const FEATURED_INVESTIGATIONS: FeaturedInvestigation[] = [
     ],
     lesson: 'Debug strictly layer by layer—listener, firewall, OCI ingress, TLS/ACME, dashboard schema, then sub-resource routes—never relaxing an allowlist to a wildcard.',
   },
+  {
+    id: 'inv-private-relay',
+    number: '05',
+    title: 'Private Telemetry: Closing the Observability Gap',
+    tag: 'Observability',
+    scope: 'verified-deployed',
+    scopeLabel: 'Local tests · owner-verified cloud',
+    summary: 'Private service metrics were absent, and zero fallbacks hid incomplete aggregate measurements.',
+    steps: [
+      { label: 'Symptom', detail: 'Cloud System Health lacked AI Engine metrics and PostgreSQL TPS; combined CPU and memory could silently show Core API alone.' },
+      { label: 'Investigation', detail: 'Railway private networking prevented Oracle Alloy from directly scraping AI/PG. Later Grafana Explore confirmed the database label was railway, not energyiq.' },
+      { label: 'Confirmed Root Cause', detail: 'Private network reachability and incompatible database selectors, plus zero substitution for missing AI series.', tone: 'confirmed' },
+      { label: 'Fix & Verification', detail: 'Added bounded asynchronous relay, exact GET Bearer authentication, source freshness timestamps and separate allowlists. Removed zero fallback and matched energyiq|railway. Owner observed all three jobs up and populated production charts.', tone: 'hardening' },
+    ],
+    lesson: 'An unavailable metric is not zero; scrape success is not source freshness. A relay preserves network boundaries but couples monitoring to Core API availability.',
+  },
 ];
+
+export const PRIVATE_RELAY_COPY = {
+  title: 'Closing the Observability Gap Without Expanding the Attack Surface',
+  paragraphs: [
+    'The initial deployment monitored Core API but could not see infrastructure metrics from AI Engine or PostgreSQL inside Railway’s private network. Some aggregate queries also substituted zero for missing AI telemetry, making incomplete measurements look complete.',
+    'Rather than exposing private services or provisioning more infrastructure, I implemented an opt-in asynchronous relay through Core API. Dedicated Bearer credentials protect exact GET endpoints; cached snapshots, bounded workers, AI response limits and read-only PostgreSQL catalog queries constrain collection. Native counter and histogram semantics remain intact, and the dashboards distinguish source collection age from scrape availability.',
+    'Local qualification under a 512 MiB container cap returned 60/60 HTTP 200 with the relay off and on: p95 22.08 ms versus 22.00 ms, with sampled peak memory 293.3 versus 293.8 MiB and no OOM. This short comparison is not a production SLA or evidence of a speedup.',
+    'On December 30, the deployed Alloy-to-Grafana pipeline showed all three scrape jobs up, fresh private-source timestamps and PostgreSQL TPS and AI Engine resource charts. The core trade-off is shared monitoring dependency on Core API availability. The objective is to communicate what is measured, unavailable or stale, not simply to display more metrics.',
+  ],
+};
 
 export const VALIDATION_MATRIX: ValidationMatrixEntry[] = [
   {
@@ -478,16 +522,43 @@ export const VALIDATION_MATRIX: ValidationMatrixEntry[] = [
     evidenceType: 'Repo/CLI-verified',
     scope: 'verified-local',
     scopeLabel: 'Repo/CLI',
-    result: '73 run · 0 fail · 0 error · 1 skipped (PostgresMigrationIT)',
+    result: '82 run · 81 passed · 0 fail · 0 error · 1 skipped (AuthoritativePhysicsExporterTest)',
   },
   {
     id: 'val-web',
     layer: 'Automated',
-    check: 'Frontend Vitest + tsc --noEmit + Vite same-origin production build',
+    check: 'Frontend Vitest (fresh run; build validated at earlier milestone)',
     evidenceType: 'Repo/CLI-verified',
     scope: 'verified-local',
     scopeLabel: 'Repo/CLI',
-    result: '25/25 files · 96/96 tests PASS · build 1.67s',
+    result: '25/25 files · 98/98 tests PASS',
+  },
+  {
+    id: 'val-python',
+    layer: 'Automated',
+    check: 'AI Engine pytest (fresh run)',
+    evidenceType: 'Local CLI',
+    scope: 'verified-local',
+    scopeLabel: 'Repo/CLI',
+    result: '45/45 passed; non-blocking warnings',
+  },
+  {
+    id: 'val-relay-bench',
+    layer: 'Integration',
+    check: '512 MiB relay disabled vs enabled',
+    evidenceType: 'Local CLI',
+    scope: 'verified-local',
+    scopeLabel: 'Local comparison',
+    result: '120/120 HTTP 200; p95 22.08/22.00 ms; sampled peak memory 293.3/293.8 MiB; no OOM',
+  },
+  {
+    id: 'val-relay-cloud',
+    layer: 'Infrastructure',
+    check: 'Private relay → Oracle Alloy → Grafana Cloud → Monitor',
+    evidenceType: 'Owner-verified probes and charts',
+    scope: 'verified-deployed',
+    scopeLabel: 'Owner-verified',
+    result: '401 unauthenticated; 404 disabled; 200 enabled; 3 jobs up=1; PG TPS and AI metrics visible; source age ~0–16s',
   },
   {
     id: 'val-sim',
@@ -602,9 +673,9 @@ export const INFRASTRUCTURE_TRADEOFFS: TradeOffCardData[] = [
     id: 'to-alloy-pull',
     decision: 'Alloy pull + allowlist',
     alternative: 'Custom push-metrics/OTLP exporter inside Core API',
-    chosen: 'Keep Micrometer Prometheus pull on /actuator/prometheus with an 18-metric Alloy allowlist.',
-    tradeOff: 'Requires exposing one Bearer-protected endpoint on Core API.',
-    revisitTrigger: 'Internal Railway collector for private AI Engine & PostgreSQL metrics.',
+    chosen: 'Keep Micrometer pull plus two opt-in, bounded relay endpoints with dedicated Alloy allowlists.',
+    tradeOff: 'Three exact Bearer-protected scrape endpoints; collection shares the Core API failure domain.',
+    revisitTrigger: 'Independent private collector if monitoring must survive Core API outages or resource budgets change.',
   },
   {
     id: 'to-sessions',
@@ -617,11 +688,11 @@ export const INFRASTRUCTURE_TRADEOFFS: TradeOffCardData[] = [
 ];
 
 export const CLOUD_LIMITATIONS = [
-  'Private AI Engine and PostgreSQL infrastructure metrics remain partially unavailable in cloud monitoring—private services are not exposed publicly.',
+  'Private AI Engine and PostgreSQL telemetry is deployed through Core API without public service proxies. All three scrape jobs share its failure domain; long-duration failure testing remains open.',
   'Backend visitor session credentials remain in memory (2h TTL, max 500 sessions) and reset on Railway redeployment.',
-  'Free-tier capacity and service quotas (Railway 512 MiB class, GroqCloud token budgets, per-isolate Worker limits, Grafana Cloud quotas) constrain throughput—no SLA or zero-cost claim is made.',
+  'Free-tier capacity and service quotas (Railway 512 MiB class, GroqCloud token budgets, per-isolate Worker limits, Grafana Cloud quotas) constrain throughput. External LLM inference may fall back to grounded local tools on quota or provider failure; no SLA or zero-cost claim is made.',
   'Deployed public dashboard gridPos fixes must be reconciled into observability/grafana/dashboards/public/*.json.',
-  'The Vite production build guard (apps/web/vite.config.ts) is pending its own separate commit, and redacted Oracle/Nginx/Alloy configs are pending repo archival.',
+  'The Vite production build guard is committed (8df95a8); redacted Oracle/Nginx/Alloy configs and probe outputs remain pending repo archival.',
 ];
 
 export const CLOUD_REFLECTION = {

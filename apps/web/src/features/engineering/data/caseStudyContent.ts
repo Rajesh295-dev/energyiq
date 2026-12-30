@@ -45,7 +45,7 @@ export const CASE_STUDY_META = {
   author: 'Rajesh Gautam',
   subtitle:
     'An end-to-end engineering case study exploring the architecture, implementation, and evolution of a software product that integrates full-stack development, cloud infrastructure, applied AI, and agentic systems. A closer look at the technical decisions, constraints, and trade-offs that shaped the system.',
-  updatedAt: '2026-12-28',
+  updatedAt: '2026-12-30',
   readingTimeSummary: '6 min story · 18 min with technical dives',
 };
 
@@ -67,11 +67,11 @@ export const CLOSING_REFLECTION = {
 export const EXECUTIVE_METRICS: ValidatedResultMetric[] = [
   {
     label: 'Passing automated tests',
-    value: '216',
-    detail: 'Java 72+1 PG16 IT (+1 skip) · Python 45 · Web 98',
+    value: '224',
+    detail: 'Java 81 (+1 skip) · Python 45 · Web 98',
     scope: 'verified-local',
-    scopeLabel: 'CI + Local PASS',
-    evidenceIds: ['EIQ-EV-13'],
+    scopeLabel: 'Local PASS',
+    evidenceIds: ['EIQ-EV-17'],
   },
   {
     label: 'Constrained solver latency',
@@ -101,14 +101,15 @@ export const EXECUTIVE_METRICS: ValidatedResultMetric[] = [
 
 export const VERIFIED_LEDGER = {
   verifiedToday: [
-    '216 passing automated tests (72 Java unit/slice + 1 PG16 IT + 1 skipped exporter, 45 Python, 98 Web) and 9/9 contracts (CI run 52717377234).',
+    '224 passing local application tests (81 Java, 45 Python, 98 Web; 1 Java exporter skipped, 0 failures). Earlier CI separately verified 9/9 contracts (run 52717377234).',
     'PostgreSQL 16 Flyway V1–V7 integration verified in CI (PostgresMigrationIT PASS, 6.34 s) alongside campus_year_v2 (35,040 rows, 0.0 kW drift).',
     'Deployed cloud stack live: Cloudflare Worker (same-origin gateway, Access JWT, VITE_API_BASE_URL guard) + Railway Core API/AI Engine/PG16 + Oracle Cloud VM (Grafana OSS, Alloy, Nginx, IP-based Let\'s Encrypt TLS).',
     'Cloud observability & session hardening verified: Bearer scrape auth (Alloy → Grafana Cloud), Loki Basic auth (HTTP 204/200 owner-verified), 3 public dashboards in Monitor, and session recovery race fixes.',
+    'Owner-verified cloud telemetry: all three scrape jobs up, PostgreSQL TPS and AI Engine resource series visible, with private-source collection ages below 16s in the observed window (EIQ-EV-18).',
     'Historical local benchmarks (not prod SLAs): 512 MiB Compose sim (375/375 HTTP 200, 102.8 ms p95, 84.6% gzip, CpuAdmissionGuard(2) 63.9 s → 74.9 ms) and 15 Meshopt GLBs (3.1 MB, 724 draw calls).',
   ],
   pendingOrLimited: [
-    'Private AI Engine and PostgreSQL infrastructure metrics remain unavailable in cloud monitoring (not exposed publicly).',
+    'Cloud AI Engine and PostgreSQL metrics now flow through Core API; a Core API outage interrupts all three scrape jobs even if private services remain healthy. Independent monitoring and sustained cloud failure testing remain open.',
     'Visitor session credentials (X-Session-Token) remain in-memory (2h TTL, reset on Railway redeploy) even though V7 control state persists.',
     'Both ML datasets and tariff profiles are synthetic SIMULATED reference data, not physical utility meters or live SCADA.',
     'v2 demand P10–P90 empirical interval coverage (72.76%) stays below an 80% target.',
@@ -160,8 +161,8 @@ export const CASE_STUDY_CHAPTERS: ChapterContent[] = [
     evidenceIds: ['EIQ-EV-01', 'EIQ-EV-05', 'EIQ-EV-09', 'EIQ-EV-13'],
     lead: 'Modern systems fail fastest when infrastructure complexity outpaces what a team can verify. EnergyIQ uses a lean three-runtime modular monorepo shaped by Spec-Driven Development (Constitution v2.0.1), shared root contracts/, and ten chronological Architecture Decision Records.',
     paragraphs: [
-      'Each runtime earns its boundary: React 19 + TypeScript owns interactive product UI behind a Cloudflare Worker edge gateway; Spring Boot 3.4.5 (Java 21) is the sole owner of PostgreSQL 16 (Flyway V1–V7), session credentials, domain state, and transactional proposals; FastAPI (Python 3.12) stays stateless and holds no database credentials, isolated strictly to ML inference, OR-Tools optimization, and bounded LLM orchestration.',
-      'Technology restraint mattered as much as selection. Skipping Kafka, Kubernetes, Terraform, and premature microservices kept operational failure modes legible and hosting costs minimal: if the Python AI Engine is offline or rate-limited, core product state, authentication, real-time telemetry, and monitoring stay fully available.',
+      'Each runtime earns its boundary: React 19 + TypeScript owns interactive product UI behind a Cloudflare Worker edge gateway; Spring Boot 3.4.5 (Java 21) is the sole owner of PostgreSQL 16 (Flyway V1–V7), session credentials, domain state, and transactional proposals; FastAPI (Python 3.12) stays stateless and holds no database credentials. It runs local ML inference and OR-Tools optimization, and orchestrates conversational LLM inference through GroqCloud (openai/gpt-oss-20b) when available.',
+      'Technology restraint mattered as much as selection. Skipping Kafka, Kubernetes, Terraform, and premature microservices kept operational failure modes legible and hosting costs minimal: if the Python AI Engine or external inference provider is offline or rate-limited, Core API still owns product state, authentication, and simulation; affected AI capabilities or telemetry may become unavailable.',
     ],
     reflection: {
       id: 'refl-ch2',
@@ -290,14 +291,14 @@ export const CASE_STUDY_CHAPTERS: ChapterContent[] = [
     id: 'ch-5',
     number: '05',
     title: 'Building Trustworthy Agentic Systems',
-    subtitle: 'Bounded MCP tools, single-TX state integrity, human oversight & independent auditing',
+    subtitle: 'GroqCloud inference, bounded MCP tools, human approval & transactional integrity',
     readingTime: '3 min',
     recommendedFor: ['manager', 'engineer'],
     topicsCovered: ['Agentic safety, distributed state, SDD & engineering ownership'],
     evidenceIds: ['EIQ-EV-08', 'EIQ-EV-09', 'EIQ-EV-13'],
-    lead: 'EnergyIQ treats the LLM as a bounded reasoning and explanation layer rather than an autonomous actuator. Every state-changing recommendation requires schema validation, explicit human approval, and a single PostgreSQL transaction.',
+    lead: 'EnergyIQ integrates GroqCloud for conversational AI inference, enabling the Advisor to interpret natural-language operational questions, explain measured and simulated conditions, and suggest actions grounded in tool results. The LLM is a reasoning and explanation layer, not an autonomous actuator. Forecasting and optimization remain dedicated computational workloads; executing a state-changing proposal requires schema validation, explicit human approval, and a single PostgreSQL transaction.',
     paragraphs: [
-      'The Advisor exposes 7 bounded tools (also usable locally over stdio via official mcp==1.30.0, which is excluded from the HTTP runtime Docker image). It supports GroqCloud (openai/gpt-oss-20b), optional local Ollama, and a zero-key DeterministicFallbackProvider. Two-phase token accounting protects free-tier limits (10 RPM / 7,200 TPM / 190,000 TPD), while prompt-injection regex screening serves as defense-in-depth behind server-side allowlists.',
+      'The Advisor exposes 7 bounded tools (also usable locally over stdio via official mcp==1.30.0, which is excluded from the HTTP runtime Docker image). The provider abstraction supports GroqCloud (openai/gpt-oss-20b), optional local Ollama, and a zero-key DeterministicFallbackProvider; provider credentials remain server-side. Two-phase token reserve/reconcile accounting enforces configured budgets (10 RPM / 7,200 TPM / 190,000 TPD), while prompt-injection regex screening serves as defense-in-depth behind server-side allowlists. Quota or provider failure can trigger grounded local fallback without granting the LLM direct write authority.',
       'Distributed state integrity shaped the database design before deployment. During architectural review for Flyway V7, TransactionSynchronization.afterCommit() was evaluated and rejected because applying in-memory state after commit cannot guarantee atomicity across crashes or restarts. Instead, V7 persists authoritative control state (~512 B/row, ≤ ~256 KiB data at 500 sessions, zero 1 Hz EV writes) inside the same PostgreSQL transaction as proposal status, using control_revision decoupled from the 1 Hz EV sequence.',
       'Clock and context consistency follow the same rule: forecast queries carry explicit DST-aware simulated dates and timezones (never substituting the host wall clock) alongside a bounded 168h causal demand ring buffer that invalidates on incompatible scenario jumps and surfaces cold-start indicators in the UI.',
     ],
@@ -312,7 +313,7 @@ export const CASE_STUDY_CHAPTERS: ChapterContent[] = [
       {
         id: 'comp-groq-eval',
         title: 'Advisor Evaluation Summary (Deterministic + Bounded Live GroqCloud)',
-        caption: 'Grounded tool routing, prompt-injection resistance, and quota fallback verification.',
+        caption: 'Owner-executed December 25 evaluation of grounded tool routing, prompt-injection resistance, and quota fallback; not a fresh production load test.',
         provenance: 'MEASURED',
         headers: ['Evaluation Suite', 'Cases Run', 'Measured Outcome', 'Key Safeguards Verified'],
         rows: [
@@ -328,15 +329,16 @@ export const CASE_STUDY_CHAPTERS: ChapterContent[] = [
     id: 'ch-6',
     number: '06',
     title: 'Engineering Under Real-World Constraints',
-    subtitle: 'Cloud resource limits, zero-trust security, operational reliability & 11 documented postmortems',
+    subtitle: 'Cloud resource limits, zero-trust security, operational reliability & 12 documented postmortems',
     readingTime: '4 min',
     recommendedFor: ['recruiter', 'manager', 'engineer'],
     topicsCovered: ['Cloud infrastructure, security, reliability & root-cause postmortems'],
-    evidenceIds: ['EIQ-EV-04', 'EIQ-EV-05', 'EIQ-EV-10', 'EIQ-EV-11', 'EIQ-EV-12', 'EIQ-EV-13'],
-    lead: 'Almost none of the eleven documented engineering incidents were syntax errors. They emerged at real-world system boundaries: static-vs-Worker routing precedence, shell environment leaks, cross-language physics drift, and CPU saturation inside 512 MiB container caps.',
+    evidenceIds: ['EIQ-EV-04', 'EIQ-EV-05', 'EIQ-EV-10', 'EIQ-EV-11', 'EIQ-EV-12', 'EIQ-EV-13', 'EIQ-EV-17', 'EIQ-EV-18'],
+    lead: 'Almost none of the twelve documented engineering incidents were syntax errors. They emerged at real-world system boundaries: static-vs-Worker routing precedence, shell environment leaks, cross-language physics drift, and CPU saturation inside 512 MiB container caps.',
     paragraphs: [
       'Public staging enforces zero-trust edge boundaries via a Cloudflare Worker gateway (worker.ts) verifying Cloudflare Access RS256 JWTs, rejecting reserved /actuator*, /v3/api-docs*, and /swagger-ui* routes with HTTP 403 before SPA fallback (run_worker_first), and injecting X-EnergyIQ-Origin-Auth server-to-server while PostgreSQL 16 and AI Engine stay private-networked.',
-      'In an isolated local 512 MiB Compose simulation, Core API peaked at 324.7 MiB, AI Engine at 189.2 MiB, and PostgreSQL at 28.55 MiB across 25 concurrent visitors (375/375 HTTP 200, 102.8 ms p95, zero restarts). Adding CpuAdmissionGuard(2) converted a 25× concurrent optimization burst from 63.9 s queuing into 74.9 ms clean shedding (10 HTTP 200 + 15 HTTP 429). Locally, Prometheus/Grafana OSS/Loki pass 13/13 acceptance; cloud staging omits them intentionally with an honest unavailable UX.',
+      'In an isolated local 512 MiB Compose simulation, Core API peaked at 324.7 MiB, AI Engine at 189.2 MiB, and PostgreSQL at 28.55 MiB across 25 concurrent visitors (375/375 HTTP 200, 102.8 ms p95, zero restarts). Adding CpuAdmissionGuard(2) converted a 25× concurrent optimization burst from 63.9 s queuing into 74.9 ms clean shedding (10 HTTP 200 + 15 HTTP 429). Locally, Prometheus/Grafana OSS/Loki passed 13/13 acceptance. Cloud monitoring now uses Oracle Alloy, Grafana OSS and Grafana Cloud instead of co-locating monitoring storage with application containers.',
+      'Closing the observability gap required more than adding charts: private services remain private, an opt-in asynchronous relay exposes bounded aggregate telemetry through dedicated Bearer-authenticated Core API endpoints, and missing AI metrics are no longer substituted with zero in combined CPU and memory queries. The cost is a shared monitoring failure domain, documented in the Cloud Deployment & Observability chapter.',
     ],
     postmortemIds: ['pm-physics-drift', 'pm-dual-write-design', 'pm-actuator-webgl'],
   },
