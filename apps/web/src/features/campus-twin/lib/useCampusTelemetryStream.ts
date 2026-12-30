@@ -131,10 +131,13 @@ export function useCampusTelemetryStream(enabled = true): {
         return;
       }
 
+      let wsAuthToken: string | null = null;
+
       ws.onopen = () => {
         if (cancelled) return;
         const token = getCurrentSessionToken();
         if (token && ws && ws.readyState === WebSocket.OPEN) {
+          wsAuthToken = token;
           ws.send(JSON.stringify({ type: 'AUTH', sessionToken: token }));
         }
         attempt = 0;
@@ -195,7 +198,7 @@ export function useCampusTelemetryStream(enabled = true): {
           }
           authRecoveryAttempts += 1;
           setStatus('RECONNECTING');
-          void recoverSessionCredential().then((freshToken) => {
+          void recoverSessionCredential(wsAuthToken).then((freshToken) => {
             if (cancelled) return;
             if (!freshToken) {
               setStatus('DISCONNECTED');

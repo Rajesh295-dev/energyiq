@@ -283,6 +283,12 @@ function makeSim(isTestFixture = false): CampusSimulationResponse {
 function mockFetch(sim: CampusSimulationResponse) {
   return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     const url = String(input);
+    if (url.includes('/api/v1/sessions')) {
+      return new Response(
+        JSON.stringify({ sessionId: 's-ev-twin-test', sessionToken: 'st_ev_twin_token_001' }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
     if (url.includes('/api/v1/campus')) {
       return new Response(
         JSON.stringify({ id: 'gautam-university', name: 'Gautam University', isFictional: true, provenance: 'SIMULATED', assetCount: 14, linkCount: 14, scenarioCount: 7 }),

@@ -272,6 +272,12 @@ function renderWithClient(
   const dash = makeDashboards(grafanaReachable);
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    if (url.includes('/api/v1/sessions')) {
+      return new Response(
+        JSON.stringify({ sessionId: 's-monitor-test', sessionToken: 'st_monitor_test_token_001' }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
     const payload = url.includes('/api/v1/system/dashboards')
       ? dash
       : url.includes('/api/v1/system/status')
@@ -425,6 +431,12 @@ describe('MonitorPage 5-tab Grafana + interactive twin integration', () => {
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('/api/v1/sessions')) {
+        return new Response(
+          JSON.stringify({ sessionId: 's-monitor-test', sessionToken: 'st_monitor_test_token_002' }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
       if (url.includes('/api/v1/simulation/campus') && !url.includes('/reset') && init?.method === 'PUT') {
         const body = typeof init.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : {};
         patchPayloads.push(body);
@@ -518,6 +530,12 @@ describe('MonitorPage 5-tab Grafana + interactive twin integration', () => {
   it('redirects legacy /operations route to /monitor?tab=system-health with System Health active', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('/api/v1/sessions')) {
+        return new Response(
+          JSON.stringify({ sessionId: 's-monitor-test', sessionToken: 'st_monitor_test_token_003' }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
       const payload = url.includes('/api/v1/system/dashboards')
         ? makeDashboards(false)
         : url.includes('/api/v1/system/status')

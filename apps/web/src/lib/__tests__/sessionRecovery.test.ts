@@ -130,4 +130,54 @@ describe('Visitor session recovery and restart resilience', () => {
     await expect(apiClient.getCampusSimulation()).rejects.toMatchObject({ status: 401 });
     expect(sessionCalls).toBe(1); // initial only; zero recovery attempts
   });
+
+  it('surfaces real session bootstrap failure without sending unauthenticated sim_get requests', async () => {
+    let simGetCalls = 0;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (String(input).endsWith('/api/v1/sessions')) {
+        return new Response(
+          JSON.stringify({
+            code: 'CSRF_ORIGIN_REJECTED',
+            message: 'Cross-origin state-changing request rejected.',
+            correlationId: 'corr-bootstrap-403',
+          }),
+          { status: 403, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      simGetCalls += 1;
+      return new Response('{}', { status: 401 });
+    });
+
+    await expect(apiClient.getCampusSimulation()).rejects.toMatchObject({
+      status: 403,
+      code: 'CSRF_ORIGIN_REJECTED',
+      correlationId: 'corr-bootstrap-403',
+    });
+    expect(simGetCalls).toBe(0);
+  });
+
+  it('does not clear a freshly rotated token when a late concurrent 401 arrives with an old token', async () => {
+    let sessionCalls = 0;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      sessionCalls += 1;
+      return new Response(
+        JSON.stringify({ sessionId: 's-tab-1', sessionToken: `st_rot_${sessionCalls}` }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+
+    const first = await recoverSessionCredential('st_stale_0');
+    expect(first).toBe('st_rot_1');
+    expect(sessionCalls).toBe(1);
+
+    // Late 401 referencing the older st_stale_0 must reuse st_rot_1 without wiping it or re-registering
+    const late = await recoverSessionCredential('st_stale_0');
+    expect(late).toBe('st_rot_1');
+    expect(sessionCalls).toBe(1);
+
+    // A 401 referencing the current st_rot_1 DOES rotate to st_rot_2
+    const next = await recoverSessionCredential('st_rot_1');
+    expect(next).toBe('st_rot_2');
+    expect(sessionCalls).toBe(2);
+  });
 });

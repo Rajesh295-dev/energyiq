@@ -226,6 +226,10 @@ function mockFetch() {
     const json = (data: unknown) =>
       new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } });
 
+    if (url.endsWith('/api/v1/sessions')) {
+      return json({ sessionId: 's-campus-twin-test', sessionToken: 'st_campus_twin_token_001' });
+    }
+
     if (url.endsWith('/api/v1/campus')) {
       return json({
         id: 'gautam-university',

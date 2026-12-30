@@ -100,6 +100,7 @@ let inMemorySessionToken: string | null = (() => {
   return null;
 })();
 let sessionInitPromise: Promise<string | null> | null = null;
+let lastSessionInitError: ApiRequestError | null = null;
 const SESSION_RECOVERY_WINDOW_MS = 30_000;
 const MAX_SESSION_RECOVERIES_PER_WINDOW = 3;
 let recoveryTimestamps: number[] = [];
@@ -122,6 +123,7 @@ export function clearSessionCredential(): void {
 export function resetSessionStateForTests(): void {
   clearSessionCredential();
   sessionInitPromise = null;
+  lastSessionInitError = null;
   recoveryTimestamps = [];
 }
 
@@ -143,20 +145,37 @@ export async function ensureSessionCredential(): Promise<string | null> {
   }
   if (!sessionInitPromise) {
     sessionInitPromise = (async () => {
+      const correlationId = createCorrelationId();
       try {
         const res = await fetch(`${resolveApiBaseUrl()}/api/v1/sessions`, {
           method: 'POST',
           headers: {
             Accept: 'application/json',
-            'X-Correlation-Id': createCorrelationId(),
+            'X-Correlation-Id': correlationId,
             'X-Session-Id': EPHEMERAL_SESSION_ID,
           },
           credentials: 'same-origin',
         });
-        if (!res.ok) return null;
+        if (!res.ok) {
+          let payload: ApiErrorPayload | null = null;
+          try {
+            payload = (await res.json()) as ApiErrorPayload;
+          } catch {
+            payload = null;
+          }
+          const echoedCorrelation = res.headers.get('X-Correlation-Id') ?? correlationId;
+          lastSessionInitError = new ApiRequestError(
+            payload?.message ?? `Session bootstrap failed with status ${res.status}.`,
+            res.status,
+            payload?.code ?? 'SESSION_BOOTSTRAP_FAILED',
+            payload?.correlationId ?? echoedCorrelation,
+          );
+          return null;
+        }
         const data = (await res.json()) as { sessionToken?: string };
         if (typeof data.sessionToken === 'string' && data.sessionToken.length > 0) {
           inMemorySessionToken = data.sessionToken;
+          lastSessionInitError = null;
           try {
             if (typeof window !== 'undefined' && window.sessionStorage) {
               window.sessionStorage.setItem(SESSION_TOKEN_KEY, data.sessionToken);
@@ -166,8 +185,19 @@ export async function ensureSessionCredential(): Promise<string | null> {
           }
           return data.sessionToken;
         }
+        lastSessionInitError = new ApiRequestError(
+          'Session bootstrap response did not include a session credential.',
+          res.status,
+          'SESSION_BOOTSTRAP_INVALID',
+          res.headers.get('X-Correlation-Id') ?? correlationId,
+        );
       } catch {
-        // Offline / degraded: proceed without server-issued token
+        lastSessionInitError = new ApiRequestError(
+          'Unable to reach the EnergyIQ core backend to establish a session.',
+          0,
+          'BACKEND_UNREACHABLE',
+          correlationId,
+        );
       } finally {
         sessionInitPromise = null;
       }
@@ -180,8 +210,13 @@ export async function ensureSessionCredential(): Promise<string | null> {
 /**
  * Bounded, single-flight re-registration triggered only on verified expired/unregistered
  * visitor-session errors (never on Origin Auth or Cloudflare Access 401s).
+ * Passing `failedToken` prevents a late 401 from clearing a newer token already rotated
+ * by a concurrent request.
  */
-export async function recoverSessionCredential(): Promise<string | null> {
+export async function recoverSessionCredential(failedToken?: string | null): Promise<string | null> {
+  if (failedToken && inMemorySessionToken && inMemorySessionToken !== failedToken) {
+    return inMemorySessionToken;
+  }
   if (sessionInitPromise) {
     return sessionInitPromise;
   }
@@ -209,8 +244,20 @@ async function requestJson<T>(
   const baseUrl = resolveApiBaseUrl();
   const correlationId = createCorrelationId();
   const method = options.method ?? 'GET';
+  let requestSessionToken: string | null = null;
   if (options.useSession) {
-    await ensureSessionCredential();
+    requestSessionToken = await ensureSessionCredential();
+    if (!requestSessionToken) {
+      throw (
+        lastSessionInitError ??
+        new ApiRequestError(
+          'Unable to establish a visitor session credential.',
+          0,
+          'SESSION_BOOTSTRAP_FAILED',
+          correlationId,
+        )
+      );
+    }
   }
   const headers: Record<string, string> = {
     Accept: 'application/json',
@@ -255,7 +302,7 @@ async function requestJson<T>(
       !options._isSessionRetry &&
       isRecoverableSessionError(response.status, errCode, errMessage)
     ) {
-      const freshToken = await recoverSessionCredential();
+      const freshToken = await recoverSessionCredential(requestSessionToken);
       // Only auto-retry idempotent GET requests; never silently replay PUT/POST mutations.
       if (freshToken && method === 'GET') {
         return requestJson<T>(path, { ...options, _isSessionRetry: true });
