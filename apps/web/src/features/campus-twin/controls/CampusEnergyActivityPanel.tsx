@@ -62,7 +62,7 @@ function PulseIcon() {
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true" className="shrink-0">
       <path
         d="M3 13h4l2.5-7 4 12 2.5-5H21"
-        stroke="#1b7f37"
+        stroke="#DC2626"
         strokeWidth="2.1"
         strokeLinecap="round"
         strokeLinejoin="round"
@@ -181,7 +181,7 @@ export function CampusEnergyActivityPanel({
           <div className="flex items-center gap-1.5">
             <PulseIcon />
             <h2 className="text-[14.5px] font-bold tracking-tight text-[#1a241b] min-[1440px]:text-[15.5px]">
-              <span className="text-[#FF6347]">Live</span> campus activity
+              Live campus activity
             </h2>
           </div>
         ) : (
