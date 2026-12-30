@@ -9,7 +9,7 @@
   ],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 5,
+  "version": 7,
   "refresh": "5s",
   "time": {
     "from": "now-15m",
@@ -21,7 +21,7 @@
       "id": 10,
       "type": "stat",
       "title": "Service CPU",
-      "description": "Core API JVM + AI Engine CPU utilization (1m rate, %).",
+      "description": "Core API JVM + AI Engine CPU utilization (1m rate, %). Requires both Core API and AI Engine telemetry; renders No data when either source is unavailable.",
       "datasource": {
         "type": "prometheus",
         "uid": "energyiq-prometheus"
@@ -35,7 +35,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "100 * (max(process_cpu_usage{application=\"energyiq-core-api\"}) + (sum(rate(process_cpu_seconds_total{job=\"ai-engine\"}[1m])) or vector(0)))",
+          "expr": "100 * (max(process_cpu_usage{application=\"energyiq-core-api\"}) + sum(rate(process_cpu_seconds_total{job=\"ai-engine\"}[1m])))",
           "legendFormat": "CPU %"
         }
       ],
@@ -82,7 +82,7 @@
       "id": 11,
       "type": "stat",
       "title": "Service Memory",
-      "description": "Core API JVM used (heap + non-heap) + AI Engine RSS bytes.",
+      "description": "Core API JVM used (heap + non-heap) + AI Engine RSS bytes. Requires both Core API and AI Engine telemetry; renders No data when either source is unavailable.",
       "datasource": {
         "type": "prometheus",
         "uid": "energyiq-prometheus"
@@ -96,7 +96,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(jvm_memory_used_bytes{application=\"energyiq-core-api\"}) + (sum(process_resident_memory_bytes{job=\"ai-engine\"}) or vector(0))",
+          "expr": "sum(jvm_memory_used_bytes{application=\"energyiq-core-api\"}) + sum(process_resident_memory_bytes{job=\"ai-engine\"})",
           "legendFormat": "Memory"
         }
       ],
@@ -196,7 +196,7 @@
       "id": 13,
       "type": "stat",
       "title": "PostgreSQL TPS",
-      "description": "Database commits + rollbacks per second in energyiq DB (1m rate).",
+      "description": "Database commits + rollbacks per second (1m rate). In cloud mode, logical job=\"postgres-exporter\" is backed by the Core API relay, not an independent exporter.",
       "datasource": {
         "type": "prometheus",
         "uid": "energyiq-prometheus"
@@ -210,7 +210,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(rate(pg_stat_database_xact_commit{datname=\"energyiq\"}[1m]) + rate(pg_stat_database_xact_rollback{datname=\"energyiq\"}[1m]))",
+          "expr": "sum(rate(pg_stat_database_xact_commit{datname=~\"energyiq|railway\"}[1m]) + rate(pg_stat_database_xact_rollback{datname=~\"energyiq|railway\"}[1m]))",
           "legendFormat": "TPS"
         }
       ],
@@ -783,7 +783,7 @@
       "id": 17,
       "type": "timeseries",
       "title": "PostgreSQL Transactions & Row Operations",
-      "description": "Database commits, rollbacks, and row fetch/write rates in energyiq DB (1m rate).",
+      "description": "Database commits, rollbacks, and row fetch/write rates (1m rate). In cloud mode, logical job=\"postgres-exporter\" is backed by the Core API relay.",
       "datasource": {
         "type": "prometheus",
         "uid": "energyiq-prometheus"
@@ -797,22 +797,22 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(rate(pg_stat_database_xact_commit{datname=\"energyiq\"}[1m]))",
+          "expr": "sum(rate(pg_stat_database_xact_commit{datname=~\"energyiq|railway\"}[1m]))",
           "legendFormat": "Commits/s"
         },
         {
           "refId": "B",
-          "expr": "sum(rate(pg_stat_database_xact_rollback{datname=\"energyiq\"}[1m]))",
+          "expr": "sum(rate(pg_stat_database_xact_rollback{datname=~\"energyiq|railway\"}[1m]))",
           "legendFormat": "Rollbacks/s"
         },
         {
           "refId": "C",
-          "expr": "sum(rate(pg_stat_database_tup_fetched{datname=\"energyiq\"}[1m]))",
+          "expr": "sum(rate(pg_stat_database_tup_fetched{datname=~\"energyiq|railway\"}[1m]))",
           "legendFormat": "Rows fetched/s"
         },
         {
           "refId": "D",
-          "expr": "sum(rate(pg_stat_database_tup_inserted{datname=\"energyiq\"}[1m]) + rate(pg_stat_database_tup_updated{datname=\"energyiq\"}[1m]) + rate(pg_stat_database_tup_deleted{datname=\"energyiq\"}[1m]))",
+          "expr": "sum(rate(pg_stat_database_tup_inserted{datname=~\"energyiq|railway\"}[1m]) + rate(pg_stat_database_tup_updated{datname=~\"energyiq|railway\"}[1m]) + rate(pg_stat_database_tup_deleted{datname=~\"energyiq|railway\"}[1m]))",
           "legendFormat": "Rows written/s"
         }
       ],
@@ -911,7 +911,7 @@
       "id": 18,
       "type": "timeseries",
       "title": "PostgreSQL Connection Activity",
-      "description": "Active, idle, total, and configured max connections for energyiq DB.",
+      "description": "Active, idle, total, and configured max connections. In cloud mode, logical job=\"postgres-exporter\" is backed by the Core API relay.",
       "datasource": {
         "type": "prometheus",
         "uid": "energyiq-prometheus"
@@ -925,17 +925,17 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(pg_stat_activity_count{datname=\"energyiq\"})",
+          "expr": "sum(pg_stat_activity_count{datname=~\"energyiq|railway\"})",
           "legendFormat": "Total connections"
         },
         {
           "refId": "B",
-          "expr": "sum(pg_stat_activity_count{datname=\"energyiq\",state=\"active\"})",
+          "expr": "sum(pg_stat_activity_count{datname=~\"energyiq|railway\",state=\"active\"})",
           "legendFormat": "Active queries"
         },
         {
           "refId": "C",
-          "expr": "sum(pg_stat_activity_count{datname=\"energyiq\",state=\"idle\"})",
+          "expr": "sum(pg_stat_activity_count{datname=~\"energyiq|railway\",state=\"idle\"})",
           "legendFormat": "Idle connections"
         },
         {
@@ -1115,7 +1115,7 @@
       "id": 20,
       "type": "stat",
       "title": "AI Engine Telemetry Age",
-      "description": "Seconds since last AI Engine Prometheus scrape (<30s fresh, >=30s stale).",
+      "description": "Seconds since last successful AI Engine collection (<30s fresh, >=30s stale). Prefers relay source timestamp in cloud mode; falls back to up==1 scrape timestamp locally.",
       "datasource": {
         "type": "prometheus",
         "uid": "energyiq-prometheus"
@@ -1129,7 +1129,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "min(time() - timestamp(up{job=\"ai-engine\"}))",
+          "expr": "min(time() - last_over_time(energyiq_relay_source_collection_timestamp_seconds{source=\"ai-engine\"}[1h])) or min(time() - timestamp(up{job=\"ai-engine\"} == 1))",
           "legendFormat": "AI Engine"
         }
       ],
@@ -1176,7 +1176,7 @@
       "id": 21,
       "type": "stat",
       "title": "Database Telemetry Age",
-      "description": "Seconds since last PostgreSQL exporter scrape (<30s fresh, >=30s stale).",
+      "description": "Seconds since last successful PostgreSQL collection (<30s fresh, >=30s stale). Prefers relay source timestamp in cloud mode (logical job=\"postgres-exporter\" is backed by Core API relay); falls back to up==1 scrape timestamp locally.",
       "datasource": {
         "type": "prometheus",
         "uid": "energyiq-prometheus"
@@ -1190,7 +1190,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "min(time() - timestamp(up{job=\"postgres-exporter\"}))",
+          "expr": "min(time() - last_over_time(energyiq_relay_source_collection_timestamp_seconds{source=\"postgres\"}[1h])) or min(time() - timestamp(up{job=\"postgres-exporter\"} == 1))",
           "legendFormat": "PostgreSQL"
         }
       ],
@@ -1237,7 +1237,7 @@
       "id": 7,
       "type": "timeseries",
       "title": "Telemetry Scrape Freshness Age (Historical Diagnostics)",
-      "description": "Historical scrape age across Core API, AI Engine, and PostgreSQL exporter (30s stale warning threshold).",
+      "description": "Historical collection/scrape age across Core API, AI Engine, and PostgreSQL (30s stale warning). Cloud mode prefers relay source collection timestamps for AI Engine and PostgreSQL.",
       "datasource": {
         "type": "prometheus",
         "uid": "energyiq-prometheus"
@@ -1251,17 +1251,17 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "min(time() - timestamp(up{job=\"core-api\"}))",
+          "expr": "min(time() - timestamp(up{job=\"core-api\"} == 1))",
           "legendFormat": "Core API"
         },
         {
           "refId": "B",
-          "expr": "min(time() - timestamp(up{job=\"ai-engine\"}))",
+          "expr": "min(time() - last_over_time(energyiq_relay_source_collection_timestamp_seconds{source=\"ai-engine\"}[1h])) or min(time() - timestamp(up{job=\"ai-engine\"} == 1))",
           "legendFormat": "AI Engine"
         },
         {
           "refId": "C",
-          "expr": "min(time() - timestamp(up{job=\"postgres-exporter\"}))",
+          "expr": "min(time() - last_over_time(energyiq_relay_source_collection_timestamp_seconds{source=\"postgres\"}[1h])) or min(time() - timestamp(up{job=\"postgres-exporter\"} == 1))",
           "legendFormat": "PostgreSQL"
         }
       ],

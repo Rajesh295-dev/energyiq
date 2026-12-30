@@ -1,10 +1,19 @@
 // Proposed Grafana Alloy configuration for EnergyIQ Cloud Observability.
-// Preserves local dashboard labels: job="core-api", service="core-api".
-// Preserves scrape timing: 5s scrape interval, 4s scrape timeout.
+// Preserves local dashboard labels:
+//   - job="core-api", service="core-api"
+//   - job="ai-engine", service="ai-engine"          (Option 2B: backed by Core API private metrics relay)
+//   - job="postgres-exporter", service="postgres"   (Option 2B: backed by Core API private metrics relay,
+//                                                    NOT an independent postgres-exporter process)
+//
+// Failure-domain note:
+//   Because the ai-engine and postgres-exporter jobs are relayed through core-api, a core-api outage
+//   causes all three scrape targets to report up=0 even if AI Engine or PostgreSQL remain running.
+//   Freshness of the underlying upstream collection is exported separately via:
+//     energyiq_relay_source_collection_timestamp_seconds{source="ai-engine"|"postgres"}
 //
 // Required runtime environment variables (never hardcode secrets):
-//   CORE_API_SCRAPE_HOST        e.g. core-api.railway.internal:8081 (private network preferred) or Railway public host
-//   CORE_API_SCRAPE_SCHEME      "http" (private Railway network) or "https" (public HTTPS)
+//   CORE_API_SCRAPE_HOST        e.g. Railway HTTPS host (from Oracle Alloy) or core-api.railway.internal:8081
+//   CORE_API_SCRAPE_SCHEME      "https" (Oracle -> Railway) or "http" (private network)
 //   OBSERVABILITY_SCRAPE_TOKEN  >=32-char random Bearer token matching core-api
 //   GRAFANA_CLOUD_PROM_URL      e.g. https://prometheus-prod-XX-prod-XX.grafana.net/api/prom/push
 //   GRAFANA_CLOUD_PROM_USERNAME Grafana Cloud Prometheus instance ID
@@ -40,6 +49,70 @@ prometheus.relabel "core_api_allowlist" {
   rule {
     source_labels = ["__name__"]
     regex         = "(up|energyiq_campus_demand_kw|energyiq_campus_solar_kw|energyiq_campus_grid_import_kw|energyiq_campus_reconciliation_error_kw|energyiq_ev_power_kw|energyiq_ev_ports|energyiq_ev_queue_depth|energyiq_ev_vehicles|energyiq_ev_arrivals_total|energyiq_ev_departures_total|energyiq_ev_curtailments_total|energyiq_ev_active_sessions|process_cpu_usage|jvm_memory_used_bytes|process_uptime_seconds|http_server_requests_seconds_bucket|http_server_requests_seconds_count)"
+    action        = "keep"
+  }
+}
+
+// Option 2B relay scrape: AI Engine metrics collected asynchronously by core-api (requires
+// PRIVATE_METRICS_RELAY_ENABLED=true on Railway core-api). Returns HTTP 503 when stale/unavailable
+// so Alloy naturally records up{job="ai-engine"} = 0.
+prometheus.scrape "ai_engine_relay" {
+  targets = [
+    {
+      "__address__" = sys.env("CORE_API_SCRAPE_HOST"),
+      "service"     = "ai-engine",
+    },
+  ]
+
+  job_name        = "ai-engine"
+  scheme          = coalesce(sys.env("CORE_API_SCRAPE_SCHEME"), "https")
+  metrics_path    = "/internal/observability/ai-engine/metrics"
+  scrape_interval = "10s"
+  scrape_timeout  = "4s"
+
+  bearer_token = sys.env("OBSERVABILITY_SCRAPE_TOKEN")
+
+  forward_to = [prometheus.relabel.ai_engine_allowlist.receiver]
+}
+
+prometheus.relabel "ai_engine_allowlist" {
+  forward_to = [prometheus.remote_write.grafana_cloud.receiver]
+
+  rule {
+    source_labels = ["__name__"]
+    regex         = "(up|process_cpu_seconds_total|process_resident_memory_bytes|process_open_fds|energyiq_ai_ready|energyiq_ai_http_requests_total|energyiq_ai_http_errors_total|energyiq_ai_http_request_duration_seconds_bucket|energyiq_ai_http_request_duration_seconds_sum|energyiq_ai_http_request_duration_seconds_count|energyiq_relay_source_collection_timestamp_seconds)"
+    action        = "keep"
+  }
+}
+
+// Option 2B relay scrape: Logical job="postgres-exporter" backed by the Core API relay
+// (NOT an independent postgres-exporter process). Queries only pg_stat_database, pg_stat_activity
+// counts (no SQL text/IPs/roles), max_connections, and pg_database_size for current_database().
+prometheus.scrape "postgres_relay" {
+  targets = [
+    {
+      "__address__" = sys.env("CORE_API_SCRAPE_HOST"),
+      "service"     = "postgres",
+    },
+  ]
+
+  job_name        = "postgres-exporter"
+  scheme          = coalesce(sys.env("CORE_API_SCRAPE_SCHEME"), "https")
+  metrics_path    = "/internal/observability/postgres/metrics"
+  scrape_interval = "10s"
+  scrape_timeout  = "4s"
+
+  bearer_token = sys.env("OBSERVABILITY_SCRAPE_TOKEN")
+
+  forward_to = [prometheus.relabel.postgres_allowlist.receiver]
+}
+
+prometheus.relabel "postgres_allowlist" {
+  forward_to = [prometheus.remote_write.grafana_cloud.receiver]
+
+  rule {
+    source_labels = ["__name__"]
+    regex         = "(up|pg_up|pg_stat_database_xact_commit|pg_stat_database_xact_rollback|pg_stat_database_tup_fetched|pg_stat_database_tup_inserted|pg_stat_database_tup_updated|pg_stat_database_tup_deleted|pg_stat_database_blks_hit|pg_stat_database_blks_read|pg_database_size_bytes|pg_stat_activity_count|pg_settings_max_connections|energyiq_relay_source_collection_timestamp_seconds)"
     action        = "keep"
   }
 }
