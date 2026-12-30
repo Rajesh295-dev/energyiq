@@ -223,7 +223,7 @@ export function EngineeringPage({
             Verification details &amp; evaluation context
           </summary>
           <p className="mt-2 max-w-[82ch] leading-relaxed text-[#354236]">
-            Test breakdown: <strong className="text-[var(--pub-ink)]">198 passing application tests</strong> (61 Java passed with 1 intentionally skipped dataset exporter, 45 Python passed, 92 Frontend passed) and <strong className="text-[var(--pub-ink)]">9/9 contract checks</strong> passed. Optimization timings (5–28 ms deterministic vs. 547–755 ms ML-forecast) come from verified synthetic held-out scenarios using illustrative <span className="eiq-code">SIMULATED</span> tariffs. Real PostgreSQL 16 <span className="eiq-code">V7</span> integration testing and live cloud staging verification remain pending.
+            Test breakdown: <strong className="text-[var(--pub-ink)]">200 passing application tests</strong> (61 Java passed with 1 intentionally skipped dataset exporter, 45 Python passed, 94 Frontend passed) and <strong className="text-[var(--pub-ink)]">9/9 contract checks</strong> passed. Optimization timings (5–28 ms deterministic vs. 547–755 ms ML-forecast) come from verified synthetic held-out scenarios using illustrative <span className="eiq-code">SIMULATED</span> tariffs. Real PostgreSQL 16 <span className="eiq-code">V7</span> integration testing and live cloud staging verification remain pending.
           </p>
         </details>
       </section>

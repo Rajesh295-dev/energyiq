@@ -64,7 +64,7 @@ describe('Inside EnergyIQ Hybrid Editorial Publication', () => {
     // Simplified executive metrics & 6 chapters
     expect(screen.getByText('14')).toBeInTheDocument();
     expect(screen.getByText('26')).toBeInTheDocument();
-    expect(screen.getByText('198')).toBeInTheDocument();
+    expect(screen.getByText('200')).toBeInTheDocument();
     expect(screen.getByText('5–28 ms')).toBeInTheDocument();
     expect(CASE_STUDY_CHAPTERS).toHaveLength(6);
     for (const chap of CASE_STUDY_CHAPTERS) {
@@ -155,7 +155,7 @@ describe('Inside EnergyIQ Hybrid Editorial Publication', () => {
     const evButtons = screen.getAllByRole('button', { name: 'EIQ-EV-13' });
     await user.click(evButtons[0]);
     const dialog = screen.getByRole('dialog');
-    expect(within(dialog).getByText(/198 passing application tests/i)).toBeInTheDocument();
+    expect(within(dialog).getByText(/200 passing application tests/i)).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Close evidence details' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });

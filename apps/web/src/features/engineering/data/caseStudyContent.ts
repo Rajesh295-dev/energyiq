@@ -67,8 +67,8 @@ export const CLOSING_REFLECTION = {
 export const EXECUTIVE_METRICS: ValidatedResultMetric[] = [
   {
     label: 'Passing automated tests',
-    value: '198',
-    detail: 'Java 61 · Python 45 · Web 92 · 9/9 contracts',
+    value: '200',
+    detail: 'Java 61 · Python 45 · Web 94 · 9/9 contracts',
     scope: 'verified-local',
     scopeLabel: 'Local PASS',
     evidenceIds: ['EIQ-EV-13'],
@@ -101,7 +101,7 @@ export const EXECUTIVE_METRICS: ValidatedResultMetric[] = [
 
 export const VERIFIED_LEDGER = {
   verifiedToday: [
-    '198 passing application tests (61 Java + 1 skipped exporter, 45 Python, 92 Frontend) and 9/9 validated contracts.',
+    '200 passing application tests (61 Java + 1 skipped exporter, 45 Python, 94 Frontend) and 9/9 validated contracts.',
     'Authoritative Java/PostgreSQL campus_year_v2 dataset (35,040 rows, 0.0 kW balance drift) with cross-language parity tests.',
     'Flyway V6/V7 single-transaction proposal + durable simulation controls (control_revision decoupled from 1 Hz EV ticks).',
     'Local 512 MiB Compose qualification (375/375 HTTP 200, 102.8 ms p95, 84.6% gzip, CpuAdmissionGuard(2) 63.9 s → 74.9 ms).',

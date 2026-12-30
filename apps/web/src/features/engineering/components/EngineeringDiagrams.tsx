@@ -492,7 +492,7 @@ const SDD_STEPS = [
   {
     num: '05',
     label: 'Verify',
-    detail: '198 tests, 9/9 contracts, 512 MiB sim',
+    detail: '200 tests, 9/9 contracts, 512 MiB sim',
     accent: '#0f695f',
   },
   {
