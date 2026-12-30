@@ -130,3 +130,35 @@ It preserves:
 - `scrape_timeout = "4s"`
 - Bearer auth via `sys.env("OBSERVABILITY_SCRAPE_TOKEN")`
 - Minimal metric allowlist via `prometheus.relabel` (`action = "keep"`)
+
+---
+
+## 6. Deployed Hybrid Architecture & Owner-Verified Evidence (`2026-12-30`)
+
+*Provenance*: The deployed operational facts below were **owner-verified on `2026-12-30`** in live environments. They are **not** independently reproduced inside repository automated tests, and the Oracle VM / Nginx / TLS configuration files are not yet committed to Git.
+
+### Deployed Component Split
+- **Cloudflare Workers**: React 19 frontend (`VITE_API_BASE_URL=same-origin`) and same-origin API gateway (Access RS256 JWT, `X-EnergyIQ-Origin-Auth` injection, CSRF origin checks, `HTTP 426` on `/ws/*` → `2s` polling).
+- **Railway**: Spring Boot `core-api`, private Python FastAPI `ai-engine`, and private PostgreSQL 16.
+- **Oracle Cloud Ubuntu VM**: Grafana OSS, Grafana Alloy, and Nginx.
+- **Grafana Cloud**: Managed Prometheus (receives Alloy `remote_write`) and managed Loki (receives `core-api` sanitized `public_events` over Basic auth).
+
+### Owner-Verified Runtime Checks (`2026-12-30`, zero secrets/IPs/tokens published)
+- Alloy scrapes Railway `core-api` `/actuator/prometheus` using `OBSERVABILITY_SCRAPE_TOKEN` Bearer auth and the 18-metric allowlist, then remote-writes to Grafana Cloud Prometheus.
+- Original Loki push attempt returned `HTTP 302` due to an incorrect endpoint configuration; after correcting the endpoint, direct Loki pushes from both Oracle and Railway returned `HTTP 204 No Content` with verified **TLS certificate-chain validation** and explicit **hostname verification**, and subsequent Loki query API requests returned **`HTTP 200`** with genuine `campus-energy` and `system-health` events. *(Raising `PublicEventLogPublisher` timeouts to `2000/5000 ms` was preventive hardening, not proven necessary to resolve the endpoint error.)*
+- Grafana OSS on Oracle queries Grafana Cloud data sources using dedicated read credentials.
+- Resolved initial inbound HTTPS connection timeout by inspecting the Nginx listener, reviewing host firewall configuration, and adjusting OCI ingress rules; HTTP ACME challenge then succeeded.
+- IP-based Let's Encrypt TLS certificate issued; automated renewal dry-run and Nginx reload hooks verified.
+- Curated Grafana dashboards are **publicly accessible** via Nginx over TLS; login, datasource administration, and root routes return `HTTP 404`. Read-only dashboard semantics are enforced across **restricted `POST` panel-query routes** and a **scoped `GET` annotation route** (which cleared temporary Grafana `404` notifications).
+- All 3 public dashboards (*System Health*, *Campus Energy*, *EV Operations*) rendered inside the deployed EnergyIQ Monitor interface after fixing missing dashboard `gridPos` entries that had caused public rendering errors on *Campus Energy* and *EV Operations*.
+- REST polling (`2s` gzip) is the **current deployment design** for Cloudflare Worker ingress rather than a universal Cloudflare WebSocket limitation.
+
+### Publisher Diagnostics & Timeouts (`a67a2f5`)
+`PublicEventLogPublisher` now logs a sanitized startup `INFO` line (`basicAuth`, timeouts — never credentials/URLs), rate-limited failure `WARN` lines (`httpStatus=<code>` or `exception=<Type>(<CauseType>)` every `30s`), recovery `INFO`, and tracks `successfulFlushes`, `deliveredEvents`, and `droppedEvents`. Default timeouts are configurable via `LOKI_CONNECT_TIMEOUT_MS` (`2000` ms) and `LOKI_READ_TIMEOUT_MS` (`5000` ms). The scheduled flush task runs inside `runFlushSafely()` catching `Throwable` so unexpected errors cannot silently halt publishing.
+
+### Outstanding Operational Limitations & Reconciliations
+- Private `ai-engine` and PostgreSQL infrastructure metrics remain unavailable in cloud monitoring (do not expose private services publicly).
+- **Repository `gridPos` verification (`2026-12-30`)**: Programmatic validation of all `7` dashboard JSON files (`3` public + `4` internal, `62` panels) confirmed `schemaVersion: 39`, `0` missing `gridPos` entries, and `0` out-of-bounds panels (`0 <= x`, `x + w <= 24`, `w > 0`, `h > 0`). Live Oracle dashboard exports should still be diffed if any panel placement was adjusted manually on the VM.
+- Visitor session tokens remain in-memory (`2h` TTL) on `core-api` and reset on redeployment.
+- Free-tier quotas/capacity remain operational constraints with no SLA guarantees.
+- Sanitized Oracle VM Nginx config, live Alloy config, and probe outputs are still needed in Git for full reproducibility (see [cloud-and-ops-draft.md](../docs/case-study/cloud-and-ops-draft.md#evidence-collection-checklist-owner-provided-sanitized-artifacts-needed-for-reproducibility)).
