@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../lib/api/client';
 import type { Season, SyncEnvironmentRequest, UpdateCampusSimulationRequest, WeatherCondition } from '../types/api';
@@ -10,10 +10,23 @@ import { buildDefaultSyncPayload, currentMinutesInTimezone } from '../features/c
 import { EvFixtureBanner } from '../features/campus-twin/controls/EvFixtureBanner';
 import { WeatherIcon } from '../features/campus-twin/controls/WeatherIcon';
 import { AdvisorDrawer } from '../features/advisor/AdvisorDrawer';
+import { AppFooter } from '../components/AppFooter';
+import { LoadingState } from '../components/FeedbackStates';
 import { CampusPage } from '../pages/CampusPage';
 import { AssetsPage } from '../pages/AssetsPage';
 import { MonitorPage } from '../pages/MonitorPage';
-import { useAppRoute, type AppRoute } from './useAppRoute';
+import {
+  fromEngineeringSubRoute,
+  isEngineeringRoute,
+  toEngineeringSubRoute,
+  useAppRoute,
+  type AppRoute,
+} from './useAppRoute';
+
+const LazyEngineeringShell = lazy(() => import('../features/engineering/EngineeringShell'));
+
+const ASSETS_DISCLAIMER =
+  'Gautam University is a fictional university. All campus energy records are SIMULATED reference data, not real-world telemetry.';
 
 const NAV_ITEMS: Array<{ id: AppRoute; label: string; href: string }> = [
   { id: 'campus', label: 'Campus', href: '/' },
@@ -92,24 +105,37 @@ function BatteryGlyph({ pct }: { pct: number }) {
   );
 }
 
+function SelectChevron() {
+  return (
+    <svg viewBox="0 0 12 12" fill="none" aria-hidden="true" className="pointer-events-none h-3 w-3 shrink-0 opacity-70">
+      <path d="M2.5 4.5 6 8l3.5-3.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 export function App() {
   const { route, navigate } = useAppRoute();
+  const onEngineering = isEngineeringRoute(route);
   const queryClient = useQueryClient();
   const [tempUnit] = useTemperatureUnit();
   const [focusedVehicleId, setFocusedVehicleId] = useState<string | null>(null);
   const [advisorOpen, setAdvisorOpen] = useState(false);
+  const [campusChromeTone, setCampusChromeTone] = useState<'light' | 'dark'>('light');
 
-  // Single shared plain RFC 6455 WebSocket telemetry stream across Campus and Monitor routes
-  const { status: telemetryStatus } = useCampusTelemetryStream(true);
+  // Single shared plain RFC 6455 WebSocket telemetry stream across operational routes only;
+  // paused cleanly while reading /engineering* without clearing sessionStorage credentials.
+  const { status: telemetryStatus } = useCampusTelemetryStream(!onEngineering);
 
   const campusQuery = useQuery({
     queryKey: ['campus'],
     queryFn: ({ signal }) => apiClient.getCampus(signal),
+    enabled: !onEngineering,
   });
 
   const simQuery = useQuery({
     queryKey: ['campus-simulation'],
     queryFn: ({ signal }) => apiClient.getCampusSimulation(signal),
+    enabled: !onEngineering,
   });
 
   const syncMutation = useMutation({
@@ -133,14 +159,14 @@ export function App() {
     },
   });
 
-  // Automatically initialize visitor's session with browser IANA timezone (zero permission prompt)
+  // Automatically initialize visitor's session with browser IANA timezone on operational routes only
   const initialSyncedRef = useRef(false);
   useEffect(() => {
-    if (initialSyncedRef.current) return;
+    if (onEngineering || initialSyncedRef.current) return;
     initialSyncedRef.current = true;
     syncMutation.mutate(buildDefaultSyncPayload());
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [onEngineering]);
 
   const sim = simQuery.data;
   const hasValidSim = Boolean(
@@ -158,9 +184,9 @@ export function App() {
             ? 'EXPLORE'
             : 'LIVE';
 
-  // Naturally advance campus clock & periodically refresh weather cache while in LIVE mode
+  // Naturally advance campus clock & periodically refresh weather cache while in LIVE mode on operational routes
   useEffect(() => {
-    if (!sim || sim.simulationMode !== 'LIVE') return;
+    if (onEngineering || !sim || sim.simulationMode !== 'LIVE') return;
     const tz = sim.timezone;
     const timer = window.setInterval(() => {
       const localMins = currentMinutesInTimezone(tz);
@@ -178,7 +204,7 @@ export function App() {
     }, 30_000);
     return () => window.clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sim?.simulationMode, sim?.timezone, sim?.timeOfDayMinutes, sim?.weatherObservedAt, sim?.latitudeDeg, sim?.longitudeDeg, sim?.locationLabel]);
+  }, [onEngineering, sim?.simulationMode, sim?.timezone, sim?.timeOfDayMinutes, sim?.weatherObservedAt, sim?.latitudeDeg, sim?.longitudeDeg, sim?.locationLabel]);
 
   const season = sim?.season ?? 'SPRING';
   const weather = sim?.weatherCondition ?? 'CLEAR';
@@ -187,6 +213,9 @@ export function App() {
   const isDayPreset = displayMinutes >= 540 && displayMinutes <= 960;
   const isNightPreset = displayMinutes >= 1200 || displayMinutes < 300;
   const batterySoc = parseBatterySocPct(sim);
+  const selectedSeasonLabel = SEASON_OPTIONS.find((s) => s.id === season)?.label ?? 'Spring';
+  const selectedWeatherObj = WEATHER_OPTIONS.find((w) => w.id === weather) ?? WEATHER_OPTIONS[0];
+  const selectedWeatherLabel = isNightPreset ? selectedWeatherObj.nightLabel : selectedWeatherObj.dayLabel;
 
   const handleSeasonChange = (nextSeason: Season) => {
     const patch: UpdateCampusSimulationRequest = { season: nextSeason };
@@ -196,9 +225,18 @@ export function App() {
     updateMutation.mutate(patch);
   };
 
+  const isCampusGlass = route === 'campus';
+  const isCampusNightGlass =
+    isCampusGlass &&
+    (campusChromeTone === 'dark' || (typeof sim?.solarElevationDeg === 'number' && sim.solarElevationDeg <= 1.5));
+
   return (
     <div
-      className={`flex flex-col bg-[var(--eiq-bg)] text-[var(--eiq-ink)] ${
+      className={`flex flex-col text-[var(--eiq-ink)] ${
+        isCampusGlass
+          ? `eiq-campus-glass-shell bg-[var(--eiq-bg)] lg:bg-transparent ${isCampusNightGlass ? 'eiq-campus-night' : ''}`
+          : 'bg-[var(--eiq-bg)]'
+      } ${
         route === 'campus' || route === 'monitor'
           ? 'min-h-screen lg:h-screen lg:overflow-hidden'
           : 'min-h-screen'
@@ -211,8 +249,16 @@ export function App() {
         Skip to main content
       </a>
 
-      <header className="z-30 shrink-0 border-b border-[var(--eiq-border)] bg-[var(--eiq-surface)] px-3 py-1.5 shadow-[var(--eiq-shadow-sm)] xl:px-4 xl:py-2">
-        <div className="mx-auto flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 min-[1560px]:flex-nowrap">
+      {!onEngineering && (
+        <>
+          <header
+            className={`relative z-30 shrink-0 border-b px-3 py-1.5 xl:px-4 xl:py-2 ${
+              isCampusGlass
+                ? 'eiq-campus-glass-surface'
+                : 'border-[var(--eiq-border)] bg-[var(--eiq-surface)] shadow-[var(--eiq-shadow-sm)]'
+            }`}
+          >
+        <div className="mx-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 min-[1520px]:flex-nowrap">
           {/* Left: Brand Lockup + University Title + Primary Nav */}
           <div className="flex shrink-0 items-center gap-2 xl:gap-3">
             <a
@@ -221,7 +267,7 @@ export function App() {
                 e.preventDefault();
                 navigate('campus');
               }}
-              className="flex shrink-0 items-center gap-1.5 text-[19px] font-bold tracking-tight text-[#1c261d] no-underline xl:gap-2 xl:text-[22px]"
+              className="flex shrink-0 items-center gap-1.5 text-[19px] font-bold tracking-tight text-[#1c261d] no-underline xl:gap-2 xl:text-[21px]"
             >
               <LeafLogo />
               <span>EnergyIQ</span>
@@ -231,7 +277,7 @@ export function App() {
 
             <div className="hidden shrink-0 whitespace-nowrap leading-tight sm:block">
               <div className="text-[12px] font-bold text-[#1c261d] xl:text-[13px]">Gautam University</div>
-              <div className="text-[10px] font-medium text-[#546054] xl:text-[11px]">Campus Microgrid Digital Twin</div>
+              <div className="text-[10.5px] font-medium text-[#546054] xl:text-[11px]">Campus Microgrid Digital Twin</div>
             </div>
 
             <nav aria-label="Primary navigation" className="flex shrink-0 items-center gap-0.5 pl-0.5 xl:gap-1 xl:pl-1">
@@ -260,9 +306,9 @@ export function App() {
           </div>
 
           {/* Center: Simulated Status + Authoritative KPIs */}
-          <div className="flex shrink-0 items-center gap-x-2.5 xl:gap-x-4">
+          <div className="flex shrink-0 items-center gap-x-3 xl:gap-x-4">
             <span
-              className={`inline-flex items-center gap-1 whitespace-nowrap text-[10px] font-bold tracking-wide xl:gap-1.5 xl:text-[11px] ${
+              className={`inline-flex items-center gap-1.5 whitespace-nowrap text-[10.5px] font-bold tracking-wide xl:text-[11px] ${
                 headerStatus === 'DISCONNECTED' || headerStatus === 'STALE'
                   ? 'text-[#962a1a]'
                   : headerStatus === 'EXPLORE' || headerStatus === 'CONNECTING'
@@ -306,28 +352,34 @@ export function App() {
               )}
 
             {sim && typeof sim.campusTotalDemandKw === 'number' && (
-              <div className="hidden shrink-0 items-center gap-2.5 border-l border-[var(--eiq-border)] pl-2.5 md:flex xl:gap-3.5 xl:pl-3.5 tabular-nums">
-                <div className="whitespace-nowrap leading-tight">
-                  <div className="text-[9.5px] font-medium text-[#5a665a] xl:text-[10px]">Demand</div>
-                  <div className="text-[12px] font-bold text-[#1c261d] xl:text-[13px]">
+              <div className="eiq-header-metrics hidden shrink-0 items-center border-l border-[var(--eiq-border)] pl-3 md:flex xl:pl-3.5 tabular-nums">
+                <div className="flex flex-col justify-center whitespace-nowrap pr-2.5 leading-tight">
+                  <div className="text-[11px] font-medium text-[#5a665a]">Demand</div>
+                  <div className="flex h-[18px] items-center text-[14px] font-semibold text-[#1c261d]">
                     {headerStatus === 'DISCONNECTED' ? '—' : formatKw(sim.campusTotalDemandKw)}
                   </div>
                 </div>
-                <div className="whitespace-nowrap leading-tight">
-                  <div className="text-[9.5px] font-medium text-[#5a665a] xl:text-[10px]">Solar</div>
-                  <div className="text-[12px] font-bold text-[#1a7532] xl:text-[13px]">
+                <span className="h-6 w-px bg-[var(--eiq-border)]" aria-hidden="true" />
+                <div className="flex flex-col justify-center whitespace-nowrap px-2.5 leading-tight">
+                  <div className="text-[11px] font-medium text-[#5a665a]">Solar</div>
+                  <div className="flex h-[18px] items-center text-[14px] font-semibold text-[#1a7532]">
                     {headerStatus === 'DISCONNECTED' ? '—' : formatKw(sim.solarGenerationKw)}
                   </div>
                 </div>
-                <div className="whitespace-nowrap leading-tight">
-                  <div className="text-[9.5px] font-medium text-[#5a665a] xl:text-[10px]">Grid import</div>
-                  <div className="text-[12px] font-bold text-[#b85214] xl:text-[13px]">
+                <span className="h-6 w-px bg-[var(--eiq-border)]" aria-hidden="true" />
+                <div className="flex flex-col justify-center whitespace-nowrap px-2.5 leading-tight">
+                  <div className="text-[11px] font-medium text-[#5a665a]">Grid import</div>
+                  <div className="flex h-[18px] items-center text-[14px] font-semibold text-[#b85214]">
                     {headerStatus === 'DISCONNECTED' ? '—' : formatKw(sim.netGridImportKw)}
                   </div>
                 </div>
-                <div className="whitespace-nowrap leading-tight" title="Seeded initial BESS state of charge (stationary in Phase 3A)">
-                  <div className="text-[9.5px] font-medium text-[#5a665a] xl:text-[10px]">Battery</div>
-                  <div className="flex items-center gap-1 text-[12px] font-bold text-[#1c261d] xl:gap-1.5 xl:text-[13px]">
+                <span className="h-6 w-px bg-[var(--eiq-border)]" aria-hidden="true" />
+                <div
+                  className="flex flex-col justify-center whitespace-nowrap pl-2.5 leading-tight"
+                  title="Seeded initial BESS state of charge (stationary in live twin; dispatch modeled in Advisor optimization)"
+                >
+                  <div className="text-[11px] font-medium text-[#5a665a]">Battery</div>
+                  <div className="flex h-[18px] items-center gap-1.5 text-[14px] font-semibold text-[#1c261d]">
                     <span>
                       {headerStatus === 'DISCONNECTED'
                         ? '—'
@@ -342,17 +394,21 @@ export function App() {
             )}
           </div>
 
-          {/* Right: Season Select, Weather Select, Day/Night Pill Toggle */}
-          <div className="flex shrink-0 items-center gap-1.5 border-l border-[var(--eiq-border)] pl-2 xl:gap-2 xl:pl-3">
-            <label className="relative flex items-center rounded-full border border-[#e3d39d] bg-[#fbf5dd] pl-2.5 pr-1.5 text-[11.5px] font-semibold text-[#2d2b1d] shadow-[var(--eiq-shadow-sm)] xl:text-[12px]">
+          {/* Right: Season Select, Weather Select, Temperature, Day/Night Pill Toggle */}
+          <div className="eiq-header-controls flex max-w-full flex-wrap items-center gap-2 sm:shrink-0 sm:flex-nowrap min-[1520px]:border-l min-[1520px]:border-[var(--eiq-border)] min-[1520px]:pl-3.5">
+            <label className="relative inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-[#e3d39d] bg-[#fbf5dd] px-2.5 text-[12px] font-semibold text-[#2d2b1d] shadow-[var(--eiq-shadow-sm)] focus-within:ring-2 focus-within:ring-[#145a32]/40">
               <span className="sr-only">Season</span>
               <SunIcon className="h-3.5 w-3.5 shrink-0" color="#d99414" />
+              <span aria-hidden="true" className="whitespace-nowrap text-[12px] font-semibold text-[#252417]">
+                {selectedSeasonLabel}
+              </span>
+              <SelectChevron />
               <select
                 aria-label="Season"
                 value={season}
                 disabled={updateMutation.isPending}
                 onChange={(e) => handleSeasonChange(e.target.value as Season)}
-                className="cursor-pointer bg-transparent py-1 pl-1.5 pr-1 text-[11.5px] font-semibold text-[#252417] focus:outline-none xl:py-1.5 xl:text-[12px]"
+                className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
               >
                 {SEASON_OPTIONS.map((s) => (
                   <option key={s.id} value={s.id}>
@@ -363,7 +419,7 @@ export function App() {
             </label>
 
             <label
-              className="relative flex items-center rounded-full border border-[#dfd9c8] bg-[#f8f5ec] pl-2.5 pr-1.5 text-[11.5px] font-semibold text-[#2a2f2a] shadow-[var(--eiq-shadow-sm)] xl:text-[12px]"
+              className="relative inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-[#dfd9c8] bg-[#f8f5ec] px-2.5 text-[12px] font-semibold text-[#2a2f2a] shadow-[var(--eiq-shadow-sm)] focus-within:ring-2 focus-within:ring-[#145a32]/40"
               title={
                 sim && typeof sim.outdoorTempC === 'number'
                   ? `${formatTemp(sim.outdoorTempC, tempUnit, 1)} · ${sim.weatherMessage ?? 'SIMULATED'}`
@@ -372,12 +428,16 @@ export function App() {
             >
               <span className="sr-only">Weather</span>
               <WeatherIcon weather={weather} isNight={isNightPreset} />
+              <span aria-hidden="true" className="whitespace-nowrap text-[12px] font-semibold text-[#252b25]">
+                {selectedWeatherLabel}
+              </span>
+              <SelectChevron />
               <select
                 aria-label="Weather"
                 value={weather}
                 disabled={updateMutation.isPending}
                 onChange={(e) => updateMutation.mutate({ weatherCondition: e.target.value as WeatherCondition })}
-                className="cursor-pointer bg-transparent py-1 pl-1.5 pr-1 text-[11.5px] font-semibold text-[#252b25] focus:outline-none xl:py-1.5 xl:text-[12px]"
+                className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
               >
                 {WEATHER_OPTIONS.map((w) => (
                   <option key={w.id} value={w.id} disabled={w.id === 'SNOW' && !isWinter}>
@@ -392,7 +452,7 @@ export function App() {
             </label>
 
             {sim && typeof sim.outdoorTempC === 'number' && (
-              <span className="hidden text-[11.5px] font-semibold tabular-nums text-[#3f4b40] lg:inline">
+              <span className="hidden px-0.5 text-[13px] font-semibold leading-none tabular-nums text-[#3f4b40] lg:inline-flex lg:items-center">
                 {formatTemp(sim.outdoorTempC, tempUnit)}
               </span>
             )}
@@ -400,14 +460,14 @@ export function App() {
             <div
               role="group"
               aria-label="Time of day presets"
-              className="flex shrink-0 items-center rounded-full border border-[#c9cabf] bg-[#f7f5ed] p-0.5 shadow-[var(--eiq-shadow-sm)]"
+              className="flex h-8 shrink-0 items-center rounded-full border border-[#c9cabf] bg-[#f7f5ed] p-[3px] shadow-[var(--eiq-shadow-sm)]"
             >
               <button
                 type="button"
                 aria-pressed={isDayPreset}
                 disabled={updateMutation.isPending}
                 onClick={() => updateMutation.mutate({ timeOfDayMinutes: 720 })}
-                className={`inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-semibold transition-colors xl:gap-1.5 xl:px-3 xl:text-[12px] ${
+                className={`inline-flex h-full cursor-pointer items-center gap-1 rounded-full px-2.5 text-[12px] font-semibold leading-none transition-colors xl:gap-1.5 xl:px-3 ${
                   isDayPreset ? 'bg-[#1a5229] text-white' : 'text-[#2c362d] hover:bg-[#ebeae0]'
                 }`}
               >
@@ -419,7 +479,7 @@ export function App() {
                 aria-pressed={isNightPreset}
                 disabled={updateMutation.isPending}
                 onClick={() => updateMutation.mutate({ timeOfDayMinutes: 1320 })}
-                className={`inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-semibold transition-colors xl:gap-1.5 xl:px-3 xl:text-[12px] ${
+                className={`inline-flex h-full cursor-pointer items-center gap-1 rounded-full px-2.5 text-[12px] font-semibold leading-none transition-colors xl:gap-1.5 xl:px-3 ${
                   isNightPreset ? 'bg-[#1a5229] text-white' : 'text-[#2c362d] hover:bg-[#ebeae0]'
                 }`}
               >
@@ -431,10 +491,12 @@ export function App() {
         </div>
       </header>
 
-      <EvFixtureBanner
-        evSim={sim?.evSimulation}
-        onExitFixture={() => exitFixtureMutation.mutate()}
-      />
+          <EvFixtureBanner
+            evSim={sim?.evSimulation}
+            onExitFixture={() => exitFixtureMutation.mutate()}
+          />
+        </>
+      )}
 
       <main id="main-content" className="flex min-h-0 flex-1 flex-col">
         {route === 'campus' && (
@@ -443,9 +505,18 @@ export function App() {
             onNavigate={navigate}
             focusedVehicleId={focusedVehicleId}
             onConsumeFocusedVehicle={() => setFocusedVehicleId(null)}
+            onOpenAdvisor={() => setAdvisorOpen(true)}
+            advisorOpen={advisorOpen}
+            onChromeToneChange={setCampusChromeTone}
           />
         )}
-        {route === 'assets' && <AssetsPage campus={campusQuery.data} />}
+        {route === 'assets' && (
+          <AssetsPage
+            campus={campusQuery.data}
+            onOpenAdvisor={() => setAdvisorOpen(true)}
+            advisorOpen={advisorOpen}
+          />
+        )}
         {route === 'monitor' && (
           <MonitorPage
             telemetryStatus={telemetryStatus}
@@ -456,30 +527,23 @@ export function App() {
             }}
           />
         )}
+        {isEngineeringRoute(route) && (
+          <Suspense fallback={<LoadingState label="Loading Inside EnergyIQ case study" />}>
+            <LazyEngineeringShell
+              subRoute={toEngineeringSubRoute(route)}
+              onNavigateSubRoute={(sub) => navigate(fromEngineeringSubRoute(sub))}
+              onReturnToCampus={() => navigate('campus')}
+            />
+          </Suspense>
+        )}
       </main>
 
-      {route !== 'campus' && route !== 'monitor' && (
-        <footer className="border-t border-[var(--eiq-border)] bg-[var(--eiq-surface)]">
-          <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs text-[var(--eiq-ink-muted)] sm:px-6">
-            <span>
-              Gautam University is a fictional university. All campus energy records are SIMULATED reference data, not real-world telemetry.
-            </span>
-            <span className="font-medium">EnergyIQ &middot; Gautam University Digital Twin</span>
-          </div>
-        </footer>
-      )}
-
-      {!advisorOpen && (
-        <button
-          type="button"
-          onClick={() => setAdvisorOpen(true)}
-          aria-label="Open EnergyIQ Advisor"
-          data-testid="advisor-toggle-button"
-          className="fixed bottom-4 right-4 z-40 inline-flex cursor-pointer items-center gap-2 rounded-full border border-[#174623] bg-[#1a5229] px-4 py-2 text-xs font-semibold text-white shadow-lg transition-colors hover:bg-[#144120]"
-        >
-          <span className="inline-block h-2 w-2 rounded-full bg-[#7ee787]" aria-hidden="true" />
-          <span>Advisor</span>
-        </button>
+      {route !== 'monitor' && (
+        <AppFooter
+          onNavigateEngineering={() => navigate('engineering')}
+          disclaimer={route === 'assets' ? ASSETS_DISCLAIMER : undefined}
+          glass={isCampusGlass}
+        />
       )}
 
       <AdvisorDrawer

@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
+import type { EngineeringSubRoute } from '../features/engineering/data/types';
 
-export type AppRoute = 'campus' | 'assets' | 'monitor';
+export type AppRoute =
+  | 'campus'
+  | 'assets'
+  | 'monitor'
+  | 'engineering'
+  | 'engineering-architecture'
+  | 'engineering-journal';
 
 const PATH_TO_ROUTE: Record<string, AppRoute> = {
   '/': 'campus',
@@ -8,12 +15,18 @@ const PATH_TO_ROUTE: Record<string, AppRoute> = {
   '/assets': 'assets',
   '/monitor': 'monitor',
   '/operations': 'monitor',
+  '/engineering': 'engineering',
+  '/engineering/architecture': 'engineering-architecture',
+  '/engineering/journal': 'engineering-journal',
 };
 
 const ROUTE_TO_PATH: Record<AppRoute, string> = {
   campus: '/',
   assets: '/assets',
   monitor: '/monitor',
+  engineering: '/engineering',
+  'engineering-architecture': '/engineering/architecture',
+  'engineering-journal': '/engineering/journal',
 };
 
 const OPERATIONS_REDIRECT_PATH = '/monitor?tab=system-health';
@@ -22,7 +35,7 @@ function normalizePathname(pathname: string): string {
   return pathname.replace(/\/+$/, '') || '/';
 }
 
-function resolveRoute(pathname: string): AppRoute {
+export function resolveAppRoute(pathname: string): AppRoute {
   return PATH_TO_ROUTE[normalizePathname(pathname)] ?? 'campus';
 }
 
@@ -30,9 +43,29 @@ export function isLegacyOperationsPath(pathname: string): boolean {
   return normalizePathname(pathname) === '/operations';
 }
 
+export function isEngineeringRoute(route: AppRoute): boolean {
+  return (
+    route === 'engineering' ||
+    route === 'engineering-architecture' ||
+    route === 'engineering-journal'
+  );
+}
+
+export function toEngineeringSubRoute(route: AppRoute): EngineeringSubRoute {
+  if (route === 'engineering-architecture') return 'architecture';
+  if (route === 'engineering-journal') return 'journal';
+  return 'overview';
+}
+
+export function fromEngineeringSubRoute(subRoute: EngineeringSubRoute): AppRoute {
+  if (subRoute === 'architecture') return 'engineering-architecture';
+  if (subRoute === 'journal') return 'engineering-journal';
+  return 'engineering';
+}
+
 export function useAppRoute() {
   const [route, setRoute] = useState<AppRoute>(() =>
-    typeof window === 'undefined' ? 'campus' : resolveRoute(window.location.pathname),
+    typeof window === 'undefined' ? 'campus' : resolveAppRoute(window.location.pathname),
   );
 
   useEffect(() => {
@@ -48,7 +81,7 @@ export function useAppRoute() {
 
     const onPopState = () => {
       redirectIfLegacyOperations();
-      setRoute(resolveRoute(window.location.pathname));
+      setRoute(resolveAppRoute(window.location.pathname));
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);

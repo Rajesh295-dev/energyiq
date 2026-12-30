@@ -16,8 +16,6 @@ import type {
   SyncEnvironmentRequest,
   SystemStatusResponse,
   UpdateCampusSimulationRequest,
-  UpdateLightingControlRequest,
-  VerticalSliceLightingResponse,
 } from '../../types/api';
 
 export class ApiRequestError extends Error {
@@ -102,6 +100,30 @@ let inMemorySessionToken: string | null = (() => {
   return null;
 })();
 let sessionInitPromise: Promise<string | null> | null = null;
+const SESSION_RECOVERY_WINDOW_MS = 30_000;
+const MAX_SESSION_RECOVERIES_PER_WINDOW = 3;
+let recoveryTimestamps: number[] = [];
+
+export function isRecoverableSessionError(status: number, code: string, message: string): boolean {
+  return status === 401 && code === 'UNAUTHORIZED' && /\bsession credential\b/i.test(message);
+}
+
+export function clearSessionCredential(): void {
+  inMemorySessionToken = null;
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      window.sessionStorage.removeItem(SESSION_TOKEN_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function resetSessionStateForTests(): void {
+  clearSessionCredential();
+  sessionInitPromise = null;
+  recoveryTimestamps = [];
+}
 
 function getSessionHeader(): Record<string, string> {
   const headers: Record<string, string> = { 'X-Session-Id': EPHEMERAL_SESSION_ID };
@@ -129,6 +151,7 @@ export async function ensureSessionCredential(): Promise<string | null> {
             'X-Correlation-Id': createCorrelationId(),
             'X-Session-Id': EPHEMERAL_SESSION_ID,
           },
+          credentials: 'same-origin',
         });
         if (!res.ok) return null;
         const data = (await res.json()) as { sessionToken?: string };
@@ -154,6 +177,25 @@ export async function ensureSessionCredential(): Promise<string | null> {
   return sessionInitPromise;
 }
 
+/**
+ * Bounded, single-flight re-registration triggered only on verified expired/unregistered
+ * visitor-session errors (never on Origin Auth or Cloudflare Access 401s).
+ */
+export async function recoverSessionCredential(): Promise<string | null> {
+  if (sessionInitPromise) {
+    return sessionInitPromise;
+  }
+  const now = Date.now();
+  recoveryTimestamps = recoveryTimestamps.filter((ts) => now - ts < SESSION_RECOVERY_WINDOW_MS);
+  if (recoveryTimestamps.length >= MAX_SESSION_RECOVERIES_PER_WINDOW) {
+    clearSessionCredential();
+    return null;
+  }
+  recoveryTimestamps.push(now);
+  clearSessionCredential();
+  return ensureSessionCredential();
+}
+
 async function requestJson<T>(
   path: string,
   options: {
@@ -161,6 +203,7 @@ async function requestJson<T>(
     body?: unknown;
     signal?: AbortSignal;
     useSession?: boolean;
+    _isSessionRetry?: boolean;
   } = {},
 ): Promise<T> {
   const baseUrl = resolveApiBaseUrl();
@@ -205,10 +248,23 @@ async function requestJson<T>(
     } catch {
       payload = null;
     }
+    const errCode = payload?.code ?? 'HTTP_ERROR';
+    const errMessage = payload?.message ?? `Request failed with status ${response.status}.`;
+    if (
+      options.useSession &&
+      !options._isSessionRetry &&
+      isRecoverableSessionError(response.status, errCode, errMessage)
+    ) {
+      const freshToken = await recoverSessionCredential();
+      // Only auto-retry idempotent GET requests; never silently replay PUT/POST mutations.
+      if (freshToken && method === 'GET') {
+        return requestJson<T>(path, { ...options, _isSessionRetry: true });
+      }
+    }
     throw new ApiRequestError(
-      payload?.message ?? `Request failed with status ${response.status}.`,
+      errMessage,
       response.status,
-      payload?.code ?? 'HTTP_ERROR',
+      errCode,
       payload?.correlationId ?? echoedCorrelation,
     );
   }
@@ -243,19 +299,6 @@ export const apiClient = {
     const suffix = qs.toString() ? `?${qs.toString()}` : '';
     return requestJson<LightingZoneListResponse>(`/api/v1/lighting/zones${suffix}`, { signal });
   },
-  getSimulationLighting: (signal?: AbortSignal) =>
-    requestJson<VerticalSliceLightingResponse>('/api/v1/simulation/lighting', { signal }),
-  updateSimulationLighting: (payload: UpdateLightingControlRequest, signal?: AbortSignal) =>
-    requestJson<VerticalSliceLightingResponse>('/api/v1/simulation/lighting', {
-      method: 'PUT',
-      body: payload,
-      signal,
-    }),
-  resetSimulationLighting: (signal?: AbortSignal) =>
-    requestJson<VerticalSliceLightingResponse>('/api/v1/simulation/lighting/reset', {
-      method: 'POST',
-      signal,
-    }),
   getCampusSimulation: (signal?: AbortSignal) =>
     requestJson<CampusSimulationResponse>('/api/v1/simulation/campus', { signal, useSession: true }),
   syncCampusEnvironment: (payload: SyncEnvironmentRequest, signal?: AbortSignal) =>

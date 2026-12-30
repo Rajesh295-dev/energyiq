@@ -455,6 +455,15 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
     );
   }
 
+  // Serve the SPA entrypoint for /assets so the static dist/assets/ directory never causes a redirect/403
+  if (
+    (pathname === '/assets' || pathname === '/assets/') &&
+    (request.method === 'GET' || request.method === 'HEAD')
+  ) {
+    const indexUrl = new URL('/index.html', request.url);
+    return env.ASSETS.fetch(new Request(indexUrl, { method: request.method, headers: request.headers }));
+  }
+
   // Preserve static assets and SPA routing for all non-API / non-WS routes
   if (
     pathname !== '/api' &&

@@ -101,6 +101,18 @@ describe('Cloudflare Worker API Gateway', () => {
     expect(res.status).toBe(200);
     expect(await res.text()).toBe('asset:/monitor');
     expect(env.UPSTREAM_FETCHER).not.toHaveBeenCalled();
+
+    const assetsRoute = await handleWorkerRequest(new Request(`${STAGING_BASE}/assets`), env);
+    expect(assetsRoute.status).toBe(200);
+    expect(await assetsRoute.text()).toBe('asset:/index.html');
+
+    const assetsSlash = await handleWorkerRequest(new Request(`${STAGING_BASE}/assets/`), env);
+    expect(assetsSlash.status).toBe(200);
+    expect(await assetsSlash.text()).toBe('asset:/index.html');
+
+    const staticBundle = await handleWorkerRequest(new Request(`${STAGING_BASE}/assets/index-abc123.js`), env);
+    expect(staticBundle.status).toBe(200);
+    expect(await staticBundle.text()).toBe('asset:/assets/index-abc123.js');
   });
 
   it('fails closed when ALLOWED_OPERATOR_EMAIL is missing or invalid', async () => {
@@ -434,12 +446,20 @@ describe('Cloudflare Worker API Gateway', () => {
       expect(res.status, `Expected 403 for ${encodedVariant}`).toBe(403);
     }
 
-    // Legitimate SPA routes and static assets go directly to ASSETS without hitting Worker
-    for (const spaPath of ['/', '/campus', '/assets', '/monitor', '/operations', '/assets/index.js']) {
+    // Legitimate SPA routes and static bundles go directly to ASSETS without hitting Worker
+    for (const spaPath of ['/', '/campus', '/monitor', '/operations', '/assets/index.js']) {
       expect(matchesRunWorkerFirst(spaPath)).toBe(false);
       const res = await dispatchViaWranglerRouting(spaPath);
       expect(res.status).toBe(200);
       expect(await res.text()).toContain(`SPA:${spaPath}`);
+    }
+
+    // Exact /assets and /assets/ route through run_worker_first to serve /index.html without colliding with dist/assets/
+    for (const assetsRoute of ['/assets', '/assets/']) {
+      expect(matchesRunWorkerFirst(assetsRoute)).toBe(true);
+      const res = await dispatchViaWranglerRouting(assetsRoute);
+      expect(res.status).toBe(200);
+      expect(await res.text()).toContain('SPA:/index.html');
     }
     expect(env.UPSTREAM_FETCHER).not.toHaveBeenCalled();
   });
