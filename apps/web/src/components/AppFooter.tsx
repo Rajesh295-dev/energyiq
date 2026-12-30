@@ -76,7 +76,7 @@ export function AppFooter({ onNavigateEngineering, disclaimer, glass = false }: 
         {/* Left: Brand mark + copyright */}
         <div className="flex items-center justify-center gap-2 md:justify-start">
           <LeafMark />
-          <span className="font-medium text-[#A9C2B0]">EnergyIQ &copy; {year}</span>
+          <span className="font-medium text-[#FFFFFF]">EnergyIQ &copy; {year}</span>
         </div>
 
         {/* Center: Primary case study link + divider + Source Code link */}
@@ -90,7 +90,7 @@ export function AppFooter({ onNavigateEngineering, disclaimer, glass = false }: 
               e.preventDefault();
               onNavigateEngineering();
             }}
-            className="inline-flex items-center gap-1.5 rounded font-medium text-[#B8DEB5] no-underline transition-colors hover:text-[#F1F5EF] hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-[#B8DEB5] focus-visible:ring-offset-2 focus-visible:ring-offset-[#1B3528]"
+            className="inline-flex items-center gap-1.5 rounded font-medium text-[#FFFFFF] no-underline transition-colors hover:text-[#B8DEB5] hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FFFFFF] focus-visible:ring-offset-2 focus-visible:ring-offset-[#1B3528]"
           >
             <BookOpenIcon />
             <span>Engineering Case Study</span>

@@ -84,13 +84,13 @@ export function RendererDiagnosticsTab({
         </div>
       </div>
 
-      <dl className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-3 lg:grid-cols-6 tabular-nums">
-        <div className="rounded border border-[var(--mon-border)] bg-[var(--mon-surface-elevated)] p-3">
-          <dt className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--mon-ink-muted)]">Frame Rate</dt>
-          <dd className="mt-1 text-lg font-bold text-[var(--mon-ink)]">
+      <dl className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-3 lg:gap-4 tabular-nums">
+        <div className="flex flex-col justify-between rounded border border-[var(--mon-border)] bg-[var(--mon-surface-elevated)] p-3 lg:min-h-[124px] lg:p-5">
+          <dt className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--mon-ink-muted)] lg:text-[11px]">Frame Rate</dt>
+          <dd className="mt-1 text-lg font-bold text-[var(--mon-ink)] lg:mt-2 lg:text-2xl">
             {hasRecordedFrames ? `${metrics.fps} fps` : isUnavailable ? 'N/A' : '—'}
           </dd>
-          <dd className="text-[11px] text-[var(--mon-ink-muted)]">
+          <dd className="text-[11px] text-[var(--mon-ink-muted)] lg:mt-1 lg:text-xs">
             {hasRecordedFrames
               ? `avg ${metrics.frameTimeMs} ms · p95 ${metrics.p95FrameTimeMs} ms`
               : isUnavailable
@@ -98,50 +98,50 @@ export function RendererDiagnosticsTab({
                 : 'Awaiting first render'}
           </dd>
         </div>
-        <div className="rounded border border-[var(--mon-border)] bg-[var(--mon-surface-elevated)] p-3">
-          <dt className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--mon-ink-muted)]">Draw Calls</dt>
-          <dd className="mt-1 text-lg font-bold text-[var(--mon-ink)]">
+        <div className="flex flex-col justify-between rounded border border-[var(--mon-border)] bg-[var(--mon-surface-elevated)] p-3 lg:min-h-[124px] lg:p-5">
+          <dt className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--mon-ink-muted)] lg:text-[11px]">Draw Calls</dt>
+          <dd className="mt-1 text-lg font-bold text-[var(--mon-ink)] lg:mt-2 lg:text-2xl">
             {hasRecordedFrames ? metrics.drawCalls : '—'}
           </dd>
-          <dd className="text-[11px] text-[var(--mon-ink-muted)]">
+          <dd className="text-[11px] text-[var(--mon-ink-muted)] lg:mt-1 lg:text-xs">
             {hasRecordedFrames ? `${metrics.triangles.toLocaleString()} tris` : 'Idle'}
           </dd>
         </div>
-        <div className="rounded border border-[var(--mon-border)] bg-[var(--mon-surface-elevated)] p-3">
-          <dt className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--mon-ink-muted)]">GPU Buffers</dt>
-          <dd className="mt-1 text-lg font-bold text-[var(--mon-ink)]">
+        <div className="flex flex-col justify-between rounded border border-[var(--mon-border)] bg-[var(--mon-surface-elevated)] p-3 lg:min-h-[124px] lg:p-5">
+          <dt className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--mon-ink-muted)] lg:text-[11px]">GPU Buffers</dt>
+          <dd className="mt-1 text-lg font-bold text-[var(--mon-ink)] lg:mt-2 lg:text-2xl">
             {hasRecordedFrames ? `${metrics.geometries} geo / ${metrics.textures} tex` : '—'}
           </dd>
-          <dd className="text-[11px] text-[var(--mon-ink-muted)]">
+          <dd className="text-[11px] text-[var(--mon-ink-muted)] lg:mt-1 lg:text-xs">
             {hasRecordedFrames ? `${metrics.programs} shader programs` : metrics.renderMode}
           </dd>
         </div>
-        <div className="rounded border border-[var(--mon-border)] bg-[var(--mon-surface-elevated)] p-3">
-          <dt className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--mon-ink-muted)]">3D Asset Load</dt>
-          <dd className="mt-1 text-lg font-bold text-[var(--mon-ink)]">
+        <div className="flex flex-col justify-between rounded border border-[var(--mon-border)] bg-[var(--mon-surface-elevated)] p-3 lg:min-h-[124px] lg:p-5">
+          <dt className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--mon-ink-muted)] lg:text-[11px]">3D Asset Load</dt>
+          <dd className="mt-1 text-lg font-bold text-[var(--mon-ink)] lg:mt-2 lg:text-2xl">
             {metrics.loadedAssetCount > 0 ? `${metrics.assetLoadDurationMs} ms` : '—'}
           </dd>
-          <dd className="text-[11px] text-[var(--mon-ink-muted)]">
+          <dd className="text-[11px] text-[var(--mon-ink-muted)] lg:mt-1 lg:text-xs">
             {metrics.loadedAssetCount > 0
               ? `${metrics.loadedAssetCount} GLB loads${metrics.loadedAssetBytes > 0 ? ` · ${(metrics.loadedAssetBytes / 1024).toFixed(0)} KB` : ''}`
               : 'Not loaded yet'}
           </dd>
         </div>
-        <div className="rounded border border-[var(--mon-border)] bg-[var(--mon-surface-elevated)] p-3">
-          <dt className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--mon-ink-muted)]">JS Memory</dt>
-          <dd className="mt-1 text-lg font-bold text-[var(--mon-ink)]">
+        <div className="flex flex-col justify-between rounded border border-[var(--mon-border)] bg-[var(--mon-surface-elevated)] p-3 lg:min-h-[124px] lg:p-5">
+          <dt className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--mon-ink-muted)] lg:text-[11px]">JS Memory</dt>
+          <dd className="mt-1 text-lg font-bold text-[var(--mon-ink)] lg:mt-2 lg:text-2xl">
             {metrics.jsHeapUsedMb !== null ? `${metrics.jsHeapUsedMb} MB` : 'N/A'}
           </dd>
-          <dd className="text-[11px] text-[var(--mon-ink-muted)]">
+          <dd className="text-[11px] text-[var(--mon-ink-muted)] lg:mt-1 lg:text-xs">
             {metrics.jsHeapLimitMb !== null ? `of ${metrics.jsHeapLimitMb} MB heap` : 'Browser-restricted'}
           </dd>
         </div>
-        <div className="rounded border border-[var(--mon-border)] bg-[var(--mon-surface-elevated)] p-3">
-          <dt className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--mon-ink-muted)]">Stream &amp; GPU</dt>
-          <dd className="mt-1 text-sm font-bold text-[var(--mon-ink)]">
+        <div className="flex flex-col justify-between rounded border border-[var(--mon-border)] bg-[var(--mon-surface-elevated)] p-3 lg:min-h-[124px] lg:p-5">
+          <dt className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--mon-ink-muted)] lg:text-[11px]">Stream &amp; GPU</dt>
+          <dd className="mt-1 text-sm font-bold text-[var(--mon-ink)] lg:mt-2 lg:text-xl">
             {telemetryStatus} &middot; {metrics.activeRenderFrames} frames
           </dd>
-          <dd className="truncate text-[11px] text-[var(--mon-ink-muted)]" title={metrics.gpuRenderer}>
+          <dd className="truncate text-[11px] text-[var(--mon-ink-muted)] lg:mt-1 lg:text-xs" title={metrics.gpuRenderer}>
             {metrics.gpuRenderer}
           </dd>
         </div>

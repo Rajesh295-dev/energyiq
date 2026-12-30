@@ -266,7 +266,9 @@ export function LiveEvActivityPanel({
           <span className={expanded ? 'text-[#19612d]' : 'text-[#4f5b50]'}>
             <CarIcon className="h-[17px] w-[17px]" />
           </span>
-          <span className="truncate text-[12px] min-[1440px]:text-[13px]">Live EV Activity</span>
+          <span className="truncate text-[12px] min-[1440px]:text-[13px]">
+            <span className="text-[#DC2626]">Live</span> EV Activity
+          </span>
         </span>
         <span className="flex shrink-0 items-center gap-1">
           <span
