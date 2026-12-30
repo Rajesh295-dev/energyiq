@@ -1,4 +1,4 @@
-# ADR-0007: Prometheus & Grafana OSS Light-Theme Observability Architecture
+# ADR-0007: Prometheus & Grafana OSS Observability Architecture (Amended to Dark `/monitor` Theme)
 
 - **Status**: Accepted & Amended (`005-monitor-observability`)
 - **Date**: 2026-12-23
@@ -46,6 +46,6 @@ Monitor retains existing `Live Twin & EV` features (session KPI strip, `CampusEn
 - **Optional Loki Service (`docker-compose.observability.yml`)**: `grafana/loki:3.4.2` joins internal `energyiq_net` only (no host port, no Docker socket mount, non-privileged) with `168h` (7-day) bounded retention and `200`-line query cap (`observability/loki/loki-config.yml`), provisioned as `energyiq-loki` in Grafana `11.6.0`.
 - **Isolated Sanitized Event Stream**: `PublicEventLogPublisher` pushes only allowlisted, state-transition domain events (`stream="public_events"`, channels `campus-energy`, `ev-operations`, `system-health`) when `LOKI_PUSH_URL` is configured—never raw container logs, session IDs, IPs, credentials, DSNs, or stack traces. `OperationalSummaryPublisher` (`15s` default System Health) and `EvTelemetryMetrics` (`10s` default active Campus Energy, both configurable via `SYSTEM_HEALTH_SUMMARY_INTERVAL_MS` / `CAMPUS_SUMMARY_INTERVAL_MS` for `60s`/`30s` cloud settings) emit deduplicated summaries alongside scenario-transition events. Each of the 3 public dashboards includes an expanded `logs` panel beneath its charts.
 
-### 5. Separate Evaluation: cAdvisor & Distributed Tracing
+### 6. Separate Evaluation: cAdvisor & Distributed Tracing
 - **cAdvisor (Deferred)**: Deferred per security/macOS Docker Desktop LinuxKit constraints (requires Docker socket `/var/run/docker.sock` / privileged cgroup mounts). Compose resource limits plus JVM/Python process metrics cover resource telemetry without elevating container privileges.
 - **OpenTelemetry Distributed Tracing (Deferred)**: Deferred to Phase 6+ deployment qualification; `X-Correlation-Id` JSON logging handles cross-service request correlation.

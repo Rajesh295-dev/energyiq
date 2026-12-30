@@ -12,10 +12,13 @@ applied ML, intelligent optimization, and modern AI-assisted development.
 
 ## Current Phase & Scope
 
-- **Authorized phase**: Phase 0 complete — environment acceptance finished; awaiting the
-  reconciled EnergyIQ product master brief before beginning Phase 1.
-- **No application code exists yet.** Do NOT scaffold React/Spring Boot/FastAPI apps, create cloud
-  infrastructure, install unapproved dependencies, or begin Phase 1 until explicitly approved.
+- **Authorized phase**: Phases 0–8C and the *Inside EnergyIQ* (`/engineering`) case study are
+  implemented in the repository (working tree on `6ed00a3`). Active controlled work covers Batch 1
+  (repository integrity), Batch 2 (backend security/reliability hardening), and Batch 3 architectural
+  design (physics unification, forecast clock semantics, and ML evaluation plan—no simulation
+  behavior change until owner approval).
+- Do NOT introduce unapproved dependencies, paid cloud infrastructure, destructive Git operations,
+  or live cloud modifications without explicit owner approval.
 
 ## Source-of-Truth Hierarchy
 
@@ -75,14 +78,14 @@ Surface conflicts with `.specify/memory/constitution.md` instead of silently ove
 
 ## Development Roadmap (Consolidated Phases)
 
-- **Phase 0**: Governance and readiness *(current closeout)*
-- **Phase 1**: System architecture and foundation (spec, ADRs, monorepo, contracts, DB, scaffold)
-- **Phase 2**: Frontend and digital twin (shell, design system, campus visualization, responsive UI)
-- **Phase 3**: Simulation and real-time streaming (deterministic engine, controls, WS, playback)
-- **Phase 4**: Applied AI and forecasting (pipelines, forecasting, anomaly detection, evaluation)
-- **Phase 5**: Optimization and AI integration (OR-Tools, baselines, MCP, grounded explanations)
-- **Phase 6**: Engineering reliability (security, regression, accessibility, perf, observability)
-- **Phase 7**: Deployment and portfolio presentation (Vercel, Railway, CI, docs, measured results)
+- **Phase 0**: Governance and readiness *(complete)*
+- **Phase 1**: System architecture and foundation *(accepted; PostgreSQL 16 + CI `50988006272`)*
+- **Phase 2**: Frontend and 3D digital twin *(implemented & locally accepted; `V3`–`V5`)*
+- **Phase 3**: EV simulation and real-time streaming *(implemented & locally accepted; `26` ports)*
+- **Phase 4**: Applied AI and forecasting *(implemented; synthetic `phase4-v1.0.0`)*
+- **Phase 5**: Optimization, Advisor & stdio MCP *(implemented; `mcp==1.30.0` local stdio only)*
+- **Phase 6**: Security, reliability & observability *(implemented; `V6`, `X-Session-Token`, Grafana/Loki overlay)*
+- **Phase 7**: Cloud qualification & *Inside EnergyIQ* case study *(local Gate A verified; live staging QA & Batch 3 pending)*
 
 ## Verified Local Environment Notes (2026-12-22)
 
@@ -135,7 +138,7 @@ independently verified **inside Antigravity**:
 - **PostgreSQL**: No local `psql`/`pg_isready`; use PostgreSQL via Docker Compose locally.
 - **Excluded / Deferred / Not Installed**: Do NOT install Hallmark, Terraform, AWS CLI, or OpenTofu.
 - **GitHub CLI**: `gh` installed; `~/.config/gh/config.yml` inaccessible in sandbox (`UNVERIFIED`).
-- **Git**: `2.50.1` (`main` branch, no commits yet, remote `origin` set). Verified `PASS`.
+- **Git**: `2.50.1` (`main` branch, remote `origin` set; check `git log`/`git status` before edits). Verified `PASS`.
 
 ## Spec Kit Workflow Commands
 
@@ -167,7 +170,9 @@ evidence-linked engineering records supporting the future *Inside EnergyIQ* case
 
 - **When to update**: Update both files within the same implementation batch for meaningful
   engineering milestones, architectural decisions, failure investigations, and performance or ML/AI
-  evaluations. Do not record trivial edits, routine commands, or redundant ADR/spec copies.
+  evaluations. Where applicable, capture: Problem, Investigation, Decision, Trade-offs,
+  Implementation, Validation, Supporting evidence, Remaining limitations, and Lessons learned. Do not
+  record trivial edits, routine commands, or redundant ADR/spec copies.
 - **Evidence & honesty**: Link claims to actual commits, files, ADRs, specs, and observed test or
   benchmark outputs (including hardware, environment, workload, and versions). Clearly distinguish
   directly verified results, simulated campus data, and unverified/planned items. Never invent
@@ -175,4 +180,4 @@ evidence-linked engineering records supporting the future *Inside EnergyIQ* case
 - **ML & Agentic AI batches**: Record dataset provenance, model selection, baselines, evaluation
   methodology, experiment results, limitations, and safety boundaries.
 - **Hygiene**: Never commit secrets, credentials, private account data, or sensitive deployment
-  config. Do not build or publish the *Inside EnergyIQ* case study UI until explicitly authorized.
+  config. Keep *Inside EnergyIQ* metrics strictly derived from verified repository evidence snapshots.

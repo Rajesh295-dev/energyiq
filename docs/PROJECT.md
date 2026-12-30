@@ -61,15 +61,18 @@ energyiq/
 |---|---|---|
 | [ADR-0001](adr/0001-monorepo-and-service-boundaries.md) | Modular Monorepo, Service Boundaries, and Single-Owner Database | Accepted (Phase 1) |
 | [ADR-0002](adr/0002-campus-map-rendering-svg.md) | Interactive SVG for Fictional Gautam University Campus Twin | Superseded by ADR-0004 *(2D SVG fallback)* |
-| [ADR-0003](adr/0003-websocket-protocol-and-contract-strategy.md) | Plain Typed WebSocket JSON Frames and Root `contracts/` Source of Truth | Accepted (Phase 1; approved for Phase 3A) |
+| [ADR-0003](adr/0003-websocket-protocol-and-contract-strategy.md) | Plain Typed WebSocket JSON Frames and Root `contracts/` Source of Truth | Accepted (Phase 1 contracts; WS runtime Phase 3A; first-frame AUTH Phase 8A) |
 | [ADR-0004](adr/0004-procedural-3d-campus-rendering.md) | Lightweight Procedural 3D Rendering for Gautam University Campus Twin | Accepted (Phase 2) |
 | [ADR-0005](adr/0005-location-aware-session-environment.md) | Location-Aware, Session-Isolated Environment & Open-Meteo Weather Proxy | Accepted (Phase 2) |
+| [ADR-0006](adr/0006-hybrid-glb-pbr-campus-rendering.md) | Hybrid Blender GLB, Native Three.js PBR & Unified Adaptive Rendering | Accepted (Phase M0–M2) |
+| [ADR-0007](adr/0007-prometheus-grafana-observability-architecture.md) | Prometheus & Grafana OSS Observability Architecture (Dark `/monitor` Theme) | Accepted & Amended (`005`) |
+| [ADR-0008](adr/0008-secure-cloud-integration.md) | Zero-Trust Cloudflare Worker Gateway & Fail-Closed Origin Auth | Accepted (`006` / `8C`) |
+| [ADR-0009](adr/0009-server-enforced-proposals-and-mcp.md) | Server-Enforced Advisor Action Approvals, Session Credentials & Stdio MCP | Accepted (Phase 8A) |
+| [ADR-0010](adr/0010-forecast-driven-optimization-qualification.md) | Forecast-Driven Optimization, Rolling 6h Dispatch & Causal Replay | Accepted (Phase 8B) |
 
 ## 5. Deployment & Cost Context
 
-- **Target (evaluated in Phase 7)**: Vercel (`apps/web`), Railway (`core-api`, `ai-engine`,
-  PostgreSQL), Docker Compose locally (`energyiq` project, `127.0.0.1` bindings, `open-webui:3000`
-  preserved), GitHub Actions CI/CD.
+- **Target / Staging Architecture**: Cloudflare Workers (`apps/web/worker.ts` + static assets, Access JWT gateway; initial plan evaluated Vercel), Railway (`core-api`, `ai-engine`, PostgreSQL), Docker Compose locally (`energyiq` project, `127.0.0.1` bindings, `open-webui:3000` preserved), GitHub Actions CI/CD.
 - **Cost rule**: Prioritize free-tier hosting, validate locally first, evaluate actual costs in
   Phase 7 (do not assume Railway/Vercel offer unlimited free resources), avoid idle simulation
   compute, and never provision billable resources without owner approval.
@@ -98,8 +101,9 @@ See [`AGENTS.md`](../AGENTS.md) for full verified paths and host-executed Docker
   labeled `EXTERNAL_OPEN_METEO` vs. `SIMULATED_FALLBACK`).
 - **EV fleet & stationary battery (BESS)**: Campus EV demand equals the exact sum of active
   `CHARGING` vehicles across `EV Hub A` (`16` ports) and `EV Hub B` (`10` ports). Stationary
-  battery `bess-central-01` (`2.0 MWh / 500 kW`) currently reports its seeded initial `50%` SoC
-  (`0.0 kW` dispatch), with active BESS dispatch optimization scheduled for Phase 5.
+  battery `bess-central-01` (`2.0 MWh / 500 kW`) stays at its seeded initial `50%` SoC (`0.0 kW`
+  live dispatch) in the real-time 3D twin; dynamic 24h and rolling 6h×15m BESS dispatch is modeled
+  inside the Advisor optimization engine (`services/ai-engine/app/optimization/solver.py`).
 - **Degraded-mode independence**: The 3D campus (and accessible 2D SVG fallback) renders on demand
   and operates independently when `ai-engine` is unavailable; live service readiness (`core-api`,
   `database`, `ai-engine`) is surfaced under `Monitor → System Health`.

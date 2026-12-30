@@ -1,6 +1,6 @@
 # ADR-0001: Modular Monorepo, Service Boundaries, and Single-Owner Database
 
-- **Status**: Proposed (Phase 1)
+- **Status**: Accepted (Phase 1; verified through Phase 8C)
 - **Date**: 2026-12-22
 - **Applies To**: Phase 1+ architecture and repository layout
 

@@ -132,28 +132,7 @@ jobs:
             --lockfile=services/ai-engine/uv.lock
             --recursive services/core-api
       - name: Lightweight secret pattern check
-        run: |
-          python3 - <<'EOF'
-          import pathlib, re, sys
-          pat = re.compile(r'(AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9]{20,}|BEGIN (RSA|EC|OPENSSH|PRIVATE) KEY)')
-          hits = []
-          for p in pathlib.Path('.').rglob('*'):
-              if any(part in {'.git', 'node_modules', '.venv', 'target', '.tools'} for part in p.parts):
-                  continue
-              if not p.is_file() or p.stat().st_size > 2_000_000:
-                  continue
-              try:
-                  txt = p.read_text(encoding='utf-8')
-              except UnicodeDecodeError:
-                  continue
-              for i, line in enumerate(txt.splitlines(), 1):
-                  if pat.search(line):
-                      hits.append(f'{p}:{i}')
-          if hits:
-              print('Potential secret patterns detected:', hits, file=sys.stderr)
-              sys.exit(1)
-          print('Secret pattern scan clean.')
-          EOF
+        run: python3 scripts/check_secrets.py
 
   docker-build:
     name: Build Container Images (no push)

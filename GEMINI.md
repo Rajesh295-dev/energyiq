@@ -24,9 +24,10 @@ Runtime guidance for Gemini / Antigravity agents working in this repository.
 
 ## Runtime Discipline
 
-1. **Respect Phase Scope**: Phase 0 governance and environment acceptance are complete; await
-   the reconciled EnergyIQ product master brief before beginning Phase 1. Do not create application
-   code, scaffold services, install unapproved packages, or commit/push until approved.
+1. **Respect Phase Scope**: Phases 0–8C and the *Inside EnergyIQ* case study are implemented in
+   the repository. Proceed only within the currently approved batch; do not alter authoritative
+   simulation physics, retrain ML models, install unapproved packages, modify live cloud resources,
+   or commit/push until approved.
 2. **Streamlined Execution**: Do not add unnecessary approval gates for routine, low-risk tasks
    once a phase is approved. Stop for owner approval only for destructive actions, sensitive
    credential/data access, external/global dependency installs, billable infrastructure or external

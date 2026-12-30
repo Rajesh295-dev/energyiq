@@ -149,7 +149,7 @@ AI-generated recommendations do not directly control physical infrastructure or 
 | Machine Learning | Python, scikit-learn, NumPy, pandas |
 | AI Service | FastAPI |
 | Optimization | Google OR-Tools |
-| Agentic AI | Model Context Protocol, provider-independent LLM integration |
+| Agentic AI | Model Context Protocol (`mcp==1.30.0`, local stdio server; excluded from HTTP runtime container), provider-independent LLM adapter (GroqCloud optional, deterministic fallback) |
 | API Documentation | OpenAPI |
 | Testing | JUnit, pytest, Playwright |
 | Containerization | Docker, Docker Compose |
@@ -209,19 +209,19 @@ The planned deployment architecture separates the frontend, application backend,
 
 | Component | Target Environment |
 |---|---|
-| Interactive frontend | Vercel |
-| Spring Boot application | Railway |
-| Python AI service | Railway |
-| PostgreSQL | Railway |
-| Local development | Docker Compose |
-| Continuous integration | GitHub Actions |
+| Interactive frontend & API gateway | Cloudflare Workers (`apps/web/worker.ts` + static assets, Cloudflare Access JWT) *(initial plan evaluated Vercel)* |
+| Spring Boot application | Railway (private origin behind `X-EnergyIQ-Origin-Auth`) |
+| Python AI service | Railway (private networking only) |
+| PostgreSQL | Railway (single-owner Flyway migrations `V1`–`V7`) |
+| Local development | Docker Compose (`energyiq` stack + optional observability overlay) |
+| Continuous integration | GitHub Actions (`ci.yml`) |
 
 ```mermaid
 flowchart LR
-    USER[Browser] --> WEB[Vercel Frontend]
-    WEB <-->|HTTPS / WSS| API[Spring Boot Backend]
+    USER[Browser] --> EDGE[Cloudflare Worker Gateway]
+    EDGE <-->|HTTPS + Origin Auth| API[Spring Boot Core API]
     subgraph Railway
-        API <--> PY[Python AI Service]
+        API <--> PY[Python AI Engine]
         API <--> PG[(PostgreSQL)]
     end
 ```
@@ -253,13 +253,13 @@ This approach supports controlled AI-assisted development while maintaining engi
 | Phase | Milestone | Status |
 |---|---|---|
 | 0 | Engineering governance and development foundation | Complete |
-| 1 | System architecture and application foundation | Local runtime accepted *(hosted CI pending)* |
-| 2 | Interactive campus digital twin | Planned |
-| 3 | Energy simulation and real-time streaming | Planned |
-| 4 | Data engineering and predictive analytics | Planned |
-| 5 | Energy optimization and agentic AI | Planned |
-| 6 | Security, reliability, and observability | Planned |
-| 7 | Cloud deployment and public demonstration | Planned |
+| 1 | System architecture and application foundation | Accepted (local PG 16 & hosted CI `50988006272`) |
+| 2 | Interactive 3D campus digital twin & seasonal weather sync | Implemented & locally accepted (`V3`–`V5`, 14 assets, 20 zones) |
+| 3 | EV fleet simulation, 1 Hz WebSocket streaming & Meshopt GLBs | Implemented & locally accepted (`26` ports, `724` draw calls) |
+| 4 | Data engineering, ML forecasting & anomaly detection | Implemented & re-qualified (`SIMULATED`, authoritative `phase4-v2.0.0`; archived `v1.0.0`) |
+| 5 | OR-Tools optimization, bounded Advisor & stdio MCP | Implemented & locally accepted (`mcp==1.30.0` local stdio only) |
+| 6 | Security, reliability & observability hardening | Implemented (`V6`/`V7` proposals & durable controls, `X-Session-Token`, Grafana/Loki overlay) |
+| 7 | Cloud qualification & *Inside EnergyIQ* case study | Local Gate A + `SYS-01..10` qualified locally; host `61/61` Java, PG16 `V7` IT & live staging QA pending |
 
 ## Engineering Inspiration
 
@@ -277,15 +277,14 @@ The platform is not intended to operate physical energy infrastructure, replace 
 
 ## Project Status
 
-EnergyIQ is under active development. **Phase 0** (governance and environment) and **Phase 1 local runtime acceptance** (modular monorepo, contracts, PostgreSQL 16 + Flyway seed schema, core API, FastAPI AI service shell, accessible catalog UI, and isolated Docker Compose stack) are complete.
+EnergyIQ is implemented across the full monorepo (`apps/web`, `services/core-api`, `services/ai-engine`, `contracts/`, `observability/`, and `/engineering` *Inside EnergyIQ* case study). **All campus telemetry, ML datasets, and tariffs are `SIMULATED` reference data** for fictional Gautam University—not physical utility telemetry or live actuator control.
 
-Verified Phase 1 foundation evidence (`2026-12-22`):
+Key verified local baselines (see [`docs/engineering/evidence-index.md`](docs/engineering/evidence-index.md) and [`docs/engineering/journal.md`](docs/engineering/journal.md) for exact logs and dates):
 
-- **Database & tests**: PostgreSQL `16.16` (Flyway schema v`2`), `1` fictional campus (`Gautam University`), `13` assets across `9` categories, `13` feeder links, and `7` starter scenarios; `9/9` unit/slice tests (Surefire), `1/1` PostgreSQL integration test (`PostgresMigrationIT`), `4/4` AI service tests (`pytest`), and `3/3` frontend tests (`vitest`) passed.
-- **Contracts & resilience**: `10/10` active Phase 1 OpenAPI responses validated live before and after `core-api` restart; degraded-mode status returned in `1026.7 ms` (under `3000 ms` limit) with all `13` assets remaining available while `ai-engine` was stopped, followed by clean recovery.
-- **Security & hygiene**: `npm audit --audit-level=high` (`0` vulnerabilities) and `pip-audit` (`0` vulnerabilities) passed locally. Hosted GitHub Actions CI and Maven `osv-scanner` execution remain pending push.
-
-Future simulation, forecasting, optimization, MCP, 3D campus rendering, and deployment capabilities are documented as planned architecture and will be reported with measured evidence as each phase is implemented.
+- **Foundation & Twin**: PostgreSQL `16.16` (`V1`–`V7`, durable control state with `control_revision`), `14` campus assets, `20` lighting zones, `26` EV charging ports, `15` Meshopt GLB models (`724` draw calls, `57–61 fps` on Apple M4 Pro), and `CampusFallback2D` when WebGL is disabled.
+- **Applied AI & Optimization**: Authoritative Java-exported `campus_year_v2` dataset (`35,040` rows, `0.0 kW` drift) & minimal `campus-physics-v1.json` contract, `phase4-v2.0.0` (`HistGradientBoosting` + 4-fault anomaly ablation; historical `phase4-v1.0.0` archived untouched), OR-Tools CBC MILP (`tariff-campus-java-v1` default, `24h×60m` & `6h×15m`, `0` hard-constraint violations), bounded 7-tool Advisor (`GroqCloud` optional + deterministic fallback), and local-only stdio MCP server (`mcp==1.30.0`, intentionally omitted from the HTTP runtime Docker image).
+- **Security & Observability**: Cloudflare Worker gateway (`apps/web/worker.ts`) with Access JWT verification + fail-closed `OriginAuthFilter`, server-issued `X-Session-Token` + first-frame WS `AUTH`, Flyway `V6`/`V7` single-transaction human-approved proposals & durable controls, `scripts/check_secrets.py` (incl. Groq `gsk_`), and optional local-only Prometheus/Grafana/Loki observability overlay.
+- **Known Limitations Pending Owner Verification**: Full host Java Maven `61/61` & PostgreSQL 16 `V7` `PostgresMigrationIT` execution, live staging runtime acceptance behind Cloudflare Access, in-memory visitor session tokens (reset on restart while `V7` control state persists), synthetic-only ML/tariffs, and `5` live UI screenshot captures for *Inside EnergyIQ*.
 
 ---
 

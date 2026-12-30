@@ -1,6 +1,6 @@
 # ADR-0003: Plain Typed WebSocket JSON Frames and Root `contracts/` Source of Truth
 
-- **Status**: Proposed (Phase 1 contracts — WS runtime implemented in Phase 3)
+- **Status**: Accepted (Phase 1 contracts; WS runtime implemented in Phase 3A; first-frame AUTH added in Phase 8A)
 - **Date**: 2026-12-22
 - **Applies To**: Cross-service APIs, Phase 3 real-time streaming, Phases 4–5 schemas
 
