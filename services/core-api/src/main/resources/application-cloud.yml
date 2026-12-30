@@ -42,3 +42,5 @@ energyiq:
   observability:
     grafana-internal-url: ${GRAFANA_INTERNAL_URL:}
     grafana-public-base-url: ${GRAFANA_PUBLIC_BASE_URL:}
+    relay:
+      enabled: ${PRIVATE_METRICS_RELAY_ENABLED:false}

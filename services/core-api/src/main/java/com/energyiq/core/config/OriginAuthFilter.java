@@ -20,13 +20,18 @@ import org.springframework.web.filter.OncePerRequestFilter;
 /**
  * Enforces fail-closed server-side origin authentication on all API, WebSocket, and actuator
  * endpoints except minimal health probes (/actuator/health*). When origin auth is enabled,
- * GET /actuator/prometheus is exclusively authenticated with the dedicated Bearer
- * OBSERVABILITY_SCRAPE_TOKEN and fails closed when missing or invalid.
+ * GET /actuator/prometheus and exact GET private metrics relay endpoints are exclusively
+ * authenticated with the dedicated Bearer OBSERVABILITY_SCRAPE_TOKEN and fail closed when
+ * missing or invalid.
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 1)
 public class OriginAuthFilter extends OncePerRequestFilter {
-    private static final String PROMETHEUS_PATH = "/actuator/prometheus";
+    private static final Set<String> BEARER_SCRAPE_PATHS = Set.of(
+            "/actuator/prometheus",
+            "/internal/observability/ai-engine/metrics",
+            "/internal/observability/postgres/metrics"
+    );
     private static final String AUTHORIZATION_HEADER = "Authorization";
     private static final String BEARER_PREFIX = "Bearer ";
 
@@ -63,6 +68,12 @@ public class OriginAuthFilter extends OncePerRequestFilter {
             HttpServletResponse response,
             FilterChain filterChain
     ) throws ServletException, IOException {
+        if (request.getRequestURI().startsWith("/internal/observability/")
+                && !isPrometheusScrapeRequest(request)) {
+            writeUnauthorized(response, "Only exact GET observability scrape requests are permitted.");
+            return;
+        }
+
         if (isPrometheusScrapeRequest(request)) {
             String bearerToken = extractBearerToken(request.getHeader(AUTHORIZATION_HEADER));
             if (!properties.matchesScrapeToken(bearerToken)) {
@@ -85,7 +96,7 @@ public class OriginAuthFilter extends OncePerRequestFilter {
 
     private boolean isPrometheusScrapeRequest(HttpServletRequest request) {
         return "GET".equalsIgnoreCase(request.getMethod())
-                && PROMETHEUS_PATH.equals(request.getRequestURI());
+                && BEARER_SCRAPE_PATHS.contains(request.getRequestURI());
     }
 
     private String extractBearerToken(String authorizationHeader) {

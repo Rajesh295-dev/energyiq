@@ -87,6 +87,16 @@ energyiq:
     loki-read-timeout-ms: ${LOKI_READ_TIMEOUT_MS:5000}
     campus-summary-interval-ms: ${CAMPUS_SUMMARY_INTERVAL_MS:10000}
     system-health-summary-interval-ms: ${SYSTEM_HEALTH_SUMMARY_INTERVAL_MS:15000}
+    relay:
+      enabled: ${PRIVATE_METRICS_RELAY_ENABLED:false}
+      poll-interval-ms: ${PRIVATE_METRICS_POLL_INTERVAL_MS:10000}
+      stale-after-ms: ${PRIVATE_METRICS_STALE_AFTER_MS:25000}
+      ai-connect-timeout-ms: ${PRIVATE_METRICS_AI_CONNECT_TIMEOUT_MS:1000}
+      ai-read-timeout-ms: ${PRIVATE_METRICS_AI_READ_TIMEOUT_MS:1500}
+      ai-total-timeout-ms: ${PRIVATE_METRICS_AI_TOTAL_TIMEOUT_MS:2500}
+      ai-max-response-bytes: ${PRIVATE_METRICS_AI_MAX_BYTES:65536}
+      db-statement-timeout-ms: ${PRIVATE_METRICS_DB_STATEMENT_TIMEOUT_MS:1500}
+      db-acquire-timeout-ms: ${PRIVATE_METRICS_DB_ACQUIRE_TIMEOUT_MS:2000}
   security:
     origin-auth:
       enabled: ${ORIGIN_AUTH_ENABLED:false}
