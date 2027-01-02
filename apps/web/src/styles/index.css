@@ -372,7 +372,7 @@
 }
 
 .eiq-campus-night.eiq-campus-glass-shell header,
-.eiq-campus-night.eiq-campus-glass-shell aside,
+.eiq-campus-night.eiq-campus-glass-shell aside:not([data-testid="advisor-drawer"]),
 .eiq-campus-night.eiq-campus-glass-shell section[aria-label="24-hour simulated campus timeline"],
 .eiq-campus-night [data-testid="camera-preset-dropdown-trigger"],
 .eiq-campus-night [data-testid="camera-preset-dropdown-menu"],
@@ -425,9 +425,44 @@
 
 .eiq-campus-night.eiq-campus-glass-shell header nav a:not([aria-current="page"]):hover,
 .eiq-campus-night.eiq-campus-glass-shell header [role="group"] button:not([aria-pressed="true"]):hover,
-.eiq-campus-night.eiq-campus-glass-shell aside button:hover,
+.eiq-campus-night.eiq-campus-glass-shell aside:not([data-testid="advisor-drawer"]) button:hover,
 .eiq-campus-night [data-testid="camera-preset-dropdown-menu"] button:not([aria-selected="true"]):hover {
   background-color: rgba(46, 82, 59, 0.55) !important;
+}
+
+/* Keep the light Advisor drawer and its controls immune to Night Mode glass overrides */
+.eiq-campus-night.eiq-campus-glass-shell [data-testid="advisor-drawer"] {
+  background-color: #f7f5ed !important;
+  border-color: #c9cabf !important;
+  color: #222d23 !important;
+  color-scheme: light;
+}
+
+.eiq-campus-night.eiq-campus-glass-shell [data-testid="advisor-drawer"] [data-testid="advisor-close-button"] {
+  background-color: #ffffff !important;
+  border-color: #8ca791 !important;
+  color: #1a5229 !important;
+}
+
+.eiq-campus-night.eiq-campus-glass-shell [data-testid="advisor-drawer"] [data-testid="advisor-close-button"]:hover {
+  background-color: #edf4ec !important;
+  border-color: #6f9076 !important;
+}
+
+.eiq-campus-night.eiq-campus-glass-shell [data-testid="advisor-drawer"] [data-testid="advisor-close-button"]:active {
+  background-color: #dfeadc !important;
+}
+
+.eiq-campus-night.eiq-campus-glass-shell [data-testid="advisor-drawer"] [data-testid="advisor-send-button"]:not(:disabled) {
+  background-color: #1a5229 !important;
+  border-color: #144120 !important;
+  color: #ffffff !important;
+}
+
+.eiq-campus-night.eiq-campus-glass-shell [data-testid="advisor-drawer"] [data-testid="advisor-send-button"]:disabled {
+  background-color: #dce2da !important;
+  border-color: #c2cabf !important;
+  color: #556156 !important;
 }
 
 /* Primary & muted typography contrast in Night glass mode */
@@ -675,12 +710,45 @@
   }
 }
 
+@keyframes eiq-advisor-btn-border-pulse {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 1.25px #86efac,
+      0 0 4.5px rgba(134, 239, 172, 0.48);
+  }
+  25% {
+    box-shadow:
+      0 0 0 1.25px #67e8f9,
+      0 0 5px rgba(103, 232, 249, 0.52);
+  }
+  50% {
+    box-shadow:
+      0 0 0 1.25px #c4b5fd,
+      0 0 4.5px rgba(196, 181, 253, 0.48);
+  }
+  75% {
+    box-shadow:
+      0 0 0 1.25px #fda4af,
+      0 0 5px rgba(253, 164, 175, 0.52);
+  }
+}
+
+.eiq-advisor-btn-border-pulse {
+  animation: eiq-advisor-btn-border-pulse 5s ease-in-out infinite;
+}
+
 .eiq-advisor-bot-pulse {
   transform-origin: center;
   animation: eiq-advisor-bot-pulse 5s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .eiq-advisor-btn-border-pulse {
+    animation: none;
+    box-shadow: none;
+  }
+
   .eiq-advisor-bot-pulse {
     animation: none;
     color: inherit;

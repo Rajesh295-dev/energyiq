@@ -408,7 +408,8 @@ export function AdvisorDrawer({
           type="button"
           onClick={onClose}
           aria-label="Close EnergyIQ Advisor"
-          className="cursor-pointer rounded-md border border-[#c9cabf] bg-white px-2.5 py-1 text-xs font-semibold text-[#2d382e] hover:bg-[#ecebe1]"
+          data-testid="advisor-close-button"
+          className="cursor-pointer rounded-md border border-[#8ca791] bg-white px-2.5 py-1 text-xs font-semibold text-[#1a5229] transition-colors hover:border-[#6f9076] hover:bg-[#edf4ec] active:bg-[#dfeadc] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1a5229] focus-visible:ring-offset-1"
         >
           Close
         </button>
@@ -640,7 +641,8 @@ export function AdvisorDrawer({
             <button
               type="submit"
               disabled={!input.trim()}
-              className="cursor-pointer rounded-lg bg-[#1a5229] px-3 py-2 text-xs font-semibold text-white hover:bg-[#144120] disabled:opacity-50"
+              data-testid="advisor-send-button"
+              className="cursor-pointer rounded-lg border border-[#144120] bg-[#1a5229] px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#144120] active:bg-[#0f3519] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1a5229] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:border-[#c2cabf] disabled:bg-[#dce2da] disabled:text-[#556156] disabled:opacity-100"
             >
               Send
             </button>
