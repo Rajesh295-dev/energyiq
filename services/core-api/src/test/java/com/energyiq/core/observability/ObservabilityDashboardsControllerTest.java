@@ -23,9 +23,12 @@ class ObservabilityDashboardsControllerTest {
         assertThat(res.grafanaReachable()).isFalse();
         assertThat(res.publicBaseUrl()).isEqualTo("http://127.0.0.1:3001");
         assertThat(res.theme()).isEqualTo("dark");
-        assertThat(res.publicDashboards()).hasSize(3);
+        assertThat(res.publicDashboards()).hasSize(4);
         assertThat(res.publicDashboards())
                 .allMatch(d -> d.publicPath().matches("^/public-dashboards/[0-9a-f]{32}\\?kiosk&theme=dark$"));
+        assertThat(res.publicDashboards())
+                .anyMatch(d -> d.id().equals("ai-observability")
+                        && d.publicPath().equals("/public-dashboards/e1900004000040008000000000000004?kiosk&theme=dark"));
     }
 
     @Test

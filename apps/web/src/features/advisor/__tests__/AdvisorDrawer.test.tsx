@@ -183,4 +183,76 @@ describe('AdvisorDrawer', () => {
       expect(screen.getByText(/AI service unavailable/i)).toBeInTheDocument();
     });
   });
+
+  it('progressively renders SSE streamed tokens, displays TTFT, and cancels cleanly via Stop', async () => {
+    let releaseStream: (() => void) | undefined;
+    let capturedSignal: AbortSignal | undefined;
+
+    vi.spyOn(apiClient, 'advisorChatStream').mockImplementationOnce(async (_payload, handlers, signal) => {
+      capturedSignal = signal;
+      handlers.onMeta?.({ mode: 'GROQ_CLOUD', model: 'openai/gpt-oss-20b' });
+      handlers.onToken?.('Peak demand ');
+      handlers.onToken?.('is 3025 kW.');
+      await new Promise<void>((resolve) => {
+        releaseStream = resolve;
+      });
+      if (signal?.aborted) {
+        return;
+      }
+      handlers.onDone({
+        schemaVersion: '1.0.0',
+        kind: 'ADVISOR_RESPONSE',
+        mode: 'GROQ_CLOUD',
+        model: 'openai/gpt-oss-20b',
+        inferenceMode: 'streaming',
+        ttftMs: 182,
+        answer: 'Peak demand is 3025 kW.',
+        citations: [],
+        toolCalls: [],
+        latencyMs: 410,
+        checkedAt: '2027-01-02T06:40:00Z',
+      });
+    });
+
+    const user = userEvent.setup();
+    render(<AdvisorDrawer open onClose={() => {}} streamingEnabled />);
+
+    await user.click(screen.getByRole('button', { name: 'When will campus demand peak?' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Peak demand is 3025 kW.')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Stop/i })).toBeInTheDocument();
+    });
+
+    releaseStream?.();
+    await waitFor(() => {
+      expect(screen.getByText(/TTFT 182 ms/i)).toBeInTheDocument();
+      expect(screen.getAllByText('Peak demand is 3025 kW.')).toHaveLength(1);
+    });
+    expect(capturedSignal?.aborted).toBe(false);
+
+    // Second request: abort mid-stream via Stop button
+    let secondSignal: AbortSignal | undefined;
+    vi.spyOn(apiClient, 'advisorChatStream').mockImplementationOnce(async (_payload, handlers, signal) => {
+      secondSignal = signal;
+      handlers.onMeta?.({ mode: 'GROQ_CLOUD', model: 'openai/gpt-oss-20b' });
+      handlers.onToken?.('Partial reply');
+      return new Promise((_resolve, reject) => {
+        signal?.addEventListener('abort', () => {
+          reject(new DOMException('Aborted', 'AbortError'));
+        });
+      });
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Explain current anomalies' }));
+    await waitFor(() => {
+      expect(screen.getByText('Partial reply')).toBeInTheDocument();
+    });
+    await user.click(screen.getByRole('button', { name: /Stop/i }));
+    await waitFor(() => {
+      expect(secondSignal?.aborted).toBe(true);
+      expect(screen.getByText('Partial reply')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Stop/i })).not.toBeInTheDocument();
+    });
+  });
 });

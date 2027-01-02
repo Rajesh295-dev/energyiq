@@ -212,3 +212,52 @@ It preserves:
 ### Public release operational scope (2026-12-30)
 
 Owner confirmed production accessibility on desktop and mobile after opt-in public visitor mode; previews retain Access. Gateway private-route rejection, server-side origin authentication, dedicated scrape authentication and public Grafana read-only scope are unchanged in design. The release passed 233 local application tests (one skipped), and the prior private telemetry evidence remains separately dated. Post-switch endpoint probes and sustained traffic/load checks are not yet archived. Monitor request pressure, Worker 429s, CPU/memory, scrape freshness and Groq quotas; public throttles are per Worker isolate and Core API instance, not distributed quotas.
+
+---
+
+## 7. AI Observability & LLMOps Dashboard (`energyiq-ai-observability`)
+
+- **Dashboard**: `observability/grafana/dashboards/public/ai-observability.json` (`uid: energyiq-ai-observability`, public path `/public-dashboards/e1900004000040008000000000000004?kiosk&theme=dark`, default range **`now-1h` to `now`** with a separately labeled 24-hour summary row, **`5s` refresh**, dark theme, 30 panels).
+- **Monitor navigation order**: `System Health` (default) → `AI Observability` → `Campus Energy` → `EV Operations` → `Live Twin & EV` → `3D Renderer`.
+- **Top Active Model & Provider Strip** (panels 20–25): dynamically populated from `energyiq_ai_runtime_info` (configured model, developer, provider, inference mode, billing tier, pricing verified date), `energyiq_ai_last_inference_info` (shown separately whenever last successfully used model differs from configured model), `energyiq_ai_last_success_timestamp_seconds`, and `energyiq_ai_provider_last_call_success` (`Untested` until a real upstream call runs — API key presence alone is never treated as `Healthy`).
+- **Human-readable operation labels**: `AI Operations Summary` maps raw Prometheus `operation` labels via Grafana value mappings (`anomalies` → `Anomaly Detection`, `advisor` → `AI Advisor`, `forecast_demand` → `Demand Forecasting`, `forecast_solar` → `Solar Forecasting`, `optimize` → `Energy Optimization`), preserving underlying metric labels verbatim.
+- **Cloud relay allowlist**: `PrometheusExpositionFilter` and `observability/alloy/config.river.example` allowlist only the bounded AI Engine metrics below (zero prompts, responses, session IDs, API keys, or PII).
+
+### End-to-End SSE Streaming & Non-Buffering Proxy Requirements
+- **Default UI mode**: Non-streaming (`VITE_ADVISOR_STREAMING_ENABLED` defaults to `false`). Opt-in streaming path: React `AdvisorDrawer` (`client.ts#advisorChatStream`) → Cloudflare Worker (`POST /api/v1/ai/advisor/chat/stream`) → Spring Boot `AiIntelligenceController` (`HttpClient.Version.HTTP_1_1`, `StreamingResponseBody` + `flush()`, pre-content fallback only so tools never duplicate) → FastAPI `POST /api/v1/advisor/chat/stream` (`StreamingResponse`) → GroqCloud (`stream: true`, `stream_options: {"include_usage": true}`).
+- **Response headers**: `Content-Type: text/event-stream`, `Cache-Control: no-cache, no-transform`, and `X-Accel-Buffering: no`.
+- **Events**: `meta`, `tool`, `token`, `done` (persists single-use managed action proposals in Core API when attached). Falls back cleanly to non-streaming `POST /api/v1/ai/advisor/chat` on `404`/`405`/non-SSE responses.
+- **Cancellation & safety**: `AbortController` + `Stop` button aborts upstream streaming, suppresses stale chunks via request sequence IDs, sets `cancel_event` in FastAPI on disconnect, and records `energyiq_ai_llm_stream_cancellations_total` / `energyiq_ai_llm_stream_errors_total`.
+- **Oracle/reverse-proxy note**: If routing `/api/v1/ai/advisor/chat/stream` through Nginx (`apps/web/nginx.conf` serves static SPA only), configure `proxy_buffering off;`, `proxy_cache off;`, and `proxy_read_timeout 60s;`. Cloudflare Workers streams `ReadableStream` bodies directly without buffering when `Cache-Control: no-cache, no-transform` and `X-Accel-Buffering: no` are set.
+
+### Verified Equivalent Paid Pricing (`services/ai-engine/app/core/pricing.py`)
+- EnergyIQ uses **GroqCloud Free Tier** by default (`actual billed cost = $0.00`).
+- **Estimated Equivalent Cost** computes what observed provider-reported tokens would cost under published paid inference rates over the selected dashboard range (`sum(increase(energyiq_ai_llm_equivalent_cost_usd_total[$__range]))`, displayed to 6 decimals as *estimated equivalent paid cost*, never *actual billed expense*).
+- **Verified rates (last verified `2027-01-02`, sources: `https://console.groq.com/docs/models`, `https://groq.com/pricing`)**:
+  - `openai/gpt-oss-20b` (`groq`): Input `$0.17 / 1M`, Cached Input `$0.09 / 1M`, Output `$0.36 / 1M` (`cached_tokens` is a subset of `prompt_tokens`).
+  - Override via `AI_ENGINE_MODEL_PRICING_JSON`. Unpriced models/providers return `None` and display `N/A`.
+
+### Supported vs. Unavailable Metrics (Honest Contract)
+
+| Category | Metric(s) | Provenance / Status |
+| --- | --- | --- |
+| Active Runtime & Last Used | `energyiq_ai_runtime_info{provider,model,model_display_name,model_developer,inference_mode,billing_tier,pricing_verified_date}`, `energyiq_ai_last_inference_info{provider,model,model_display_name,model_developer,inference_mode}`, `energyiq_ai_last_success_timestamp_seconds` | Measured runtime metadata (configured vs last succeeded distinguished) |
+| Operations & Latency | `energyiq_ai_operations_total{operation,status}`, `energyiq_ai_operation_duration_seconds{operation}`, `energyiq_ai_active_requests{operation}` | Measured (`advisor`, `forecast_demand`, `forecast_solar`, `anomalies`, `optimize`) |
+| LLM Calls & Fallbacks | `energyiq_ai_llm_calls_total{provider,model,outcome}`, `energyiq_ai_llm_call_duration_seconds{provider,model}`, `energyiq_ai_llm_fallbacks_total{reason}` | Measured (bounded outcomes & fallback reasons) |
+| Streaming & TTFT | `energyiq_ai_llm_ttft_seconds{provider,model}`, `energyiq_ai_llm_stream_errors_total{provider,reason}`, `energyiq_ai_llm_stream_cancellations_total{provider}` | Measured on real SSE streaming calls only (first non-empty visible `delta.content`) |
+| Token Usage & Speed | `energyiq_ai_llm_tokens_total{provider,model,type}`, `energyiq_ai_llm_tokens_per_request{provider,model}` | Provider-reported only (`input`, `output`, `cached`; never estimated). |
+| Estimated Equivalent Cost | `energyiq_ai_llm_equivalent_cost_usd_total{provider,model,token_type}` | Calculated from provider-reported tokens × verified paid rate (`$0.00` billed on Free Tier; `N/A` if unpriced) |
+| Advisor & Recommendations | `energyiq_ai_advisor_queries_total{mode,outcome}`, `energyiq_ai_recommendations_total{type}` | Measured (`optimization_schedule`, `action_proposal`) |
+| Business Impact | `energyiq_ai_optimization_last_{savings_currency,energy_savings_kwh,peak_reduction_kw}`, `energyiq_ai_optimization_estimated_{savings_currency,energy_savings_kwh}_total`, `energyiq_ai_optimization_constraints_violated_total` | `SIMULATED` / `OPTIMIZED_RECOMMENDATION` (comparable solves only) |
+| Resources & Availability | `process_cpu_seconds_total`, `process_resident_memory_bytes`, `energyiq_ai_ready`, `energyiq_ai_models_available`, `energyiq_ai_models_artifact_bytes`, `energyiq_ai_provider_configured{provider}`, `energyiq_ai_provider_last_call_success{provider}` | Measured (`artifact_bytes` reports on-disk `.joblib` footprint, not per-model RAM; `provider_last_call_success` requires a real upstream call) |
+
+### Business Impact Formula Validation (`WINTER/CLEAR`, 24h, 60m steps, `initialSocPct=50%`)
+- Verified directly via `solve_dispatch_optimization` (`status=OPTIMAL`, `0` constraint violations, `BESS_ROUND_TRIP_EFF = 0.90`, `eta = sqrt(0.90)`):
+  - **Energy delta (`-224.33` to `-224.38 kWh`)**: Baseline grid import (`69,183.55 kWh`) minus optimized grid import (`69,407.93 kWh`). The BESS charges `2,241.87 kWh` off-peak and discharges `2,017.67 kWh` on-peak (`endSoc = 50.0%`), incurring **`224.20 kWh`** in round-trip conversion losses (`10%`), plus `0.14 kWh` baseline EV profile rounding shortfall (`2,899.86` vs `2,900.00 kWh`). Negative energy savings are therefore **physically legitimate** and colored amber in Grafana (green when `>= 0`).
+  - **Cost savings (`$601.51`)**: Energy arbitrage (`$11,889.73 - $11,504.89 = $384.84`) + peak demand charge savings (`$1,509.29 - $1,292.62 = $216.67`, i.e., `541.67 kW × $0.40/kW-day`).
+  - **Peak demand reduction (`541.67 kW`)**: `3,773.23 kW` baseline peak minus `3,231.56 kW` optimized peak.
+
+- **Production rollout note**: Railway hosts `ai-engine` and `core-api` (keep `PRIVATE_METRICS_RELAY_ENABLED=true` and monitor `ai-engine` RSS; local observed `~220 MiB / 256 MiB`). Oracle Cloud hosts Grafana OSS, Alloy, and Nginx.
+1. Deploy updated `ai-engine` and `core-api` to Railway, then deploy Cloudflare Workers (`VITE_API_BASE_URL=same-origin`, `VITE_ADVISOR_STREAMING_ENABLED=false`).
+2. Provision `ai-observability.json` on Oracle Grafana, enable its public dashboard token (`e1900004000040008000000000000004`), and add it to the Nginx read-only allowlist alongside the existing 3 dashboards.
+3. Update Oracle Alloy's `ai_engine_allowlist` regex from `observability/alloy/config.river.example` and reload Alloy.

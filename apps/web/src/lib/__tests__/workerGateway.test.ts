@@ -602,4 +602,47 @@ describe('Cloudflare Worker API Gateway', () => {
     expect((await get('2001:db8::aaaa')).status).toBe(429);
   });
 
+  it('allows Advisor SSE streaming route with non-buffering headers and preserves auth guards', async () => {
+    const streamEnv = makeEnv({
+      PUBLIC_VISITOR_ACCESS: 'true',
+      UPSTREAM_FETCHER: vi.fn(async () =>
+        new Response('event: meta\ndata: {"mode":"GROQ_CLOUD"}\n\nevent: done\ndata: {}\n\n', {
+          status: 200,
+          headers: { 'Content-Type': 'text/event-stream; charset=utf-8' },
+        }),
+      ),
+    });
+    const streamUrl = `${STAGING_BASE}/api/v1/ai/advisor/chat/stream`;
+    const baseHeaders = { 'CF-Connecting-IP': '192.0.2.25', Origin: STAGING_BASE };
+
+    // Missing session credentials rejected with 401
+    expect(
+      (await handleWorkerRequest(new Request(streamUrl, { method: 'POST', headers: baseHeaders }), streamEnv)).status,
+    ).toBe(401);
+
+    const scopedHeaders = {
+      ...baseHeaders,
+      'Content-Type': 'application/json',
+      'X-Session-Id': 'visitor-stream-1',
+      'X-Session-Token': `st_${'b'.repeat(64)}`,
+    };
+    const res = await handleWorkerRequest(
+      new Request(streamUrl, {
+        method: 'POST',
+        headers: scopedHeaders,
+        body: JSON.stringify({ message: 'Summarize grid peak' }),
+      }),
+      streamEnv,
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Content-Type')).toContain('text/event-stream');
+    expect(res.headers.get('Cache-Control')).toBe('no-cache, no-transform');
+    expect(res.headers.get('X-Accel-Buffering')).toBe('no');
+    expect(await res.text()).toContain('event: done');
+
+    const sentHeaders = vi.mocked(streamEnv.UPSTREAM_FETCHER!).mock.calls[0][1]!.headers as Headers;
+    expect(sentHeaders.get('X-EnergyIQ-Origin-Auth')).toBe(ORIGIN_SECRET);
+    expect(sentHeaders.get('X-Session-Token')).toBe(scopedHeaders['X-Session-Token']);
+  });
+
 });

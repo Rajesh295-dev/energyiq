@@ -404,4 +404,90 @@ class PrivateMetricsRelayTest {
             svc.stop();
         }
     }
+
+    @Test
+    void filtersNewAiObservabilityLlmAndOptimizationMetricsWhileBlockingUnknownLabels() {
+        String raw = """
+                # HELP energyiq_ai_operations_total Total logical AI operations
+                # TYPE energyiq_ai_operations_total counter
+                energyiq_ai_operations_total{operation="advisor",status="success"} 5.0
+                energyiq_ai_operations_total{operation="advisor",status="success",prompt="leak"} 9.0
+                # HELP energyiq_ai_llm_tokens_total Provider-reported tokens
+                # TYPE energyiq_ai_llm_tokens_total counter
+                energyiq_ai_llm_tokens_total{provider="groq",model="openai/gpt-oss-20b",type="input"} 420.0
+                energyiq_ai_llm_tokens_total{provider="groq",model="openai/gpt-oss-20b",type="output"} 110.0
+                # HELP energyiq_ai_optimization_last_savings_currency Latest simulated savings
+                # TYPE energyiq_ai_optimization_last_savings_currency gauge
+                energyiq_ai_optimization_last_savings_currency 145.5
+                # HELP energyiq_ai_models_available Model availability
+                # TYPE energyiq_ai_models_available gauge
+                energyiq_ai_models_available 1.0
+                # HELP energyiq_ai_provider_configured Provider config readiness
+                # TYPE energyiq_ai_provider_configured gauge
+                energyiq_ai_provider_configured{provider="groq"} 1.0
+                energyiq_ai_secret_prompt_total{content="forbidden"} 1.0
+                """;
+        Instant collectedAt = Instant.parse("2027-01-02T05:00:00Z");
+        FilteredPayload filtered = PrometheusExpositionFilter.filterAiEnginePayload(raw, collectedAt);
+        String text = filtered.expositionText();
+
+        assertThat(filtered.sampleCount()).isEqualTo(6);
+        assertThat(text).contains("energyiq_ai_operations_total{operation=\"advisor\",status=\"success\"} 5.0");
+        assertThat(text).contains("energyiq_ai_llm_tokens_total{provider=\"groq\",model=\"openai/gpt-oss-20b\",type=\"input\"} 420.0");
+        assertThat(text).contains("energyiq_ai_llm_tokens_total{provider=\"groq\",model=\"openai/gpt-oss-20b\",type=\"output\"} 110.0");
+        assertThat(text).contains("energyiq_ai_optimization_last_savings_currency 145.5");
+        assertThat(text).contains("energyiq_ai_models_available 1.0");
+        assertThat(text).contains("energyiq_ai_provider_configured{provider=\"groq\"} 1.0");
+        assertThat(text).doesNotContain("prompt=\"leak\"");
+        assertThat(text).doesNotContain("energyiq_ai_secret_prompt_total");
+    }
+
+    @Test
+    void filtersStreamingTtftCostAndRuntimeInfoMetricsWhileDroppingDisallowedLabels() {
+        String raw = """
+                # HELP energyiq_ai_llm_equivalent_cost_usd_total Estimated equivalent paid cost
+                # TYPE energyiq_ai_llm_equivalent_cost_usd_total counter
+                energyiq_ai_llm_equivalent_cost_usd_total{provider="groq",model="openai/gpt-oss-20b",token_type="input"} 0.00055386
+                energyiq_ai_llm_equivalent_cost_usd_total{provider="groq",model="openai/gpt-oss-20b",token_type="input",user="alice"} 0.99
+                # HELP energyiq_ai_llm_ttft_seconds Time to first visible content token
+                # TYPE energyiq_ai_llm_ttft_seconds histogram
+                energyiq_ai_llm_ttft_seconds_bucket{le="0.25",provider="groq",model="openai/gpt-oss-20b"} 2.0
+                energyiq_ai_llm_ttft_seconds_bucket{le="+Inf",provider="groq",model="openai/gpt-oss-20b"} 2.0
+                energyiq_ai_llm_ttft_seconds_sum{provider="groq",model="openai/gpt-oss-20b"} 0.36
+                energyiq_ai_llm_ttft_seconds_count{provider="groq",model="openai/gpt-oss-20b"} 2.0
+                # HELP energyiq_ai_llm_stream_errors_total Streaming errors
+                # TYPE energyiq_ai_llm_stream_errors_total counter
+                energyiq_ai_llm_stream_errors_total{provider="groq",reason="timeout"} 1.0
+                # HELP energyiq_ai_llm_stream_cancellations_total Stream cancellations
+                # TYPE energyiq_ai_llm_stream_cancellations_total counter
+                energyiq_ai_llm_stream_cancellations_total{provider="groq"} 1.0
+                # HELP energyiq_ai_runtime_info Configured runtime info
+                # TYPE energyiq_ai_runtime_info gauge
+                energyiq_ai_runtime_info{provider="Groq",model="openai/gpt-oss-20b",model_display_name="GPT-OSS-20B",model_developer="OpenAI",inference_mode="Streaming",billing_tier="Free Tier",pricing_verified_date="2027-01-02"} 1.0
+                energyiq_ai_runtime_info{provider="Groq",model="openai/gpt-oss-20b",model_display_name="GPT-OSS-20B",model_developer="OpenAI",inference_mode="Streaming",billing_tier="Free Tier",pricing_verified_date="2027-01-02",secret="bad"} 1.0
+                # HELP energyiq_ai_last_inference_info Last successful inference metadata
+                # TYPE energyiq_ai_last_inference_info gauge
+                energyiq_ai_last_inference_info{provider="Groq",model="openai/gpt-oss-20b",model_display_name="GPT-OSS-20B",model_developer="OpenAI",inference_mode="Streaming"} 1.0
+                # HELP energyiq_ai_last_success_timestamp_seconds Last success timestamp
+                # TYPE energyiq_ai_last_success_timestamp_seconds gauge
+                energyiq_ai_last_success_timestamp_seconds 1798872000.0
+                """;
+
+        Instant collectedAt = Instant.parse("2027-01-02T06:40:00Z");
+        FilteredPayload filtered = PrometheusExpositionFilter.filterAiEnginePayload(raw, collectedAt);
+        String text = filtered.expositionText();
+
+        assertThat(filtered.sampleCount()).isEqualTo(10);
+        assertThat(text).contains("energyiq_ai_llm_equivalent_cost_usd_total{provider=\"groq\",model=\"openai/gpt-oss-20b\",token_type=\"input\"} 0.00055386");
+        assertThat(text).contains("energyiq_ai_llm_ttft_seconds_bucket{le=\"+Inf\",provider=\"groq\",model=\"openai/gpt-oss-20b\"} 2.0");
+        assertThat(text).contains("energyiq_ai_llm_ttft_seconds_sum{provider=\"groq\",model=\"openai/gpt-oss-20b\"} 0.36");
+        assertThat(text).contains("energyiq_ai_llm_ttft_seconds_count{provider=\"groq\",model=\"openai/gpt-oss-20b\"} 2.0");
+        assertThat(text).contains("energyiq_ai_llm_stream_errors_total{provider=\"groq\",reason=\"timeout\"} 1.0");
+        assertThat(text).contains("energyiq_ai_llm_stream_cancellations_total{provider=\"groq\"} 1.0");
+        assertThat(text).contains("energyiq_ai_runtime_info{provider=\"Groq\"");
+        assertThat(text).contains("energyiq_ai_last_inference_info{provider=\"Groq\"");
+        assertThat(text).contains("energyiq_ai_last_success_timestamp_seconds 1798872000.0");
+        assertThat(text).doesNotContain("user=\"alice\"");
+        assertThat(text).doesNotContain("secret=\"bad\"");
+    }
 }

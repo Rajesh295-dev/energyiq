@@ -258,6 +258,13 @@ function makeDashboards(grafanaReachable: boolean): ObservabilityDashboardsRespo
         description: 'Service availability and API latency.',
         publicPath: '/public-dashboards/e1900003000040008000000000000003?kiosk&theme=dark',
       },
+      {
+        id: 'ai-observability',
+        title: 'AI Observability',
+        category: 'LLMOps & AI',
+        description: 'AI Engine request performance, tokens, resources, and optimization impact.',
+        publicPath: '/public-dashboards/e1900004000040008000000000000004?kiosk&theme=dark',
+      },
     ],
   };
 }
@@ -332,10 +339,11 @@ describe('MonitorPage 5-tab Grafana + interactive twin integration', () => {
     expect(await screen.findByTestId('monitor-page')).toBeInTheDocument();
     expect(screen.getByTestId('monitor-tab-system-health')).toHaveAttribute('aria-selected', 'true');
 
-    // Verify exact tab order: System Health -> Campus Energy -> EV Operations -> Live Twin & EV -> 3D Renderer
+    // Verify exact tab order: System Health -> AI Observability -> Campus Energy -> EV Operations -> Live Twin & EV -> 3D Renderer
     const tabLabels = screen.getAllByRole('tab').map((t) => t.textContent);
     expect(tabLabels).toEqual([
       'System Health',
+      'AI Observability',
       'Campus Energy',
       'EV Operations',
       'Live Twin & EV',
@@ -364,6 +372,9 @@ describe('MonitorPage 5-tab Grafana + interactive twin integration', () => {
     renderWithClient(false);
 
     await screen.findByTestId('monitor-page');
+    await user.click(screen.getByTestId('monitor-tab-ai-observability'));
+    expect(await screen.findByTestId('grafana-offline-ai-observability')).toBeInTheDocument();
+
     await user.click(screen.getByTestId('monitor-tab-campus-energy'));
     expect(await screen.findByTestId('grafana-offline-campus-energy')).toBeInTheDocument();
 
@@ -379,9 +390,16 @@ describe('MonitorPage 5-tab Grafana + interactive twin integration', () => {
     await screen.findByTestId('monitor-page');
     expect(screen.queryByRole('heading', { name: /Live Monitor/i })).not.toBeInTheDocument();
 
-    // Keyboard navigation works across ordered tabs (System Health -> Campus Energy -> EV Operations -> Live Twin & EV -> 3D Renderer)
+    // Keyboard navigation works across ordered tabs (System Health -> AI Observability -> Campus Energy -> EV Operations -> Live Twin & EV -> 3D Renderer)
     const healthTab = screen.getByTestId('monitor-tab-system-health');
     healthTab.focus();
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByTestId('monitor-tab-ai-observability')).toHaveAttribute('aria-selected', 'true');
+    const aiIframe = await screen.findByTitle(/AI Observability — Grafana OSS Public Dashboard/i);
+    expect(aiIframe).toHaveAttribute(
+      'src',
+      'http://127.0.0.1:3001/public-dashboards/e1900004000040008000000000000004?kiosk&theme=dark',
+    );
     await user.keyboard('{ArrowRight}');
     expect(screen.getByTestId('monitor-tab-campus-energy')).toHaveAttribute('aria-selected', 'true');
     await user.keyboard('{ArrowRight}');
@@ -487,7 +505,8 @@ describe('MonitorPage 5-tab Grafana + interactive twin integration', () => {
     expect(screen.getByRole('button', { name: 'Day' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Night' })).toBeInTheDocument();
 
-    // All 5 Monitor sub-navigation tabs remain intact
+    // All 6 Monitor sub-navigation tabs remain intact
+    expect(screen.getByTestId('monitor-tab-ai-observability')).toBeInTheDocument();
     expect(screen.getByTestId('monitor-tab-twin')).toBeInTheDocument();
     expect(screen.getByTestId('monitor-tab-campus-energy')).toBeInTheDocument();
     expect(screen.getByTestId('monitor-tab-ev-operations')).toBeInTheDocument();
@@ -586,5 +605,52 @@ describe('MonitorPage 5-tab Grafana + interactive twin integration', () => {
     await waitFor(() => {
       expect(screen.queryByText(/Deterministic Test Fixtures/i)).not.toBeInTheDocument();
     });
+  });
+
+  it('fails closed instead of embedding an unregistered Grafana token when catalog omits ai-observability', async () => {
+    const user = userEvent.setup();
+    const partialDash = makeDashboards(true);
+    partialDash.publicDashboards = partialDash.publicDashboards.filter(
+      (d) => d.id !== 'ai-observability',
+    );
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('/api/v1/sessions')) {
+        return new Response(
+          JSON.stringify({ sessionId: 's-monitor-test', sessionToken: 'st_monitor_test_token_004' }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      const payload = url.includes('/api/v1/system/dashboards')
+        ? partialDash
+        : url.includes('/api/v1/system/status')
+          ? {
+              schemaVersion: '1.0.0',
+              overallStatus: 'UP',
+              checkedAt: '2026-12-25T00:00:00Z',
+              dataClassification: 'OPERATIONAL_STATUS',
+              evFixturesEnabled: false,
+              services: [],
+            }
+          : makeSimResponse();
+      return new Response(JSON.stringify(payload), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <MonitorPage telemetryStatus="LIVE" />
+      </QueryClientProvider>,
+    );
+
+    await user.click(await screen.findByTestId('monitor-tab-ai-observability'));
+    expect(await screen.findByTestId('grafana-offline-ai-observability')).toBeInTheDocument();
+    expect(screen.getByText(/not yet enabled on the running backend/i)).toBeInTheDocument();
+    expect(
+      screen.queryByTitle(/AI Observability — Grafana OSS Public Dashboard/i),
+    ).not.toBeInTheDocument();
   });
 });
