@@ -15,6 +15,11 @@ import joblib
 import numpy as np
 from pydantic import BaseModel, Field
 
+from app.core.metrics import (
+    record_operation,
+    track_active_operation,
+    update_model_metrics,
+)
 from app.forecasting.dataset import SEASONS, WEATHERS
 from app.forecasting.train import DEFAULT_MODELS_DIR, build_anomaly_features
 from app.physics.campus_physics import (
@@ -119,6 +124,7 @@ class IntelligenceService:
         manifest_path = self.models_dir / "manifest.json"
         if not manifest_path.exists():
             self.load_error = "Model manifest not found."
+            update_model_metrics(False)
             return
         try:
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -135,10 +141,12 @@ class IntelligenceService:
             self.manifest = manifest
             self.models = loaded
             self.available = True
+            update_model_metrics(True, self.models_dir)
         except Exception as exc:
             self.available = False
             self.models = {}
             self.load_error = f"Artifact load failed: {type(exc).__name__}"
+            update_model_metrics(False)
 
     def _ensure_available(self) -> None:
         if not self.available:
@@ -164,6 +172,11 @@ class IntelligenceService:
         )
 
     def forecast(self, req: ForecastRequest) -> ForecastResponse:
+        op = "forecast_demand" if req.target == "DEMAND" else "forecast_solar"
+        with track_active_operation(op):
+            return self._forecast_impl(req, op)
+
+    def _forecast_impl(self, req: ForecastRequest, op: str) -> ForecastResponse:
         self._ensure_available()
         started = time.perf_counter()
 
@@ -202,6 +215,9 @@ class IntelligenceService:
                 "intervalCoveragePct": float(eval_meta["p10p90CoveragePct"]),
             }
             baseline_ref = "Seasonal-Naive (t-24h)"
+            demand_rows: list[list[float]] = []
+            demand_pts: list[float] = []
+            demand_meta: list[tuple[datetime, float]] = []
 
             for i in range(steps):
                 ts = start_local + timedelta(minutes=req.timestepMinutes * i)
@@ -230,33 +246,39 @@ class IntelligenceService:
                 )
                 roll_24h = float(np.mean(demand_history[-lag_24h_steps:]))
 
-                X = np.array(
-                    [
-                        [
-                            math.sin(2.0 * math.pi * mins / 1440.0),
-                            math.cos(2.0 * math.pi * mins / 1440.0),
-                            math.sin(2.0 * math.pi * dow / 7.0),
-                            math.cos(2.0 * math.pi * dow / 7.0),
-                            math.sin(2.0 * math.pi * doy / 365.0),
-                            math.cos(2.0 * math.pi * doy / 365.0),
-                            1 if dow >= 5 else 0,
-                            season_code,
-                            weather_code,
-                            elev,
-                            temp_c,
-                            lag_1h,
-                            lag_24h,
-                            lag_168h,
-                            roll_24h,
-                        ]
-                    ],
-                    dtype=float,
-                )
+                row = [
+                    math.sin(2.0 * math.pi * mins / 1440.0),
+                    math.cos(2.0 * math.pi * mins / 1440.0),
+                    math.sin(2.0 * math.pi * dow / 7.0),
+                    math.cos(2.0 * math.pi * dow / 7.0),
+                    math.sin(2.0 * math.pi * doy / 365.0),
+                    math.cos(2.0 * math.pi * doy / 365.0),
+                    1 if dow >= 5 else 0,
+                    season_code,
+                    weather_code,
+                    elev,
+                    temp_c,
+                    lag_1h,
+                    lag_24h,
+                    lag_168h,
+                    roll_24h,
+                ]
+                X = np.array([row], dtype=float)
                 pt = max(0.0, float(m_pt.predict(X)[0]))  # type: ignore[attr-defined]
-                lo = max(0.0, float(m_lo.predict(X)[0]))  # type: ignore[attr-defined]
-                hi = max(pt, float(m_hi.predict(X)[0]))  # type: ignore[attr-defined]
-                lo = min(lo, pt)
                 demand_history.append(pt)
+                demand_rows.append(row)
+                demand_pts.append(pt)
+                demand_meta.append((ts, lag_24h))
+
+            # Batch P10/P90 quantile predictions (no feedback into demand_history).
+            X_batch = np.array(demand_rows, dtype=float)
+            lo_preds = m_lo.predict(X_batch)  # type: ignore[attr-defined]
+            hi_preds = m_hi.predict(X_batch)  # type: ignore[attr-defined]
+            for (ts, lag_24h), pt, raw_lo, raw_hi in zip(
+                demand_meta, demand_pts, lo_preds, hi_preds, strict=True
+            ):
+                lo = min(max(0.0, float(raw_lo)), pt)
+                hi = max(pt, float(raw_hi))
                 points.append(
                     ForecastPoint(
                         timestamp=ts.isoformat(),
@@ -332,7 +354,9 @@ class IntelligenceService:
                     )
                 )
 
-        latency_ms = round((time.perf_counter() - started) * 1000.0, 2)
+        elapsed_s = max(0.0, time.perf_counter() - started)
+        latency_ms = round(elapsed_s * 1000.0, 2)
+        record_operation(op, "success", elapsed_s)
         return ForecastResponse(
             target=req.target,
             modelVersion=str(self.manifest.get("modelVersion", "unknown")),
@@ -346,6 +370,10 @@ class IntelligenceService:
         )
 
     def detect_anomalies(self, req: AnomalyRequest) -> AnomalyResponse:
+        with track_active_operation("anomalies"):
+            return self._detect_anomalies_impl(req)
+
+    def _detect_anomalies_impl(self, req: AnomalyRequest) -> AnomalyResponse:
         self._ensure_available()
         started = time.perf_counter()
 
@@ -453,7 +481,9 @@ class IntelligenceService:
                 )
             )
 
-        latency_ms = round((time.perf_counter() - started) * 1000.0, 2)
+        elapsed_s = max(0.0, time.perf_counter() - started)
+        latency_ms = round(elapsed_s * 1000.0, 2)
+        record_operation("anomalies", "success", elapsed_s)
         return AnomalyResponse(
             modelVersion=str(self.manifest.get("modelVersion", "unknown")),
             generatedAt=datetime.now(UTC).isoformat(),

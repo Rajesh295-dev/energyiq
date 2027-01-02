@@ -4,11 +4,17 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import sys
 import time
 import uuid
 from datetime import UTC, datetime
+
+# Prevent OpenMP thread-barrier thrashing on small single-row HistGradientBoosting predictions.
+os.environ.setdefault("OMP_NUM_THREADS", "1")
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+os.environ.setdefault("MKL_NUM_THREADS", "1")
 
 from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -23,6 +29,9 @@ from app.core.metrics import (
     AI_HTTP_DURATION,
     AI_HTTP_ERRORS,
     AI_HTTP_REQUESTS,
+    record_operation,
+    refresh_provider_config_gauges,
+    refresh_runtime_info,
     render_prometheus_payload,
 )
 
@@ -107,14 +116,52 @@ def create_app() -> FastAPI:
     app.include_router(intelligence_router)
     app.include_router(advisor_router)
 
+    def _sync_runtime_metrics() -> None:
+        refresh_provider_config_gauges(settings.llm_provider)
+        cfg_model = (
+            settings.groq_model
+            if settings.llm_provider == "groq"
+            else settings.ollama_model
+            if settings.llm_provider == "ollama"
+            else "deterministic-rule-v1"
+        )
+        inf_mode = (
+            "Streaming"
+            if settings.llm_provider == "groq" and settings.advisor_streaming_enabled
+            else "Non-streaming"
+            if settings.llm_provider in ("groq", "ollama")
+            else "Deterministic"
+        )
+        refresh_runtime_info(
+            configured_provider=settings.llm_provider,
+            configured_model=cfg_model,
+            inference_mode=inf_mode,
+            billing_tier=settings.billing_tier,
+        )
+
+    _sync_runtime_metrics()
+
+    # Preload trusted ML artifacts at startup so the first user request avoids cold load latency.
+    try:
+        from app.forecasting.service import get_intelligence_service
+
+        get_intelligence_service()
+    except Exception:
+        logging.getLogger("energyiq.ai.startup").warning(
+            "Startup ML artifact preload skipped; will initialize lazily on demand."
+        )
+
     @app.get("/metrics", include_in_schema=False)
     def prometheus_metrics() -> Response:
+        _sync_runtime_metrics()
         payload, media_type = render_prometheus_payload()
         return Response(content=payload, media_type=media_type)
 
     @app.exception_handler(RequestValidationError)
     async def validation_error_handler(request: Request, exc: RequestValidationError):
         correlation_id = getattr(request.state, "correlation_id", uuid.uuid4().hex)
+        if request.url.path.startswith("/api/v1/advisor/"):
+            record_operation("advisor", "error", 0.0)
         field_errors = [
             {"field": ".".join(str(p) for p in err.get("loc", [])), "issue": err.get("msg", "")}
             for err in exc.errors()
