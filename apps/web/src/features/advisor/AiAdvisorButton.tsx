@@ -44,7 +44,7 @@ export function AiAdvisorButton({ onClick, open = false, className = '' }: AiAdv
       data-testid="advisor-toggle-button"
       className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-[#174623] bg-[#1a5229] px-2.5 py-1 text-[12px] font-semibold text-white shadow-sm transition-colors hover:bg-[#144120] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1a5229] focus-visible:ring-offset-2 active:bg-[#0f3519] sm:px-3 ${className}`}
     >
-      <BotIcon />
+      <BotIcon className="h-[17px] w-[17px] eiq-advisor-bot-pulse" />
       <span className="hidden sm:inline">Advisor</span>
     </button>
   );
