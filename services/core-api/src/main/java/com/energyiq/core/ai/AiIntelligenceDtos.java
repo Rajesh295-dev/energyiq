@@ -3,6 +3,8 @@ package com.energyiq.core.ai;
 import com.energyiq.core.simulation.SeasonalProfileCalculator.Season;
 import com.energyiq.core.simulation.SeasonalProfileCalculator.WeatherCondition;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonInclude.Include;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.DecimalMax;
@@ -27,6 +29,7 @@ public final class AiIntelligenceDtos {
         SOLAR
     }
 
+    @JsonInclude(Include.NON_NULL)
     @JsonIgnoreProperties(ignoreUnknown = false)
     public record ForecastRequestDto(
             @NotNull(message = "target is required (DEMAND or SOLAR).")
@@ -56,6 +59,7 @@ public final class AiIntelligenceDtos {
         }
     }
 
+    @JsonInclude(Include.NON_NULL)
     @JsonIgnoreProperties(ignoreUnknown = false)
     public record AnomalyObservationDto(
             @NotNull(message = "timestamp is required.")
@@ -82,6 +86,7 @@ public final class AiIntelligenceDtos {
             List<@Valid @NotNull AnomalyObservationDto> observations
     ) {}
 
+    @JsonInclude(Include.NON_NULL)
     @JsonIgnoreProperties(ignoreUnknown = false)
     public record OptimizationRequestDto(
             @NotNull(message = "season is required.")

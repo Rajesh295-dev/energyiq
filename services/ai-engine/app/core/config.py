@@ -36,6 +36,8 @@ class Settings(BaseSettings):
     ollama_timeout_seconds: float = Field(default=15.0, ge=1.0, le=60.0)
     advisor_rpm_per_session: int = Field(default=6, ge=1, le=60)
     advisor_max_concurrency: int = Field(default=4, ge=1, le=32)
+    billing_tier: Literal["free_tier", "paid_tier", "local"] = "free_tier"
+    advisor_streaming_enabled: bool = True
 
 
 @lru_cache(maxsize=1)

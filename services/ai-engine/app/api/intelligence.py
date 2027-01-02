@@ -8,6 +8,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 from app.core.admission import CpuAdmissionError, get_cpu_admission_guard
+from app.core.metrics import record_operation, track_active_operation
 from app.forecasting.service import (
     AnomalyRequest,
     AnomalyResponse,
@@ -39,8 +40,10 @@ def _busy_response(request: Request, message: str) -> JSONResponse:
 
 @router.post("/forecast", response_model=ForecastResponse)
 def generate_forecast(req: ForecastRequest, request: Request):
+    op = "forecast_demand" if req.target == "DEMAND" else "forecast_solar"
     svc = get_intelligence_service()
     if not svc.available:
+        record_operation(op, "error", 0.0)
         return JSONResponse(
             status_code=503,
             content={
@@ -54,6 +57,7 @@ def generate_forecast(req: ForecastRequest, request: Request):
         with get_cpu_admission_guard().acquire():
             return svc.forecast(req)
     except CpuAdmissionError as exc:
+        record_operation(op, "busy", 0.0)
         return _busy_response(request, str(exc))
 
 
@@ -61,6 +65,7 @@ def generate_forecast(req: ForecastRequest, request: Request):
 def detect_anomalies(req: AnomalyRequest, request: Request):
     svc = get_intelligence_service()
     if not svc.available:
+        record_operation("anomalies", "error", 0.0)
         return JSONResponse(
             status_code=503,
             content={
@@ -74,13 +79,15 @@ def detect_anomalies(req: AnomalyRequest, request: Request):
         with get_cpu_admission_guard().acquire():
             return svc.detect_anomalies(req)
     except CpuAdmissionError as exc:
+        record_operation("anomalies", "busy", 0.0)
         return _busy_response(request, str(exc))
 
 
 @router.post("/optimize", response_model=OptimizationResponse)
 def optimize_dispatch(req: OptimizationRequest, request: Request):
     try:
-        with get_cpu_admission_guard().acquire():
+        with get_cpu_admission_guard().acquire(), track_active_operation("optimize"):
             return solve_dispatch_optimization(req)
     except CpuAdmissionError as exc:
+        record_operation("optimize", "busy", 0.0)
         return _busy_response(request, str(exc))

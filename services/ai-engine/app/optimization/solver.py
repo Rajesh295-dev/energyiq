@@ -10,6 +10,7 @@ from typing import Literal
 from ortools.linear_solver import pywraplp
 from pydantic import BaseModel, Field
 
+from app.core.metrics import record_optimization_outcome
 from app.physics.campus_physics import get_deterministic_profile, get_tariff_metadata
 from app.physics.campus_physics import tou_tariff_rate as _contract_tou_tariff_rate
 
@@ -424,6 +425,7 @@ def solve_dispatch_optimization(req: OptimizationRequest) -> OptimizationRespons
     schedule: list[OptimizationStep] = []
     violations = 0
     opt_energy_cost = 0.0
+    opt_import_kwh = 0.0
     opt_peak = 0.0
     opt_solar_used = 0.0
     total_solar = sum(s * dt_hours for s in solar)
@@ -450,6 +452,7 @@ def solve_dispatch_optimization(req: OptimizationRequest) -> OptimizationRespons
         ts = timestamps[t]
         rate = tou_tariff_rate(ts.hour, req.season, req.tariffProfileId)
         opt_energy_cost += gi * rate * dt_hours
+        opt_import_kwh += gi * dt_hours
         opt_peak = max(opt_peak, gi)
         opt_solar_used += max(0.0, (solar[t] - go) * dt_hours)
 
@@ -476,6 +479,7 @@ def solve_dispatch_optimization(req: OptimizationRequest) -> OptimizationRespons
         req.evHubATargetKwh, req.evHubBTargetKwh, timestamps, dt_hours
     )
     base_energy_cost = 0.0
+    base_import_kwh = 0.0
     base_peak = 0.0
     base_solar_used = 0.0
     for t in range(n_steps):
@@ -485,6 +489,7 @@ def solve_dispatch_optimization(req: OptimizationRequest) -> OptimizationRespons
         base_energy_cost += (
             gi * tou_tariff_rate(timestamps[t].hour, req.season, req.tariffProfileId) * dt_hours
         )
+        base_import_kwh += gi * dt_hours
         base_peak = max(base_peak, gi)
         base_solar_used += max(0.0, (solar[t] - go) * dt_hours)
     base_demand_charge = base_peak * demand_rate
@@ -497,8 +502,20 @@ def solve_dispatch_optimization(req: OptimizationRequest) -> OptimizationRespons
     )
     baseline_comparable = 1.0 if base_ev_shortfall <= 1.0 else 0.0
 
+    status_label: Literal["OPTIMAL", "FEASIBLE"] = (
+        "OPTIMAL" if status_code == pywraplp.Solver.OPTIMAL else "FEASIBLE"
+    )
+    record_optimization_outcome(
+        status=status_label,
+        duration_s=max(0.0, time.perf_counter() - started),
+        constraint_violations=violations,
+        baseline_comparable=(baseline_comparable == 1.0),
+        cost_savings_currency=base_total_cost - opt_total_cost,
+        energy_savings_kwh=base_import_kwh - opt_import_kwh,
+        peak_reduction_kw=base_peak - opt_peak,
+    )
     return OptimizationResponse(
-        status="OPTIMAL" if status_code == pywraplp.Solver.OPTIMAL else "FEASIBLE",
+        status=status_label,
         solveTimeMs=solve_ms,
         constraintViolations=violations,
         horizonHours=req.horizonHours,
@@ -538,9 +555,16 @@ def _infeasible_response(
     input_source: InputSourceType,
     reason: str,
 ) -> OptimizationResponse:
+    elapsed_s = max(0.0, time.perf_counter() - started)
+    record_optimization_outcome(
+        status="INFEASIBLE",
+        duration_s=elapsed_s,
+        constraint_violations=0,
+        baseline_comparable=False,
+    )
     return OptimizationResponse(
         status="INFEASIBLE",
-        solveTimeMs=int(round((time.perf_counter() - started) * 1000.0)),
+        solveTimeMs=int(round(elapsed_s * 1000.0)),
         constraintViolations=0,
         horizonHours=horizon_hours,
         timestepMinutes=timestep_minutes,
