@@ -275,7 +275,10 @@ class BoundedToolExecutor:
     def __init__(self, context: CampusStateContext, session_key: str) -> None:
         self.context = context
         self.session_key = session_key
-        self._schemas = {tool["name"]: tool["inputSchema"] for tool in get_mcp_tool_manifest()["tools"]}
+        self._schemas = {
+            tool["name"]: tool["inputSchema"]
+            for tool in get_mcp_tool_manifest()["tools"]
+        }
         self._handlers: dict[str, Callable[[dict[str, Any]], tuple[dict[str, Any], str, str]]] = {
             "energyiq_get_campus_state": self._get_campus_state,
             "energyiq_get_demand_forecast": self._get_demand_forecast,

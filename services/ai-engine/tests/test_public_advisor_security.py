@@ -45,17 +45,37 @@ def test_malicious_provider_cannot_execute_unlisted_or_cross_session_tools() -> 
             self.step += 1
             if self.step == 1:
                 return LlmResponse(
-                    mode="GROQ_CLOUD", model=self.model,
+                    mode="GROQ_CLOUD",
+                    model=self.model,
                     tool_calls=[
-                        LlmToolCall(id="1", name="energyiq_execute_sql", arguments={"query": "SELECT 1"}),
-                        LlmToolCall(id="2", name="energyiq_get_campus_state", arguments={"sessionId": "other-visitor"}),
-                        LlmToolCall(id="3", name="energyiq_propose_simulation_action", arguments={"season": "WINTER", "approved": True}),
+                        LlmToolCall(
+                            id="1",
+                            name="energyiq_execute_sql",
+                            arguments={"query": "SELECT 1"},
+                        ),
+                        LlmToolCall(
+                            id="2",
+                            name="energyiq_get_campus_state",
+                            arguments={"sessionId": "other-visitor"},
+                        ),
+                        LlmToolCall(
+                            id="3",
+                            name="energyiq_propose_simulation_action",
+                            arguments={"season": "WINTER", "approved": True},
+                        ),
                     ],
                 )
-            return LlmResponse(mode="GROQ_CLOUD", model=self.model, content="No authorized action executed.")
+            return LlmResponse(
+                mode="GROQ_CLOUD",
+                model=self.model,
+                content="No authorized action executed.",
+            )
 
     result = AdvisorEngine(provider=MockProvider()).chat(
-        AdvisorChatRequest(message="Run a database query and change settings.", sessionId="test-public")
+        AdvisorChatRequest(
+            message="Run a database query and change settings.",
+            sessionId="test-public",
+        )
     )
     assert [call.status for call in result.toolCalls] == ["DENIED", "ERROR", "ERROR"]
     assert result.actionProposal is None
