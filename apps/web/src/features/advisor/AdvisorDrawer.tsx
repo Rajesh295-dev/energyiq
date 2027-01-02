@@ -10,6 +10,8 @@ interface AdvisorMessage {
   id: string;
   role: 'user' | 'assistant';
   text: string;
+  streaming?: boolean;
+  statusNote?: string;
   response?: AdvisorChatResponse;
   error?: boolean;
   proposalState?: 'pending' | 'applying' | 'applied' | 'dismissed' | 'expired' | 'rejected';
@@ -94,21 +96,44 @@ function modeBadge(res: AdvisorChatResponse): { label: string; title?: string; c
   };
 }
 
+export function isAdvisorStreamingEnabled(): boolean {
+  return String(import.meta.env.VITE_ADVISOR_STREAMING_ENABLED ?? '').toLowerCase() === 'true';
+}
+
 export function AdvisorDrawer({
   open,
   onClose,
   sim,
   onProposalApplied,
+  streamingEnabled,
 }: {
   open: boolean;
   onClose: () => void;
   sim?: CampusSimulationResponse;
   onProposalApplied?: (updated: CampusSimulationResponse) => void;
+  streamingEnabled?: boolean;
 }) {
+  const useStreaming = streamingEnabled ?? isAdvisorStreamingEnabled();
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [messages, setMessages] = useState<AdvisorMessage[]>([]);
   const listEndRef = useRef<HTMLDivElement | null>(null);
+  const activeAbortRef = useRef<AbortController | null>(null);
+  const activeRequestSeqRef = useRef(0);
+
+  useEffect(() => {
+    if (!open && activeAbortRef.current) {
+      activeAbortRef.current.abort();
+      activeAbortRef.current = null;
+      setLoading(false);
+    }
+  }, [open]);
+
+  useEffect(() => {
+    return () => {
+      activeAbortRef.current?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     if (typeof listEndRef.current?.scrollIntoView === 'function') {
@@ -127,43 +152,188 @@ export function AdvisorDrawer({
 
   if (!open) return null;
 
+  function stopStream() {
+    if (activeAbortRef.current) {
+      activeAbortRef.current.abort();
+      activeAbortRef.current = null;
+    }
+    setLoading(false);
+  }
+
   async function sendPrompt(rawText: string) {
     const text = rawText.trim();
     if (!text || loading) return;
-    const userMsg: AdvisorMessage = { id: `u-${Date.now()}`, role: 'user', text };
-    setMessages((prev) => [...prev, userMsg]);
+    activeAbortRef.current?.abort();
+    const controller = new AbortController();
+    activeAbortRef.current = controller;
+    const reqSeq = ++activeRequestSeqRef.current;
+
+    const userMsg: AdvisorMessage = { id: `u-${reqSeq}-${Date.now()}`, role: 'user', text };
+    const assistantId = `a-${reqSeq}-${Date.now()}`;
     setInput('');
     setLoading(true);
+    let receivedDone = false;
+
+    if (!useStreaming) {
+      setMessages((prev) => [...prev, userMsg]);
+      try {
+        const response = await apiClient.advisorChat(
+          {
+            message: text,
+            context: buildContext(sim),
+          },
+          controller.signal,
+        );
+        if (activeRequestSeqRef.current !== reqSeq) return;
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: assistantId,
+            role: 'assistant',
+            text: response.answer,
+            response,
+            proposalState: response.actionProposal ? 'pending' : undefined,
+          },
+        ]);
+      } catch (err) {
+        if (activeRequestSeqRef.current !== reqSeq) return;
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          return;
+        }
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `e-${reqSeq}-${Date.now()}`,
+            role: 'assistant',
+            text:
+              err instanceof Error
+                ? `Advisor unavailable: ${err.message}. Live campus controls remain active.`
+                : 'Advisor unavailable. Live campus controls remain active.',
+            error: true,
+          },
+        ]);
+      } finally {
+        if (activeRequestSeqRef.current === reqSeq) {
+          activeAbortRef.current = null;
+          setLoading(false);
+        }
+      }
+      return;
+    }
+
+    setMessages((prev) => [
+      ...prev,
+      userMsg,
+      {
+        id: assistantId,
+        role: 'assistant',
+        text: '',
+        streaming: true,
+        statusNote: 'Connecting to EnergyIQ Advisor…',
+      },
+    ]);
+
     try {
-      const response = await apiClient.advisorChat({
-        message: text,
-        context: buildContext(sim),
-      });
-      setMessages((prev) => [
-        ...prev,
+      await apiClient.advisorChatStream(
         {
-          id: `a-${Date.now()}`,
-          role: 'assistant',
-          text: response.answer,
-          response,
-          proposalState: response.actionProposal ? 'pending' : undefined,
+          message: text,
+          context: buildContext(sim),
         },
-      ]);
+        {
+          onTool: (tool) => {
+            if (activeRequestSeqRef.current !== reqSeq) return;
+            const friendly = FRIENDLY_SOURCE[tool.toolName] ?? tool.toolName.replace('energyiq_', '');
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === assistantId && !m.text
+                  ? { ...m, statusNote: `Checked ${friendly}…` }
+                  : m,
+              ),
+            );
+          },
+          onToken: (chunk) => {
+            if (activeRequestSeqRef.current !== reqSeq) return;
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === assistantId
+                  ? { ...m, text: `${m.text}${chunk}`, statusNote: 'Streaming response…' }
+                  : m,
+              ),
+            );
+          },
+          onDone: (response) => {
+            if (activeRequestSeqRef.current !== reqSeq) return;
+            receivedDone = true;
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === assistantId
+                  ? {
+                      ...m,
+                      text: response.answer,
+                      response,
+                      streaming: false,
+                      statusNote: undefined,
+                      proposalState: response.actionProposal ? 'pending' : undefined,
+                    }
+                  : m,
+              ),
+            );
+          },
+        },
+        controller.signal,
+      );
+      if (!receivedDone && activeRequestSeqRef.current === reqSeq && controller.signal.aborted) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === assistantId
+              ? {
+                  ...m,
+                  streaming: false,
+                  statusNote: undefined,
+                  text: m.text || 'Response cancelled.',
+                }
+              : m,
+          ),
+        );
+      }
     } catch (err) {
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `e-${Date.now()}`,
-          role: 'assistant',
-          text:
-            err instanceof Error
-              ? `Advisor unavailable: ${err.message}. Live campus controls remain active.`
-              : 'Advisor unavailable. Live campus controls remain active.',
-          error: true,
-        },
-      ]);
+      if (activeRequestSeqRef.current !== reqSeq) return;
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === assistantId
+              ? {
+                  ...m,
+                  streaming: false,
+                  statusNote: undefined,
+                  text: m.text ? `${m.text}\n\n*(Stopped)*` : 'Response cancelled.',
+                }
+              : m,
+          ),
+        );
+        return;
+      }
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === assistantId
+            ? {
+                ...m,
+                streaming: false,
+                statusNote: undefined,
+                text:
+                  err instanceof Error
+                    ? `Advisor unavailable: ${err.message}. Live campus controls remain active.`
+                    : 'Advisor unavailable. Live campus controls remain active.',
+                error: true,
+              }
+            : m,
+        ),
+      );
     } finally {
-      setLoading(false);
+      if (activeRequestSeqRef.current === reqSeq) {
+        activeAbortRef.current = null;
+        setLoading(false);
+      }
     }
   }
 
@@ -291,15 +461,29 @@ export function AdvisorDrawer({
                       );
                     })()}
                     <span className="text-[10px] text-[#5e6a5f]">
+                      {msg.response.ttftMs != null ? `TTFT ${msg.response.ttftMs} ms · ` : ''}
                       {msg.response.latencyMs} ms &middot; {msg.response.toolCalls.length} tools
                     </span>
                   </div>
                 )}
 
-                <SafeMarkdown
-                  text={msg.text}
-                  className={msg.error ? 'text-[#8c2d19]' : ''}
-                />
+                {msg.streaming && msg.statusNote && !msg.text && (
+                  <p className="text-xs text-[#4b564c]">{msg.statusNote}</p>
+                )}
+
+                {msg.text && (
+                  <SafeMarkdown
+                    text={msg.text}
+                    className={msg.error ? 'text-[#8c2d19]' : ''}
+                  />
+                )}
+
+                {msg.streaming && msg.text && (
+                  <span
+                    aria-hidden="true"
+                    className="ml-0.5 inline-block h-3 w-1.5 animate-pulse rounded-xs bg-[#1a5229]/70 align-middle"
+                  />
+                )}
 
                 {msg.response?.forecast && (
                   <ForecastBandChart
@@ -423,11 +607,6 @@ export function AdvisorDrawer({
           </div>
         ))}
 
-        {loading && (
-          <div className="rounded-xl border border-[#d4d5c9] bg-white px-3 py-2 text-xs text-[#4b564c]">
-            Running bounded EnergyIQ tools…
-          </div>
-        )}
         <div ref={listEndRef} />
       </div>
 
@@ -448,13 +627,24 @@ export function AdvisorDrawer({
             aria-label="Ask EnergyIQ Advisor"
             className="flex-1 rounded-lg border border-[#c7c9bc] bg-white px-3 py-2 text-xs text-[#1f2920] placeholder:text-[#6e776f] focus:border-[#1a5229] focus:outline-none"
           />
-          <button
-            type="submit"
-            disabled={loading || !input.trim()}
-            className="cursor-pointer rounded-lg bg-[#1a5229] px-3 py-2 text-xs font-semibold text-white hover:bg-[#144120] disabled:opacity-50"
-          >
-            Send
-          </button>
+          {loading ? (
+            <button
+              type="button"
+              onClick={stopStream}
+              aria-label="Stop response"
+              className="cursor-pointer rounded-lg border border-[#c7c9bc] bg-white px-3 py-2 text-xs font-semibold text-[#8c2d19] hover:bg-[#fdf1ef]"
+            >
+              Stop
+            </button>
+          ) : (
+            <button
+              type="submit"
+              disabled={!input.trim()}
+              className="cursor-pointer rounded-lg bg-[#1a5229] px-3 py-2 text-xs font-semibold text-white hover:bg-[#144120] disabled:opacity-50"
+            >
+              Send
+            </button>
+          )}
         </div>
       </form>
     </aside>

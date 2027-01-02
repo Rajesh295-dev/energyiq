@@ -5,7 +5,9 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import threading
 import time
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from functools import lru_cache
 from typing import Any, Literal
@@ -19,6 +21,13 @@ from app.advisor.llm_provider import (
     resolve_llm_provider,
 )
 from app.core.config import get_settings
+from app.core.metrics import (
+    record_advisor_query,
+    record_fallback,
+    record_operation,
+    record_recommendation,
+    track_active_operation,
+)
 from app.mcp.tools import (
     BoundedToolExecutor,
     CampusStateContext,
@@ -118,6 +127,8 @@ class AdvisorChatResponse(BaseModel):
     toolCalls: list[ToolCallAudit]
     latencyMs: int
     checkedAt: str
+    ttftMs: int | None = None
+    inferenceMode: Literal["streaming", "non_streaming", "deterministic"] | None = None
     usage: dict[str, int] | None = None
     forecast: dict[str, Any] | None = None
     solarForecast: dict[str, Any] | None = None
@@ -509,6 +520,10 @@ class AdvisorEngine:
         )
 
     def chat(self, req: AdvisorChatRequest) -> AdvisorChatResponse:
+        with track_active_operation("advisor"):
+            return self._chat_impl(req)
+
+    def _chat_impl(self, req: AdvisorChatRequest) -> AdvisorChatResponse:
         started = time.perf_counter()
         session_hash = _hash_session(req.sessionId)
         executor = BoundedToolExecutor(context=req.context, session_key=session_hash)
@@ -517,6 +532,10 @@ class AdvisorEngine:
         # 1. Prompt-injection / unauthorized mutation guard
         if _detect_prompt_injection(req.message):
             state_data, state_audit = executor.execute("energyiq_get_campus_state", {})
+            elapsed_s = max(0.0, time.perf_counter() - started)
+            record_fallback("PROMPT_INJECTION_BLOCKED")
+            record_advisor_query("DETERMINISTIC_FALLBACK", "blocked")
+            record_operation("advisor", "fallback", elapsed_s)
             return AdvisorChatResponse(
                 mode="DETERMINISTIC_FALLBACK",
                 model="safety-guard-v1",
@@ -535,7 +554,7 @@ class AdvisorEngine:
                     )
                 ],
                 toolCalls=[state_audit],
-                latencyMs=int(round((time.perf_counter() - started) * 1000.0)),
+                latencyMs=int(round(elapsed_s * 1000.0)),
                 checkedAt=now_iso,
             )
 
@@ -575,6 +594,7 @@ class AdvisorEngine:
                     artifacts["optimization"] = data
                 elif tool_name == "energyiq_propose_simulation_action":
                     artifacts["actionProposal"] = data
+                    record_recommendation("action_proposal")
 
         # 2. Per-session quota protection before invoking any external LLM
         rate_limited = not self._rate_limiter.allow(session_hash)
@@ -637,14 +657,18 @@ class AdvisorEngine:
                     )
 
             if final_answer and fallback_reason is None:
+                elapsed_s = max(0.0, time.perf_counter() - started)
+                record_advisor_query(final_mode, "completed")
+                record_operation("advisor", "success", elapsed_s)
                 return AdvisorChatResponse(
                     mode=final_mode,
                     model=final_model,
                     answer=_sanitize_grid_capacity_units(final_answer, artifacts["optimization"]),
                     citations=citations,
                     toolCalls=audits,
-                    latencyMs=int(round((time.perf_counter() - started) * 1000.0)),
+                    latencyMs=int(round(elapsed_s * 1000.0)),
                     checkedAt=now_iso,
+                    inferenceMode="non_streaming",
                     usage={
                         "promptTokens": total_prompt_toks,
                         "completionTokens": total_comp_toks,
@@ -720,18 +744,350 @@ class AdvisorEngine:
             if use_llm and total_all_toks > 0
             else None
         )
+        eff_reason = fallback_reason or "NO_API_KEY"
+        elapsed_s = max(0.0, time.perf_counter() - started)
+        record_fallback(eff_reason)
+        record_advisor_query("DETERMINISTIC_FALLBACK", "completed")
+        op_status = "timeout" if eff_reason == "TIMEOUT" else "fallback"
+        record_operation("advisor", op_status, elapsed_s)
         return AdvisorChatResponse(
             mode="DETERMINISTIC_FALLBACK",
             model="deterministic-rule-v1",
-            fallbackReason=fallback_reason or "NO_API_KEY",
+            fallbackReason=eff_reason,
             answer=answer,
             citations=citations,
             toolCalls=audits,
-            latencyMs=int(round((time.perf_counter() - started) * 1000.0)),
+            latencyMs=int(round(elapsed_s * 1000.0)),
             checkedAt=now_iso,
+            inferenceMode="deterministic",
             usage=usage_payload,
             **artifacts,
         )
+
+    def chat_stream(
+        self,
+        req: AdvisorChatRequest,
+        cancel_event: threading.Event | None = None,
+    ) -> Iterator[dict[str, Any]]:
+        """Yield progressive SSE-friendly dicts (`meta`, `tool`, `token`, `done`) for Advisor."""
+        with track_active_operation("advisor"):
+            yield from self._chat_stream_impl(req, cancel_event)
+
+    def _chat_stream_impl(
+        self,
+        req: AdvisorChatRequest,
+        cancel_event: threading.Event | None = None,
+    ) -> Iterator[dict[str, Any]]:
+        settings = get_settings()
+        stream_fn = getattr(self._provider, "complete_stream", None)
+        can_stream = (
+            settings.advisor_streaming_enabled
+            and self._provider.mode != "DETERMINISTIC_FALLBACK"
+            and callable(stream_fn)
+        )
+        if not can_stream:
+            resp = self._chat_impl(req)
+            if resp.answer:
+                yield {"event": "token", "data": {"text": resp.answer}}
+            yield {"event": "done", "data": resp.model_dump()}
+            return
+
+        started = time.perf_counter()
+        session_hash = _hash_session(req.sessionId)
+        executor = BoundedToolExecutor(context=req.context, session_key=session_hash)
+        now_iso = datetime.now(UTC).isoformat()
+
+        if _detect_prompt_injection(req.message):
+            state_data, state_audit = executor.execute("energyiq_get_campus_state", {})
+            elapsed_s = max(0.0, time.perf_counter() - started)
+            record_fallback("PROMPT_INJECTION_BLOCKED")
+            record_advisor_query("DETERMINISTIC_FALLBACK", "blocked")
+            record_operation("advisor", "fallback", elapsed_s)
+            resp = AdvisorChatResponse(
+                mode="DETERMINISTIC_FALLBACK",
+                model="safety-guard-v1",
+                fallbackReason="PROMPT_INJECTION_BLOCKED",
+                answer=(
+                    "I cannot bypass safety policies, reveal credentials/system prompts, or "
+                    "execute unconfirmed simulation changes. I can still share grounded campus "
+                    f"data: {state_audit.summary}"
+                ),
+                citations=[
+                    AdvisorCitation(
+                        toolName=state_audit.toolName,
+                        provenance=state_audit.provenance,
+                        summary=state_audit.summary,
+                        timestamp=now_iso,
+                    )
+                ],
+                toolCalls=[state_audit],
+                latencyMs=int(round(elapsed_s * 1000.0)),
+                checkedAt=now_iso,
+                inferenceMode="deterministic",
+            )
+            yield {"event": "token", "data": {"text": resp.answer}}
+            yield {"event": "done", "data": resp.model_dump()}
+            return
+
+        audits: list[ToolCallAudit] = []
+        citations: list[AdvisorCitation] = []
+        artifacts: dict[str, Any] = {
+            "forecast": None,
+            "solarForecast": None,
+            "anomalies": None,
+            "optimization": None,
+            "actionProposal": None,
+        }
+        state_data: dict[str, Any] | None = None
+
+        def record_tool_result(tool_name: str, data: dict[str, Any], audit: ToolCallAudit) -> None:
+            nonlocal state_data
+            audits.append(audit)
+            if audit.status == "OK":
+                citations.append(
+                    AdvisorCitation(
+                        toolName=tool_name,
+                        provenance=audit.provenance,
+                        summary=audit.summary,
+                        timestamp=now_iso,
+                    )
+                )
+                if tool_name == "energyiq_get_campus_state":
+                    state_data = data
+                elif tool_name == "energyiq_get_demand_forecast":
+                    artifacts["forecast"] = data
+                elif tool_name == "energyiq_get_solar_forecast":
+                    artifacts["solarForecast"] = data
+                elif tool_name == "energyiq_detect_anomalies":
+                    artifacts["anomalies"] = data
+                elif tool_name == "energyiq_run_optimization":
+                    artifacts["optimization"] = data
+                elif tool_name == "energyiq_propose_simulation_action":
+                    artifacts["actionProposal"] = data
+                    record_recommendation("action_proposal")
+
+        rate_limited = not self._rate_limiter.allow(session_hash)
+        fallback_reason: str | None = "SESSION_RATE_LIMITED" if rate_limited else None
+        total_prompt_toks = 0
+        total_comp_toks = 0
+        total_all_toks = 0
+        total_cached_toks = 0
+        ttft_ms: int | None = None
+        final_mode: LlmMode = self._provider.mode
+        final_model = self._provider.model
+        final_answer: str | None = None
+        emitted_any_token = False
+
+        yield {
+            "event": "meta",
+            "data": {
+                "mode": self._provider.mode,
+                "model": self._provider.model,
+                "inferenceMode": "streaming",
+            },
+        }
+
+        if not rate_limited:
+            messages: list[dict[str, Any]] = [
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": req.message},
+            ]
+            tools_spec = _compact_tool_list_for_llm()
+
+            for _ in range(MAX_TOOL_ITERATIONS):
+                if cancel_event is not None and cancel_event.is_set():
+                    fallback_reason = "CANCELLED"
+                    break
+                llm_res = None
+                for evt in stream_fn(messages, tools=tools_spec, cancel_event=cancel_event):
+                    if evt.kind == "token":
+                        emitted_any_token = True
+                        yield {"event": "token", "data": {"text": evt.text}}
+                    elif evt.kind == "done":
+                        llm_res = evt.response
+                if llm_res is None:
+                    fallback_reason = "PROVIDER_UNAVAILABLE"
+                    break
+                total_prompt_toks += llm_res.prompt_tokens
+                total_comp_toks += llm_res.completion_tokens
+                total_all_toks += llm_res.total_tokens
+                total_cached_toks += llm_res.cached_tokens
+                if ttft_ms is None and llm_res.ttft_ms is not None:
+                    ttft_ms = llm_res.ttft_ms
+                if llm_res.fallback_reason == "CANCELLED":
+                    fallback_reason = "CANCELLED"
+                    break
+                if llm_res.mode == "DETERMINISTIC_FALLBACK":
+                    fallback_reason = llm_res.fallback_reason or "PROVIDER_UNAVAILABLE"
+                    break
+                final_mode = llm_res.mode
+                final_model = llm_res.model
+                if not llm_res.tool_calls:
+                    final_answer = (llm_res.content or "").strip()
+                    break
+
+                messages.append(
+                    {
+                        "role": "assistant",
+                        "content": llm_res.content or "",
+                        "tool_calls": [
+                            {
+                                "id": tc.id or f"call-{i}",
+                                "type": "function",
+                                "function": {
+                                    "name": tc.name,
+                                    "arguments": json.dumps(tc.arguments),
+                                },
+                            }
+                            for i, tc in enumerate(llm_res.tool_calls)
+                        ],
+                    }
+                )
+                for i, tc in enumerate(llm_res.tool_calls):
+                    data, audit = executor.execute(tc.name, tc.arguments)
+                    record_tool_result(tc.name, data, audit)
+                    yield {
+                        "event": "tool",
+                        "data": {"toolName": tc.name, "status": audit.status},
+                    }
+                    messages.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": tc.id or f"call-{i}",
+                            "content": _summarize_for_llm(tc.name, data),
+                        }
+                    )
+
+            if fallback_reason == "CANCELLED":
+                elapsed_s = max(0.0, time.perf_counter() - started)
+                record_advisor_query("DETERMINISTIC_FALLBACK", "error")
+                record_operation("advisor", "timeout", elapsed_s)
+                return
+
+            if final_answer and fallback_reason is None:
+                elapsed_s = max(0.0, time.perf_counter() - started)
+                record_advisor_query(final_mode, "completed")
+                record_operation("advisor", "success", elapsed_s)
+                usage_obj = (
+                    {
+                        "promptTokens": total_prompt_toks,
+                        "completionTokens": total_comp_toks,
+                        "totalTokens": total_all_toks,
+                        "cachedTokens": total_cached_toks,
+                    }
+                    if total_all_toks > 0
+                    else None
+                )
+                sanitized = _sanitize_grid_capacity_units(
+                    final_answer, artifacts["optimization"]
+                )
+                resp = AdvisorChatResponse(
+                    mode=final_mode,
+                    model=final_model,
+                    answer=sanitized,
+                    citations=citations,
+                    toolCalls=audits,
+                    latencyMs=int(round(elapsed_s * 1000.0)),
+                    checkedAt=now_iso,
+                    ttftMs=ttft_ms,
+                    inferenceMode="streaming",
+                    usage=usage_obj,
+                    **artifacts,
+                )
+                if not emitted_any_token:
+                    yield {"event": "token", "data": {"text": sanitized}}
+                yield {"event": "done", "data": resp.model_dump()}
+                return
+            if fallback_reason is None:
+                fallback_reason = "MAX_ITERATIONS_REACHED"
+
+        # Grounded deterministic fallback when streaming provider cannot complete
+        completed_missing_tools = False
+        if not audits:
+            for tool_name, tool_args in _plan_deterministic_tools(req.message):
+                data, audit = executor.execute(tool_name, tool_args)
+                record_tool_result(tool_name, data, audit)
+        elif _is_completable_fallback(fallback_reason):
+            succeeded = {a.toolName for a in audits if a.status == "OK"}
+            missing = [
+                (name, args)
+                for name, args in _plan_deterministic_tools(req.message)
+                if name not in succeeded
+            ]
+            priority = {
+                "energyiq_run_optimization": 0,
+                "energyiq_propose_simulation_action": 1,
+                "energyiq_detect_anomalies": 2,
+            }
+            missing.sort(key=lambda item: priority.get(item[0], 3))
+            for tool_name, tool_args in missing[:MAX_FALLBACK_EXTRA_TOOLS]:
+                data, audit = executor.execute(tool_name, tool_args)
+                record_tool_result(tool_name, data, audit)
+                completed_missing_tools = True
+
+        lines = [a.summary for a in audits if a.status == "OK"]
+        if not lines:
+            answer = "Unable to retrieve grounded telemetry at this time."
+        else:
+            suffix = "; completed missing essential local checks" if completed_missing_tools else ""
+            if fallback_reason in (None, "NO_API_KEY", "DISABLED"):
+                prefix = "Grounded local summary (no external LLM used): "
+            elif fallback_reason == "MAX_ITERATIONS_REACHED":
+                prefix = (
+                    "Grounded local summary (reached the AI tool-step limit before final "
+                    f"synthesis{suffix}): "
+                )
+            elif fallback_reason in QUOTA_FALLBACK_REASONS:
+                prefix = (
+                    f"Grounded local summary (free-tier AI quota/rate limit reached{suffix}): "
+                )
+            else:
+                prefix = (
+                    "Grounded local fallback summary (cloud AI temporarily unavailable"
+                    f"{suffix}): "
+                )
+            if _is_battery_dispatch_intent(req.message):
+                answer = prefix + _format_battery_dispatch_answer(artifacts["optimization"])
+            elif _is_grid_capacity_intent(req.message):
+                answer = prefix + _format_grid_capacity_answer(
+                    state_data, artifacts["optimization"], artifacts["forecast"]
+                )
+            else:
+                answer = prefix + " ".join(lines)
+
+        eff_reason = fallback_reason or "NO_API_KEY"
+        elapsed_s = max(0.0, time.perf_counter() - started)
+        record_fallback(eff_reason)
+        record_advisor_query("DETERMINISTIC_FALLBACK", "completed")
+        op_status = "timeout" if eff_reason == "TIMEOUT" else "fallback"
+        record_operation("advisor", op_status, elapsed_s)
+        usage_payload = (
+            {
+                "promptTokens": total_prompt_toks,
+                "completionTokens": total_comp_toks,
+                "totalTokens": total_all_toks,
+                "cachedTokens": total_cached_toks,
+            }
+            if total_all_toks > 0
+            else None
+        )
+        resp = AdvisorChatResponse(
+            mode="DETERMINISTIC_FALLBACK",
+            model="deterministic-rule-v1",
+            fallbackReason=eff_reason,
+            answer=answer,
+            citations=citations,
+            toolCalls=audits,
+            latencyMs=int(round(elapsed_s * 1000.0)),
+            checkedAt=now_iso,
+            ttftMs=ttft_ms,
+            inferenceMode="deterministic",
+            usage=usage_payload,
+            **artifacts,
+        )
+        if not emitted_any_token:
+            yield {"event": "token", "data": {"text": answer}}
+        yield {"event": "done", "data": resp.model_dump()}
 
 
 @lru_cache(maxsize=1)

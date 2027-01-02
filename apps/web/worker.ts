@@ -38,6 +38,7 @@ interface AccessJwtPayload {
 
 const MAX_BODY_BYTES = 16 * 1024;
 const UPSTREAM_TIMEOUT_MS = 15_000;
+const UPSTREAM_STREAM_TIMEOUT_MS = 45_000;
 const JWKS_CACHE_TTL_MS = 5 * 60_000;
 const JWKS_REFRESH_COOLDOWN_MS = 30_000;
 const RATE_LIMIT_WINDOW_MS = 60_000;
@@ -79,6 +80,7 @@ const ROUTE_METHODS = new Map<string, ReadonlySet<string>>([
   ['/api/v1/ai/anomalies', new Set(['POST'])],
   ['/api/v1/ai/optimize', new Set(['POST'])],
   ['/api/v1/ai/advisor/chat', new Set(['POST'])],
+  ['/api/v1/ai/advisor/chat/stream', new Set(['POST'])],
 ]);
 
 const STRIPPED_RESPONSE_HEADERS = [
@@ -649,6 +651,7 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
   }
 
   const upstreamFetcher = env.UPSTREAM_FETCHER ?? globalThis.fetch;
+  const isStreamRoute = pathname === '/api/v1/ai/advisor/chat/stream';
   let upstreamResponse: Response;
   try {
     upstreamResponse = await upstreamFetcher(upstreamUrl.toString(), {
@@ -656,7 +659,7 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
       headers: upstreamHeaders,
       body: bodyBytes as BodyInit | undefined,
       redirect: 'manual',
-      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+      signal: isStreamRoute ? AbortSignal.timeout(UPSTREAM_STREAM_TIMEOUT_MS) : AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     });
   } catch (err) {
     const isTimeout = err instanceof Error && err.name === 'TimeoutError';
@@ -676,7 +679,13 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
   for (const headerName of STRIPPED_RESPONSE_HEADERS) {
     responseHeaders.delete(headerName);
   }
-  responseHeaders.set('Cache-Control', 'no-store');
+  const respContentType = responseHeaders.get('Content-Type')?.toLowerCase() ?? '';
+  if (respContentType.includes('text/event-stream')) {
+    responseHeaders.set('Cache-Control', 'no-cache, no-transform');
+    responseHeaders.set('X-Accel-Buffering', 'no');
+  } else {
+    responseHeaders.set('Cache-Control', 'no-store');
+  }
   responseHeaders.set('Pragma', 'no-cache');
   responseHeaders.set('X-Content-Type-Options', 'nosniff');
   responseHeaders.set('X-Frame-Options', 'DENY');

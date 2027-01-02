@@ -8,12 +8,14 @@ import os
 import threading
 import time
 from collections import deque
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
 
 import httpx
 
 from app.core.config import get_settings
+from app.core.metrics import record_llm_call, record_stream_error
 
 logger = logging.getLogger("energyiq.ai.llm")
 
@@ -37,6 +39,16 @@ class LlmResponse:
     prompt_tokens: int = 0
     completion_tokens: int = 0
     total_tokens: int = 0
+    cached_tokens: int = 0
+    ttft_ms: int | None = None
+    streaming: bool = False
+
+
+@dataclass
+class LlmStreamEvent:
+    kind: Literal["token", "done"]
+    text: str = ""
+    response: LlmResponse | None = None
 
 
 class LlmProvider(Protocol):
@@ -193,6 +205,12 @@ class GroqCloudProvider:
     ) -> LlmResponse:
         api_key = os.environ.get("GROQ_API_KEY", "").strip()
         if not api_key:
+            record_llm_call(
+                provider="groq",
+                model=self.model,
+                outcome="fallback",
+                duration_s=0.0,
+            )
             return LlmResponse(
                 mode="DETERMINISTIC_FALLBACK",
                 model="deterministic-rule-v1",
@@ -203,6 +221,12 @@ class GroqCloudProvider:
         est_tokens = max(1, est_input_chars // 4) + min(self.max_tokens, 320)
         reservation_id, budget_reason = self._quota_budget.reserve(est_tokens)
         if budget_reason is not None or reservation_id is None:
+            record_llm_call(
+                provider="groq",
+                model=self.model,
+                outcome="rate_limited",
+                duration_s=0.0,
+            )
             return LlmResponse(
                 mode="DETERMINISTIC_FALLBACK",
                 model="deterministic-rule-v1",
@@ -210,12 +234,19 @@ class GroqCloudProvider:
             )
         if not self._semaphore.acquire(blocking=False):
             self._quota_budget.reconcile(reservation_id, None)
+            record_llm_call(
+                provider="groq",
+                model=self.model,
+                outcome="fallback",
+                duration_s=0.0,
+            )
             return LlmResponse(
                 mode="DETERMINISTIC_FALLBACK",
                 model="deterministic-rule-v1",
                 fallback_reason="CONCURRENCY_LIMIT",
             )
         reconciled = False
+        started = time.perf_counter()
         try:
             payload: dict[str, Any] = {
                 "model": self.model,
@@ -236,7 +267,14 @@ class GroqCloudProvider:
                     },
                     json=payload,
                 )
+            elapsed_s = max(0.0, time.perf_counter() - started)
             if resp.status_code == 429:
+                record_llm_call(
+                    provider="groq",
+                    model=self.model,
+                    outcome="rate_limited",
+                    duration_s=elapsed_s,
+                )
                 logger.warning("GroqCloud free-tier rate limit reached (429); falling back.")
                 return LlmResponse(
                     mode="DETERMINISTIC_FALLBACK",
@@ -244,6 +282,12 @@ class GroqCloudProvider:
                     fallback_reason="RATE_LIMITED",
                 )
             if resp.status_code >= 400:
+                record_llm_call(
+                    provider="groq",
+                    model=self.model,
+                    outcome="error",
+                    duration_s=elapsed_s,
+                )
                 logger.warning("GroqCloud error status=%s; falling back.", resp.status_code)
                 return LlmResponse(
                     mode="DETERMINISTIC_FALLBACK",
@@ -256,9 +300,25 @@ class GroqCloudProvider:
             prompt_toks = int(usage.get("prompt_tokens") or 0)
             completion_toks = int(usage.get("completion_tokens") or 0)
             total_toks = int(usage.get("total_tokens") or (prompt_toks + completion_toks))
+            prompt_details = usage.get("prompt_tokens_details") or {}
+            cached_toks = (
+                int(prompt_details.get("cached_tokens") or 0)
+                if isinstance(prompt_details, dict)
+                else 0
+            )
             if total_toks > 0:
                 self._quota_budget.reconcile(reservation_id, total_toks)
                 reconciled = True
+            record_llm_call(
+                provider="groq",
+                model=self.model,
+                outcome="success",
+                duration_s=elapsed_s,
+                prompt_tokens=prompt_toks,
+                completion_tokens=completion_toks,
+                total_tokens=total_toks,
+                cached_tokens=cached_toks,
+            )
 
             msg = data["choices"][0]["message"]
             parsed_calls: list[LlmToolCall] = []
@@ -284,10 +344,18 @@ class GroqCloudProvider:
                 prompt_tokens=prompt_toks,
                 completion_tokens=completion_toks,
                 total_tokens=total_toks,
+                cached_tokens=cached_toks,
+                streaming=False,
             )
         except httpx.TimeoutException:
             # Ambiguous upstream outcome: keep conservative reservation in quota budget
             reconciled = True
+            record_llm_call(
+                provider="groq",
+                model=self.model,
+                outcome="timeout",
+                duration_s=max(0.0, time.perf_counter() - started),
+            )
             logger.warning("GroqCloud request timed out; retaining conservative token reservation.")
             return LlmResponse(
                 mode="DETERMINISTIC_FALLBACK",
@@ -295,11 +363,371 @@ class GroqCloudProvider:
                 fallback_reason="TIMEOUT",
             )
         except Exception as exc:
+            record_llm_call(
+                provider="groq",
+                model=self.model,
+                outcome="error",
+                duration_s=max(0.0, time.perf_counter() - started),
+            )
             logger.warning("GroqCloud request failed type=%s; falling back.", type(exc).__name__)
             return LlmResponse(
                 mode="DETERMINISTIC_FALLBACK",
                 model="deterministic-rule-v1",
                 fallback_reason="PROVIDER_UNAVAILABLE",
+            )
+        finally:
+            if not reconciled:
+                self._quota_budget.reconcile(reservation_id, None)
+            self._semaphore.release()
+
+    def complete_stream(
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None = None,
+        cancel_event: threading.Event | None = None,
+    ) -> Iterator[LlmStreamEvent]:
+        """Stream OpenAI-compatible SSE completion deltas from GroqCloud with genuine TTFT."""
+        api_key = os.environ.get("GROQ_API_KEY", "").strip()
+        if not api_key:
+            record_llm_call(
+                provider="groq",
+                model=self.model,
+                outcome="fallback",
+                duration_s=0.0,
+                streaming=True,
+            )
+            yield LlmStreamEvent(
+                kind="done",
+                response=LlmResponse(
+                    mode="DETERMINISTIC_FALLBACK",
+                    model="deterministic-rule-v1",
+                    fallback_reason="NO_API_KEY",
+                    streaming=True,
+                ),
+            )
+            return
+
+        est_input_chars = len(json.dumps(messages)) + (len(json.dumps(tools)) if tools else 0)
+        est_tokens = max(1, est_input_chars // 4) + min(self.max_tokens, 320)
+        reservation_id, budget_reason = self._quota_budget.reserve(est_tokens)
+        if budget_reason is not None or reservation_id is None:
+            record_llm_call(
+                provider="groq",
+                model=self.model,
+                outcome="rate_limited",
+                duration_s=0.0,
+                streaming=True,
+            )
+            yield LlmStreamEvent(
+                kind="done",
+                response=LlmResponse(
+                    mode="DETERMINISTIC_FALLBACK",
+                    model="deterministic-rule-v1",
+                    fallback_reason=budget_reason or "GLOBAL_TPM_LIMIT",
+                    streaming=True,
+                ),
+            )
+            return
+
+        if not self._semaphore.acquire(blocking=False):
+            self._quota_budget.reconcile(reservation_id, None)
+            record_llm_call(
+                provider="groq",
+                model=self.model,
+                outcome="fallback",
+                duration_s=0.0,
+                streaming=True,
+            )
+            yield LlmStreamEvent(
+                kind="done",
+                response=LlmResponse(
+                    mode="DETERMINISTIC_FALLBACK",
+                    model="deterministic-rule-v1",
+                    fallback_reason="CONCURRENCY_LIMIT",
+                    streaming=True,
+                ),
+            )
+            return
+
+        reconciled = False
+        started = time.perf_counter()
+        first_token_s: float | None = None
+        content_parts: list[str] = []
+        tool_call_accum: dict[int, dict[str, str]] = {}
+        prompt_toks = 0
+        completion_toks = 0
+        total_toks = 0
+        cached_toks = 0
+        cancelled = False
+        try:
+            payload: dict[str, Any] = {
+                "model": self.model,
+                "messages": messages,
+                "temperature": 0.1,
+                "max_tokens": self.max_tokens,
+                "stream": True,
+                "stream_options": {"include_usage": True},
+            }
+            if tools:
+                payload["tools"] = tools
+                payload["tool_choice"] = "auto"
+
+            with (
+                httpx.Client(timeout=self.timeout_seconds) as client,
+                client.stream(
+                    "POST",
+                    f"{self.base_url}/chat/completions",
+                    headers={
+                        "Authorization": f"Bearer {api_key}",
+                        "Content-Type": "application/json",
+                        "Accept": "text/event-stream",
+                    },
+                    json=payload,
+                ) as resp,
+            ):
+                if resp.status_code == 429:
+                    elapsed_s = max(0.0, time.perf_counter() - started)
+                    record_llm_call(
+                        provider="groq",
+                        model=self.model,
+                        outcome="rate_limited",
+                        duration_s=elapsed_s,
+                        streaming=True,
+                    )
+                    record_stream_error("groq", "error")
+                    yield LlmStreamEvent(
+                        kind="done",
+                        response=LlmResponse(
+                            mode="DETERMINISTIC_FALLBACK",
+                            model="deterministic-rule-v1",
+                            fallback_reason="RATE_LIMITED",
+                            streaming=True,
+                        ),
+                    )
+                    return
+                if resp.status_code >= 400:
+                    elapsed_s = max(0.0, time.perf_counter() - started)
+                    record_llm_call(
+                        provider="groq",
+                        model=self.model,
+                        outcome="error",
+                        duration_s=elapsed_s,
+                        streaming=True,
+                    )
+                    record_stream_error("groq", "error")
+                    yield LlmStreamEvent(
+                        kind="done",
+                        response=LlmResponse(
+                            mode="DETERMINISTIC_FALLBACK",
+                            model="deterministic-rule-v1",
+                            fallback_reason=f"PROVIDER_HTTP_{resp.status_code}",
+                            streaming=True,
+                        ),
+                    )
+                    return
+
+                for line in resp.iter_lines():
+                    if cancel_event is not None and cancel_event.is_set():
+                        cancelled = True
+                        break
+                    if not line or not line.startswith("data:"):
+                        continue
+                    raw_data = line[5:].strip()
+                    if raw_data == "[DONE]":
+                        break
+                    try:
+                        chunk = json.loads(raw_data)
+                    except json.JSONDecodeError:
+                        continue
+
+                    usage = chunk.get("usage")
+                    if isinstance(usage, dict):
+                        prompt_toks = int(usage.get("prompt_tokens") or prompt_toks)
+                        completion_toks = int(
+                            usage.get("completion_tokens") or completion_toks
+                        )
+                        total_toks = int(
+                            usage.get("total_tokens") or (prompt_toks + completion_toks)
+                        )
+                        prompt_details = usage.get("prompt_tokens_details") or {}
+                        if isinstance(prompt_details, dict):
+                            cached_toks = int(
+                                prompt_details.get("cached_tokens") or cached_toks
+                            )
+
+                    choices = chunk.get("choices") or []
+                    if not choices:
+                        continue
+                    delta = choices[0].get("delta") or {}
+
+                    delta_content = delta.get("content")
+                    if isinstance(delta_content, str) and delta_content:
+                        if first_token_s is None:
+                            first_token_s = max(0.0, time.perf_counter() - started)
+                        content_parts.append(delta_content)
+                        yield LlmStreamEvent(kind="token", text=delta_content)
+
+                    for tc in delta.get("tool_calls") or []:
+                        idx = int(tc.get("index", 0))
+                        entry = tool_call_accum.setdefault(
+                            idx, {"id": "", "name": "", "arguments": ""}
+                        )
+                        if tc.get("id"):
+                            entry["id"] = str(tc["id"])
+                        fn = tc.get("function") or {}
+                        if fn.get("name"):
+                            entry["name"] += str(fn["name"])
+                        if fn.get("arguments"):
+                            entry["arguments"] += str(fn["arguments"])
+
+            elapsed_s = max(0.0, time.perf_counter() - started)
+            if cancelled:
+                reconciled = True
+                record_llm_call(
+                    provider="groq",
+                    model=self.model,
+                    outcome="cancelled",
+                    duration_s=elapsed_s,
+                    prompt_tokens=prompt_toks,
+                    completion_tokens=completion_toks,
+                    total_tokens=total_toks,
+                    cached_tokens=cached_toks,
+                    ttft_s=first_token_s,
+                    streaming=True,
+                )
+                record_stream_error("groq", "cancelled")
+                yield LlmStreamEvent(
+                    kind="done",
+                    response=LlmResponse(
+                        mode="DETERMINISTIC_FALLBACK",
+                        model=self.model,
+                        fallback_reason="CANCELLED",
+                        content="".join(content_parts),
+                        prompt_tokens=prompt_toks,
+                        completion_tokens=completion_toks,
+                        total_tokens=total_toks,
+                        cached_tokens=cached_toks,
+                        ttft_ms=(
+                            int(round(first_token_s * 1000.0))
+                            if first_token_s is not None
+                            else None
+                        ),
+                        streaming=True,
+                    ),
+                )
+                return
+
+            if total_toks > 0:
+                self._quota_budget.reconcile(reservation_id, total_toks)
+                reconciled = True
+
+            record_llm_call(
+                provider="groq",
+                model=self.model,
+                outcome="success",
+                duration_s=elapsed_s,
+                prompt_tokens=prompt_toks,
+                completion_tokens=completion_toks,
+                total_tokens=total_toks,
+                cached_tokens=cached_toks,
+                ttft_s=first_token_s,
+                streaming=True,
+            )
+
+            parsed_calls: list[LlmToolCall] = []
+            for idx in sorted(tool_call_accum.keys()):
+                entry = tool_call_accum[idx]
+                raw_args = entry["arguments"] or "{}"
+                try:
+                    args = json.loads(raw_args)
+                except Exception:
+                    args = {}
+                parsed_calls.append(
+                    LlmToolCall(
+                        id=entry["id"],
+                        name=entry["name"],
+                        arguments=args if isinstance(args, dict) else {},
+                    )
+                )
+
+            yield LlmStreamEvent(
+                kind="done",
+                response=LlmResponse(
+                    mode="GROQ_CLOUD",
+                    model=self.model,
+                    content="".join(content_parts) if content_parts else None,
+                    tool_calls=parsed_calls,
+                    prompt_tokens=prompt_toks,
+                    completion_tokens=completion_toks,
+                    total_tokens=total_toks,
+                    cached_tokens=cached_toks,
+                    ttft_ms=(
+                        int(round(first_token_s * 1000.0))
+                        if first_token_s is not None
+                        else None
+                    ),
+                    streaming=True,
+                ),
+            )
+        except GeneratorExit:
+            # Downstream closed early (client disconnect / abort)
+            reconciled = True
+            record_llm_call(
+                provider="groq",
+                model=self.model,
+                outcome="cancelled",
+                duration_s=max(0.0, time.perf_counter() - started),
+                ttft_s=first_token_s,
+                streaming=True,
+            )
+            record_stream_error("groq", "cancelled")
+            raise
+        except httpx.TimeoutException:
+            reconciled = True
+            record_llm_call(
+                provider="groq",
+                model=self.model,
+                outcome="timeout",
+                duration_s=max(0.0, time.perf_counter() - started),
+                ttft_s=first_token_s,
+                streaming=True,
+            )
+            record_stream_error("groq", "timeout")
+            yield LlmStreamEvent(
+                kind="done",
+                response=LlmResponse(
+                    mode="DETERMINISTIC_FALLBACK",
+                    model="deterministic-rule-v1",
+                    fallback_reason="TIMEOUT",
+                    ttft_ms=(
+                        int(round(first_token_s * 1000.0))
+                        if first_token_s is not None
+                        else None
+                    ),
+                    streaming=True,
+                ),
+            )
+        except Exception as exc:
+            record_llm_call(
+                provider="groq",
+                model=self.model,
+                outcome="error",
+                duration_s=max(0.0, time.perf_counter() - started),
+                ttft_s=first_token_s,
+                streaming=True,
+            )
+            record_stream_error("groq", "error")
+            logger.warning(
+                "GroqCloud stream failed type=%s; falling back.", type(exc).__name__
+            )
+            yield LlmStreamEvent(
+                kind="done",
+                response=LlmResponse(
+                    mode="DETERMINISTIC_FALLBACK",
+                    model="deterministic-rule-v1",
+                    fallback_reason="PROVIDER_UNAVAILABLE",
+                    streaming=True,
+                ),
             )
         finally:
             if not reconciled:
@@ -335,16 +763,37 @@ class OllamaProvider:
         }
         if tools:
             payload["tools"] = tools
+        started = time.perf_counter()
         try:
             with httpx.Client(timeout=self.timeout_seconds) as client:
                 resp = client.post(f"{self.base_url}/api/chat", json=payload)
+            elapsed_s = max(0.0, time.perf_counter() - started)
             if resp.status_code >= 400:
+                record_llm_call(
+                    provider="ollama",
+                    model=self.model,
+                    outcome="error",
+                    duration_s=elapsed_s,
+                )
                 return LlmResponse(
                     mode="DETERMINISTIC_FALLBACK",
                     model="deterministic-rule-v1",
                     fallback_reason=f"OLLAMA_HTTP_{resp.status_code}",
                 )
-            msg = resp.json().get("message", {})
+            raw = resp.json()
+            msg = raw.get("message", {})
+            prompt_toks = int(raw.get("prompt_eval_count") or 0)
+            completion_toks = int(raw.get("eval_count") or 0)
+            total_toks = prompt_toks + completion_toks
+            record_llm_call(
+                provider="ollama",
+                model=self.model,
+                outcome="success",
+                duration_s=elapsed_s,
+                prompt_tokens=prompt_toks,
+                completion_tokens=completion_toks,
+                total_tokens=total_toks,
+            )
             parsed_calls: list[LlmToolCall] = []
             for idx, tc in enumerate(msg.get("tool_calls") or []):
                 fn = tc.get("function") or {}
@@ -361,8 +810,29 @@ class OllamaProvider:
                 model=self.model,
                 content=msg.get("content"),
                 tool_calls=parsed_calls,
+                prompt_tokens=prompt_toks,
+                completion_tokens=completion_toks,
+                total_tokens=total_toks,
+            )
+        except httpx.TimeoutException:
+            record_llm_call(
+                provider="ollama",
+                model=self.model,
+                outcome="timeout",
+                duration_s=max(0.0, time.perf_counter() - started),
+            )
+            return LlmResponse(
+                mode="DETERMINISTIC_FALLBACK",
+                model="deterministic-rule-v1",
+                fallback_reason="TIMEOUT",
             )
         except Exception:
+            record_llm_call(
+                provider="ollama",
+                model=self.model,
+                outcome="error",
+                duration_s=max(0.0, time.perf_counter() - started),
+            )
             return LlmResponse(
                 mode="DETERMINISTIC_FALLBACK",
                 model="deterministic-rule-v1",

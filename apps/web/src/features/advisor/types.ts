@@ -140,6 +140,14 @@ export interface AdvisorChatResponse {
   toolCalls: ToolCallAudit[];
   latencyMs: number;
   checkedAt: string;
+  ttftMs?: number | null;
+  inferenceMode?: 'streaming' | 'non_streaming' | 'deterministic' | null;
+  usage?: {
+    promptTokens: number;
+    completionTokens: number;
+    totalTokens: number;
+    cachedTokens?: number;
+  } | null;
   forecast?: ForecastPayloadDto | null;
   solarForecast?: ForecastPayloadDto | null;
   anomalies?: AnomalyPayloadDto | null;

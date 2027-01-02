@@ -396,6 +396,157 @@ export const apiClient = {
       useSession: true,
     });
   },
+  advisorChatStream: async (
+    payload: AdvisorChatRequest,
+    handlers: {
+      onMeta?: (meta: { mode?: string; model?: string; inferenceMode?: string }) => void;
+      onTool?: (tool: { toolName: string; status: string }) => void;
+      onToken?: (text: string) => void;
+      onDone: (response: AdvisorChatResponse) => void;
+    },
+    signal?: AbortSignal,
+  ): Promise<void> => {
+    const token = await ensureSessionCredential();
+    if (!token) {
+      throw (
+        lastSessionInitError ??
+        new ApiRequestError(
+          'Unable to establish a visitor session credential.',
+          0,
+          'SESSION_BOOTSTRAP_FAILED',
+          createCorrelationId(),
+        )
+      );
+    }
+    const baseUrl = resolveApiBaseUrl();
+    const correlationId = createCorrelationId();
+    let response: Response;
+    try {
+      response = await fetch(`${baseUrl}/api/v1/ai/advisor/chat/stream`, {
+        method: 'POST',
+        headers: {
+          Accept: 'text/event-stream',
+          'Content-Type': 'application/json',
+          'X-Correlation-Id': correlationId,
+          ...getSessionHeader(),
+        },
+        body: JSON.stringify(payload),
+        credentials: 'same-origin',
+        signal,
+      });
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        throw err;
+      }
+      // Fall back cleanly if streaming fetch fails due to network/proxy quirk
+      const fallback = await apiClient.advisorChat(payload, signal);
+      if (fallback.answer) handlers.onToken?.(fallback.answer);
+      handlers.onDone(fallback);
+      return;
+    }
+
+    // Backwards compatibility with older backends that do not expose /stream yet
+    if (response.status === 404 || response.status === 405) {
+      const fallback = await apiClient.advisorChat(payload, signal);
+      if (fallback.answer) handlers.onToken?.(fallback.answer);
+      handlers.onDone(fallback);
+      return;
+    }
+
+    if (!response.ok) {
+      let errPayload: ApiErrorPayload | null = null;
+      try {
+        errPayload = (await response.json()) as ApiErrorPayload;
+      } catch {
+        errPayload = null;
+      }
+      throw new ApiRequestError(
+        errPayload?.message ?? `Request failed with status ${response.status}.`,
+        response.status,
+        errPayload?.code ?? 'HTTP_ERROR',
+        errPayload?.correlationId ?? response.headers.get('X-Correlation-Id') ?? correlationId,
+      );
+    }
+
+    const contentType = response.headers.get('Content-Type')?.toLowerCase() ?? '';
+    if (!contentType.includes('text/event-stream') || !response.body) {
+      const jsonRes = (await response.json()) as AdvisorChatResponse;
+      if (jsonRes.answer) handlers.onToken?.(jsonRes.answer);
+      handlers.onDone(jsonRes);
+      return;
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let completed = false;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
+        let sepIdx = buffer.indexOf('\n\n');
+        while (sepIdx >= 0) {
+          const frame = buffer.slice(0, sepIdx);
+          buffer = buffer.slice(sepIdx + 2);
+          sepIdx = buffer.indexOf('\n\n');
+
+          let eventName = 'message';
+          const dataLines: string[] = [];
+          for (const line of frame.split('\n')) {
+            if (line.startsWith('event:')) {
+              eventName = line.slice(6).trim();
+            } else if (line.startsWith('data:')) {
+              dataLines.push(line.slice(5).trim());
+            }
+          }
+          if (dataLines.length === 0) continue;
+          const rawData = dataLines.join('\n');
+          let parsed: unknown;
+          try {
+            parsed = JSON.parse(rawData);
+          } catch {
+            continue;
+          }
+          if (eventName === 'meta' && parsed && typeof parsed === 'object') {
+            handlers.onMeta?.(parsed as { mode?: string; model?: string; inferenceMode?: string });
+          } else if (eventName === 'tool' && parsed && typeof parsed === 'object') {
+            handlers.onTool?.(parsed as { toolName: string; status: string });
+          } else if (eventName === 'token' && parsed && typeof parsed === 'object') {
+            const text = (parsed as { text?: unknown }).text;
+            if (typeof text === 'string' && text.length > 0) {
+              handlers.onToken?.(text);
+            }
+          } else if (eventName === 'done' && parsed && typeof parsed === 'object') {
+            completed = true;
+            handlers.onDone(parsed as AdvisorChatResponse);
+          } else if (eventName === 'error' && parsed && typeof parsed === 'object') {
+            const errObj = parsed as { message?: string; code?: string };
+            throw new ApiRequestError(
+              errObj.message ?? 'Advisor stream interrupted.',
+              502,
+              errObj.code ?? 'STREAM_ERROR',
+              correlationId,
+            );
+          }
+        }
+      }
+      if (!completed && !signal?.aborted) {
+        throw new ApiRequestError(
+          'Advisor response stream ended before completion.',
+          502,
+          'STREAM_TRUNCATED',
+          correlationId,
+        );
+      }
+    } finally {
+      try {
+        await reader.cancel();
+      } catch {
+        // Ignore cancel errors on closed stream
+      }
+    }
+  },
   approveProposal: async (proposalId: string, payload?: UpdateCampusSimulationRequest, signal?: AbortSignal) => {
     await ensureSessionCredential();
     return requestJson<{
