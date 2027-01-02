@@ -29,7 +29,7 @@ import { resolveGrafanaEmbedState } from '../features/monitor/grafanaEmbed';
 import { RendererDiagnosticsTab } from '../features/monitor/RendererDiagnosticsTab';
 import { SystemStatusPanel } from '../features/status/SystemStatusPanel';
 
-type MonitorTabId = 'twin' | 'campus-energy' | 'ev-operations' | 'system-health' | 'renderer';
+type MonitorTabId = 'twin' | 'ai-observability' | 'campus-energy' | 'ev-operations' | 'system-health' | 'renderer';
 
 interface MonitorPageProps {
   telemetryStatus?: TelemetryStreamStatus;
@@ -38,9 +38,17 @@ interface MonitorPageProps {
 }
 
 const FALLBACK_PUBLIC_DASHBOARDS: Record<
-  'campus-energy' | 'ev-operations' | 'system-health',
+  'ai-observability' | 'campus-energy' | 'ev-operations' | 'system-health',
   PublicDashboardDescriptor
 > = {
+  'ai-observability': {
+    id: 'ai-observability',
+    title: 'AI Observability',
+    category: 'LLMOps & AI',
+    description:
+      'AI Engine request performance, provider-reported token usage, resource utilization, model availability, operations summary, and simulated optimization impact.',
+    publicPath: '/public-dashboards/e1900004000040008000000000000004?kiosk&theme=dark',
+  },
   'campus-energy': {
     id: 'campus-energy',
     title: 'Campus Energy',
@@ -69,6 +77,7 @@ const FALLBACK_PUBLIC_DASHBOARDS: Record<
 
 const MONITOR_TABS: Array<{ id: MonitorTabId; label: string }> = [
   { id: 'system-health', label: 'System Health' },
+  { id: 'ai-observability', label: 'AI Observability' },
   { id: 'campus-energy', label: 'Campus Energy' },
   { id: 'ev-operations', label: 'EV Operations' },
   { id: 'twin', label: 'Live Twin & EV' },
@@ -252,7 +261,9 @@ export function MonitorPage({
       ? evSim.vehicles.find((v) => v.vehicleId === selectedVehicleId) ?? null
       : null;
 
-  const resolveDescriptor = (id: 'campus-energy' | 'ev-operations' | 'system-health'): PublicDashboardDescriptor =>
+  const resolveDescriptor = (
+    id: 'ai-observability' | 'campus-energy' | 'ev-operations' | 'system-health',
+  ): PublicDashboardDescriptor =>
     dashboardsQuery.data?.publicDashboards?.find((d) => d.id === id) ?? FALLBACK_PUBLIC_DASHBOARDS[id];
 
   const toggleFullscreen = async () => {
@@ -285,7 +296,10 @@ export function MonitorPage({
   };
 
   const isGrafanaTab =
-    activeTab === 'campus-energy' || activeTab === 'ev-operations' || activeTab === 'system-health';
+    activeTab === 'ai-observability' ||
+    activeTab === 'campus-energy' ||
+    activeTab === 'ev-operations' ||
+    activeTab === 'system-health';
   const activeDescriptor = isGrafanaTab ? resolveDescriptor(activeTab) : null;
   const grafanaEmbed = activeDescriptor
     ? resolveGrafanaEmbedState(activeDescriptor, dashboardsQuery.data)
@@ -695,7 +709,7 @@ export function MonitorPage({
         </div>
       )}
 
-      {/* Tabs 2–4: Public-Safe Grafana OSS Dashboards + Compact Expandable System Readiness */}
+      {/* Tabs 2–5: Public-Safe Grafana OSS Dashboards + Compact Expandable System Readiness */}
       {activeTab === 'system-health' ? (
         <div className="flex min-h-0 w-full min-w-0 max-w-full flex-1 flex-col" data-testid="monitor-panel-system-health">
           <div className="eiq-status-dark shrink-0">
@@ -716,6 +730,11 @@ export function MonitorPage({
             catalog={dashboardsQuery.data}
             isLoading={dashboardsQuery.isLoading}
             onRetry={() => void dashboardsQuery.refetch()}
+            iframeMinHeightClassName={
+              activeTab === 'ai-observability'
+                ? 'min-h-[calc(100dvh-120px)] md:min-h-[1440px]'
+                : undefined
+            }
           />
         )
       )}

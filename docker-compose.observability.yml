@@ -6,7 +6,7 @@
 # - Preserves existing open-webui on port 3000 (Grafana binds strictly to 127.0.0.1:3001).
 # - postgres-exporter uses passwordless DATA_SOURCE_NAME + UID-65534 0600 PGPASSFILE (zero plaintext passwords in DSN logs).
 # - postgres-exporter-init idempotently reconciles the least-privilege pg_monitor role on fresh or existing volumes.
-# - Grafana uses native dark theme (`GF_USERS_DEFAULT_THEME=dark`) for embedded dashboards and publishes ONLY the 3 curated
+# - Grafana uses native dark theme (`GF_USERS_DEFAULT_THEME=dark`) for embedded dashboards and publishes ONLY the 4 curated
 #   public-safe dashboards using 32-char lowercase hex access tokens.
 # - Administrative Grafana UI, Explore, datasource proxy, and 4 internal runtime dashboards remain private
 #   (`GF_AUTH_ANONYMOUS_ENABLED=false`).

@@ -61,6 +61,13 @@ public class ObservabilityDashboardsController {
                     "Platform SLA",
                     "Service availability, telemetry freshness, aggregate throughput/p95 latency, and active session concurrency.",
                     "/public-dashboards/e1900003000040008000000000000003?kiosk&theme=dark"
+            ),
+            new PublicDashboardDescriptor(
+                    "ai-observability",
+                    "AI Observability",
+                    "LLMOps & AI",
+                    "AI Engine request performance, provider-reported token usage, resource utilization, model availability, operations summary, and simulated optimization impact.",
+                    "/public-dashboards/e1900004000040008000000000000004?kiosk&theme=dark"
             )
     );
 

@@ -70,4 +70,5 @@ enable_public_dashboard() {
 enable_public_dashboard "energyiq-campus-energy" "e1900001-0000-4000-8000-000000000001" "e1900001000040008000000000000001"
 enable_public_dashboard "energyiq-ev-operations" "e1900002-0000-4000-8000-000000000002" "e1900002000040008000000000000002"
 enable_public_dashboard "energyiq-system-health" "e1900003-0000-4000-8000-000000000003" "e1900003000040008000000000000003"
-echo "All three curated public Grafana dashboards verified active."
+enable_public_dashboard "energyiq-ai-observability" "e1900004-0000-4000-8000-000000000004" "e1900004000040008000000000000004"
+echo "All four curated public Grafana dashboards verified active."

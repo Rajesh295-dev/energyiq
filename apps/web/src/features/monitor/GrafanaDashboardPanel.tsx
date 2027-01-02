@@ -27,7 +27,10 @@ export function GrafanaDashboardPanel({
   onRetry,
   iframeMinHeightClassName = 'min-h-[calc(100dvh-120px)] lg:min-h-0',
 }: GrafanaDashboardPanelProps) {
-  const { isCloudMode, baseUrl, embedUrl, available } = resolveGrafanaEmbedState(descriptor, catalog);
+  const { isCloudMode, baseUrl, embedUrl, available, notProvisioned } = resolveGrafanaEmbedState(
+    descriptor,
+    catalog,
+  );
 
   if (isLoading && !catalog) {
     return (
@@ -97,18 +100,24 @@ export function GrafanaDashboardPanel({
             </button>
           </div>
           <h2 className="text-sm font-bold text-[var(--mon-ink)]">
-            {isCloudMode
-              ? `${descriptor.title} is not provisioned in cloud staging`
-              : `Start Prometheus & Grafana OSS to stream ${descriptor.title}`}
+            {notProvisioned
+              ? `${descriptor.title} is not yet enabled on the running backend`
+              : isCloudMode
+                ? `${descriptor.title} is not provisioned in cloud staging`
+                : `Start Prometheus & Grafana OSS to stream ${descriptor.title}`}
           </h2>
           <p className="text-xs text-[var(--mon-ink-secondary)]">
-            {isCloudMode
-              ? 'Prometheus and Grafana OSS are intentionally omitted from the zero-cost cloud staging footprint. Interactive campus energy telemetry, 26-port EV operations, and browser-local 3D diagnostics remain active in Live Twin & EV and 3D Renderer.'
-              : descriptor.description}
+            {notProvisioned
+              ? 'Grafana is reachable, but this dashboard is not registered in the active /api/v1/system/dashboards catalog yet. Rebuild ai-engine/core-api and re-run grafana-public-init so visitors never hit the Grafana login screen.'
+              : isCloudMode
+                ? 'Prometheus and Grafana OSS are intentionally omitted from the zero-cost cloud staging footprint. Interactive campus energy telemetry, 26-port EV operations, and browser-local 3D diagnostics remain active in Live Twin & EV and 3D Renderer.'
+                : descriptor.description}
           </p>
           {!isCloudMode && (
             <pre className="overflow-x-auto rounded border border-[var(--mon-border)] bg-[var(--mon-bg)] p-2.5 text-[11px] text-[var(--mon-ink)]">
-              docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d
+              {notProvisioned
+                ? 'docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d --build ai-engine core-api && docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d --force-recreate grafana-public-init'
+                : 'docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d'}
             </pre>
           )}
         </div>

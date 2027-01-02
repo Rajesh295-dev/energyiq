@@ -1,0 +1,1559 @@
+{
+  "uid": "energyiq-ai-observability",
+  "title": "EnergyIQ — AI Observability",
+  "description": "Public-safe LLMOps and AI Engine operational analytics. Default graph window is 1 hour (5s refresh) with a separately labeled 24-hour summary row. Distinguishes configured capability from last used execution mode, user requests from internal tool/ML ops, and LLM inference success from deterministic fallback. Zero prompts, responses, credentials, or PII exposed.",
+  "tags": [
+    "energyiq",
+    "public",
+    "ai-observability",
+    "llmops"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 3,
+  "refresh": "5s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "editable": false,
+  "panels": [
+    {
+      "id": 20,
+      "type": "stat",
+      "title": "Active Model",
+      "description": "Configured active model from runtime telemetry (shows Last Used below if different).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "energyiq-prometheus"
+      },
+      "gridPos": { "x": 0, "y": 0, "w": 4, "h": 2 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "energyiq_ai_runtime_info{job=\"ai-engine\"}",
+          "legendFormat": "{{model_display_name}} · {{model_developer}}",
+          "instant": true
+        },
+        {
+          "refId": "B",
+          "expr": "energyiq_ai_last_inference_info{job=\"ai-engine\"} unless on (model) energyiq_ai_runtime_info{job=\"ai-engine\"}",
+          "legendFormat": "Last: {{model_display_name}}",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Unavailable",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [{ "color": "#58a6ff", "value": null }]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "orientation": "vertical",
+        "textMode": "name",
+        "colorMode": "value",
+        "graphMode": "none",
+        "text": { "titleSize": 11, "valueSize": 13 }
+      }
+    },
+    {
+      "id": 21,
+      "type": "stat",
+      "title": "Provider · Tier",
+      "description": "Configured inference provider and billing tier. Free Tier actual billed expense is $0.00.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "energyiq-prometheus"
+      },
+      "gridPos": { "x": 4, "y": 0, "w": 4, "h": 2 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "energyiq_ai_runtime_info{job=\"ai-engine\"}",
+          "legendFormat": "{{provider}} · {{billing_tier}}",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Unavailable",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [{ "color": "#a78bfa", "value": null }]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "orientation": "vertical",
+        "textMode": "name",
+        "colorMode": "value",
+        "graphMode": "none",
+        "text": { "titleSize": 11, "valueSize": 13 }
+      }
+    },
+    {
+      "id": 22,
+      "type": "stat",
+      "title": "Capable Mode",
+      "description": "Configured backend Advisor transport capability (distinct from the actual mode used by the most recent request).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "energyiq-prometheus"
+      },
+      "gridPos": { "x": 8, "y": 0, "w": 4, "h": 2 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "energyiq_ai_runtime_info{job=\"ai-engine\"}",
+          "legendFormat": "{{inference_mode}}",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Unavailable",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [{ "color": "#8b949e", "value": null }]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "orientation": "vertical",
+        "textMode": "name",
+        "colorMode": "value",
+        "graphMode": "none",
+        "text": { "titleSize": 11, "valueSize": 13 }
+      }
+    },
+    {
+      "id": 23,
+      "type": "stat",
+      "title": "Last Used Mode",
+      "description": "Actual execution mode recorded on the most recent successful LLM inference (Non-streaming vs Streaming). Default UI mode is Non-streaming.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "energyiq-prometheus"
+      },
+      "gridPos": { "x": 12, "y": 0, "w": 4, "h": 2 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "energyiq_ai_last_inference_info{job=\"ai-engine\"}",
+          "legendFormat": "{{inference_mode}}",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Awaiting call",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "#8b949e", "value": null },
+              { "color": "#67e8f9", "value": 1 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "orientation": "vertical",
+        "textMode": "name",
+        "colorMode": "value",
+        "graphMode": "none",
+        "text": { "titleSize": 11, "valueSize": 13 }
+      }
+    },
+    {
+      "id": 24,
+      "type": "stat",
+      "title": "Last Success",
+      "description": "Elapsed time since the most recent successful AI operation or LLM completion.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "energyiq-prometheus"
+      },
+      "gridPos": { "x": 16, "y": 0, "w": 4, "h": 2 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(time() - energyiq_ai_last_success_timestamp_seconds{job=\"ai-engine\"}) and on() (energyiq_ai_last_success_timestamp_seconds{job=\"ai-engine\"} > 0)",
+          "legendFormat": "Age",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "dtdurations",
+          "decimals": 0,
+          "noValue": "No calls yet",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "#8b949e", "value": null },
+              { "color": "#3fb950", "value": 0 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "orientation": "vertical",
+        "textMode": "value",
+        "colorMode": "value",
+        "graphMode": "none",
+        "text": { "titleSize": 11, "valueSize": 13 }
+      }
+    },
+    {
+      "id": 25,
+      "type": "stat",
+      "title": "Provider Status",
+      "description": "Outcome of the most recent real upstream LLM call. Untested until a real request runs (API key presence never marks it Healthy).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "energyiq-prometheus"
+      },
+      "gridPos": { "x": 20, "y": 0, "w": 4, "h": 2 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "energyiq_ai_provider_last_call_success{job=\"ai-engine\"}",
+          "legendFormat": "{{provider}}",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Untested",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": { "text": "Degraded", "color": "red" },
+                "1": { "text": "Healthy", "color": "green" }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "#8b949e", "value": null },
+              { "color": "red", "value": 0 },
+              { "color": "green", "value": 1 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "orientation": "horizontal",
+        "textMode": "value",
+        "colorMode": "value",
+        "graphMode": "none",
+        "text": { "titleSize": 11, "valueSize": 13 }
+      }
+    },
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "AI Ops (Range)",
+      "description": "Range-accurate increase across container restarts. Distinguishes User queries (AI Advisor prompts) from Total AI Ops (includes internal Forecast, Anomaly, and Optimization tool calls).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "energyiq-prometheus"
+      },
+      "gridPos": { "x": 0, "y": 2, "w": 4, "h": 3 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(increase(energyiq_ai_operations_total{job=\"ai-engine\",operation=\"advisor\"}[$__range])) or vector(0)",
+          "legendFormat": "User",
+          "instant": true
+        },
+        {
+          "refId": "B",
+          "expr": "sum(increase(energyiq_ai_operations_total{job=\"ai-engine\"}[$__range])) or vector(0)",
+          "legendFormat": "Total",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "noValue": "0",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "#8b949e", "value": null },
+              { "color": "#58a6ff", "value": 0.5 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "orientation": "horizontal",
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "graphMode": "none",
+        "text": { "titleSize": 11, "valueSize": 16 }
+      }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "p95 Latency",
+      "description": "95th percentile execution latency across all AI operations over the selected range (refined histogram buckets).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "energyiq-prometheus"
+      },
+      "gridPos": { "x": 4, "y": 2, "w": 4, "h": 3 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "1000 * histogram_quantile(0.95, sum by (le) (rate(energyiq_ai_operation_duration_seconds_bucket{job=\"ai-engine\"}[$__range])))",
+          "legendFormat": "p95",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "decimals": 0,
+          "noValue": "No calls",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "#8b949e", "value": null },
+              { "color": "green", "value": 0 },
+              { "color": "orange", "value": 1500 },
+              { "color": "red", "value": 4000 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "orientation": "vertical",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none"
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "LLM vs App Rate",
+      "description": "Separates real upstream LLM inference success (LLM OK, excludes 429/timeout/fallback) from overall application availability (App OK, includes grounded deterministic fallback).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "energyiq-prometheus"
+      },
+      "gridPos": { "x": 8, "y": 2, "w": 4, "h": 3 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "100 * (sum(increase(energyiq_ai_llm_calls_total{job=\"ai-engine\",outcome=\"success\"}[$__range])) or vector(0)) / (sum(increase(energyiq_ai_llm_calls_total{job=\"ai-engine\"}[$__range])) > 0)",
+          "legendFormat": "LLM OK",
+          "instant": true
+        },
+        {
+          "refId": "B",
+          "expr": "100 * (sum(increase(energyiq_ai_operations_total{job=\"ai-engine\",status=~\"success|fallback\"}[$__range])) or vector(0)) / (sum(increase(energyiq_ai_operations_total{job=\"ai-engine\"}[$__range])) > 0)",
+          "legendFormat": "App OK",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 1,
+          "noValue": "No calls",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "#8b949e", "value": null },
+              { "color": "red", "value": 0 },
+              { "color": "orange", "value": 80 },
+              { "color": "green", "value": 95 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "orientation": "horizontal",
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "graphMode": "none",
+        "text": { "titleSize": 10, "valueSize": 14 }
+      }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Tokens (Range)",
+      "description": "Provider-reported input + output tokens over the selected time range (matches Est. Equiv. Cost window; handles restarts via increase()). Cached tokens are a subset of input and are NOT double-counted.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "energyiq-prometheus"
+      },
+      "gridPos": { "x": 12, "y": 2, "w": 4, "h": 3 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(increase(energyiq_ai_llm_tokens_total{job=\"ai-engine\",type=~\"input|output\"}[$__range]))",
+          "legendFormat": "Tokens",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 1,
+          "noValue": "No tokens",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "#8b949e", "value": null },
+              { "color": "#a78bfa", "value": 0.1 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "orientation": "vertical",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none"
+      }
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Gen Speed (tok/s)",
+      "description": "Throughput-weighted output tokens/sec from provider-reported usage and call duration over the selected range.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "energyiq-prometheus"
+      },
+      "gridPos": { "x": 16, "y": 2, "w": 4, "h": 3 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(energyiq_ai_llm_tokens_total{job=\"ai-engine\",type=\"output\"}[$__range])) / (sum(rate(energyiq_ai_llm_call_duration_seconds_sum{job=\"ai-engine\"}[$__range])) > 0)",
+          "legendFormat": "tok/s",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 1,
+          "noValue": "No calls",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "#8b949e", "value": null },
+              { "color": "#67e8f9", "value": 0.1 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "orientation": "vertical",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none"
+      }
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "Est. Equiv. Cost",
+      "description": "Estimated equivalent paid API cost over the selected range (same window as Tokens). NOT actual billed expense (GroqCloud Free Tier = $0.00 billed). Uncached input $0.17/1M, cached input $0.09/1M, output $0.36/1M (verified 2027-01-02 at console.groq.com/docs/models).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "energyiq-prometheus"
+      },
+      "gridPos": { "x": 20, "y": 2, "w": 4, "h": 3 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(increase(energyiq_ai_llm_equivalent_cost_usd_total{job=\"ai-engine\"}[$__range]))",
+          "legendFormat": "Equivalent USD",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "decimals": 6,
+          "noValue": "N/A",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "#8b949e", "value": null },
+              { "color": "#67e8f9", "value": 0.000001 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "orientation": "vertical",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none"
+      }
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Token Consumption Over Time",
+      "description": "Stacked provider-reported input and output tokens per minute (5m rate).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "energyiq-prometheus"
+      },
+      "gridPos": { "x": 0, "y": 5, "w": 12, "h": 7 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "60 * sum(rate(energyiq_ai_llm_tokens_total{job=\"ai-engine\",type=\"input\"}[5m]))",
+          "legendFormat": "Input tokens/min"
+        },
+        {
+          "refId": "B",
+          "expr": "60 * sum(rate(energyiq_ai_llm_tokens_total{job=\"ai-engine\",type=\"output\"}[5m]))",
+          "legendFormat": "Output tokens/min"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "No token data in range",
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 1,
+            "fillOpacity": 70,
+            "stacking": { "mode": "normal", "group": "tokens" }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "Input tokens/min" },
+            "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#58a6ff" } }]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Output tokens/min" },
+            "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#a78bfa" } }]
+          }
+        ]
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom" },
+        "tooltip": { "mode": "multi" }
+      }
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Inference Latency (p50, p95, p99)",
+      "description": "Histogram quantiles across AI operations (5m rolling window, refined buckets from 5ms to 15s).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "energyiq-prometheus"
+      },
+      "gridPos": { "x": 12, "y": 5, "w": 12, "h": 7 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "1000 * histogram_quantile(0.50, sum by (le) (rate(energyiq_ai_operation_duration_seconds_bucket{job=\"ai-engine\"}[5m])))",
+          "legendFormat": "p50"
+        },
+        {
+          "refId": "B",
+          "expr": "1000 * histogram_quantile(0.95, sum by (le) (rate(energyiq_ai_operation_duration_seconds_bucket{job=\"ai-engine\"}[5m])))",
+          "legendFormat": "p95"
+        },
+        {
+          "refId": "C",
+          "expr": "1000 * histogram_quantile(0.99, sum by (le) (rate(energyiq_ai_operation_duration_seconds_bucket{job=\"ai-engine\"}[5m])))",
+          "legendFormat": "p99"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "noValue": "No latency data in range",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10
+          }
+        },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "p50" },
+            "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#3fb950" } }]
+          },
+          {
+            "matcher": { "id": "byName", "options": "p95" },
+            "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#ff9830" } }]
+          },
+          {
+            "matcher": { "id": "byName", "options": "p99" },
+            "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#f85149" } }]
+          }
+        ]
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom" },
+        "tooltip": { "mode": "multi" }
+      }
+    },
+    {
+      "id": 9,
+      "type": "piechart",
+      "title": "Token Distribution (Range)",
+      "description": "Input vs output token share over the selected range (excludes cached subset to avoid double-counting).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "energyiq-prometheus"
+      },
+      "gridPos": { "x": 0, "y": 12, "w": 12, "h": 7 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (type) (increase(energyiq_ai_llm_tokens_total{job=\"ai-engine\",type=~\"input|output\"}[$__range]))",
+          "legendFormat": "{{type}}",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "noValue": "No tokens in range"
+        },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "input" },
+            "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#58a6ff" } }]
+          },
+          {
+            "matcher": { "id": "byName", "options": "output" },
+            "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#a78bfa" } }]
+          }
+        ]
+      },
+      "options": {
+        "pieType": "donut",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "legend": { "displayMode": "table", "placement": "right", "values": ["value", "percent"] },
+        "displayLabels": ["percent"]
+      }
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "AI Engine Resources (CPU & RAM)",
+      "description": "Measured AI Engine process CPU utilization (1m rate, %) and resident memory (RSS bytes).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "energyiq-prometheus"
+      },
+      "gridPos": { "x": 12, "y": 12, "w": 12, "h": 7 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "100 * sum(rate(process_cpu_seconds_total{job=\"ai-engine\"}[1m]))",
+          "legendFormat": "CPU %"
+        },
+        {
+          "refId": "B",
+          "expr": "sum(process_resident_memory_bytes{job=\"ai-engine\"})",
+          "legendFormat": "Memory (RSS)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 12
+          }
+        },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "CPU %" },
+            "properties": [
+              { "id": "unit", "value": "percent" },
+              { "id": "custom.axisPlacement", "value": "left" },
+              { "id": "color", "value": { "mode": "fixed", "fixedColor": "#3fb950" } }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Memory (RSS)" },
+            "properties": [
+              { "id": "unit", "value": "bytes" },
+              { "id": "custom.axisPlacement", "value": "right" },
+              { "id": "color", "value": { "mode": "fixed", "fixedColor": "#58a6ff" } }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom" },
+        "tooltip": { "mode": "multi" }
+      }
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Token Usage by Model",
+      "description": "Range-accurate provider-reported tokens per model (input + output; handles restarts).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "energyiq-prometheus"
+      },
+      "gridPos": { "x": 0, "y": 19, "w": 6, "h": 8 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (model) (increase(energyiq_ai_llm_tokens_total{job=\"ai-engine\",type=~\"input|output\"}[$__range]))",
+          "legendFormat": "{{model}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "noValue": "No tokens in range",
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 15 }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom" },
+        "tooltip": { "mode": "multi" }
+      }
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "Throughput & Errors",
+      "description": "AI operations throughput (req/s) alongside error/timeout/busy, deterministic fallback, stream error/cancel, and Advisor HTTP 4xx/5xx rates.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "energyiq-prometheus"
+      },
+      "gridPos": { "x": 6, "y": 19, "w": 6, "h": 8 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(energyiq_ai_operations_total{job=\"ai-engine\"}[1m]))",
+          "legendFormat": "Throughput (req/s)"
+        },
+        {
+          "refId": "B",
+          "expr": "sum(rate(energyiq_ai_operations_total{job=\"ai-engine\",status=~\"error|timeout|busy\"}[1m]))",
+          "legendFormat": "Errors/Timeouts"
+        },
+        {
+          "refId": "C",
+          "expr": "sum(rate(energyiq_ai_operations_total{job=\"ai-engine\",status=\"fallback\"}[1m]))",
+          "legendFormat": "Fallbacks"
+        },
+        {
+          "refId": "D",
+          "expr": "sum(rate(energyiq_ai_llm_stream_errors_total{job=\"ai-engine\"}[1m]))",
+          "legendFormat": "Stream errors"
+        },
+        {
+          "refId": "E",
+          "expr": "sum(rate(energyiq_ai_http_requests_total{job=\"ai-engine\",path=~\"/api/v1/advisor.*\",status=~\"4..|5..\"}[1m]))",
+          "legendFormat": "Advisor HTTP err"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "noValue": "No requests in range",
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 10 }
+        },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "Throughput (req/s)" },
+            "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#58a6ff" } }]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Errors/Timeouts" },
+            "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#f85149" } }]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Fallbacks" },
+            "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#f0b429" } }]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Stream errors" },
+            "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#ff7b72" } }]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Advisor HTTP err" },
+            "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#da3633" } }]
+          }
+        ]
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom" },
+        "tooltip": { "mode": "multi" }
+      }
+    },
+    {
+      "id": 13,
+      "type": "stat",
+      "title": "Time to First Token",
+      "description": "95th percentile time to first visible content token (TTFT) measured on real SSE streaming completions over the selected range. Displays a mode-aware neutral status when no streaming calls occurred.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "energyiq-prometheus"
+      },
+      "gridPos": { "x": 12, "y": 19, "w": 6, "h": 8 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(1000 * histogram_quantile(0.95, sum by (le) (rate(energyiq_ai_llm_ttft_seconds_bucket{job=\"ai-engine\"}[$__range])))) and on() (sum(increase(energyiq_ai_llm_ttft_seconds_count{job=\"ai-engine\"}[$__range])) > 0)",
+          "legendFormat": "TTFT p95",
+          "instant": true
+        },
+        {
+          "refId": "B",
+          "expr": "(-1 * energyiq_ai_last_inference_info{job=\"ai-engine\",inference_mode=\"Non-streaming\"}) unless on() (sum(increase(energyiq_ai_llm_ttft_seconds_count{job=\"ai-engine\"}[$__range])) > 0)",
+          "legendFormat": "Status",
+          "instant": true
+        },
+        {
+          "refId": "C",
+          "expr": "(-2 * energyiq_ai_runtime_info{job=\"ai-engine\",inference_mode=\"Streaming\"}) unless on() (energyiq_ai_last_inference_info{job=\"ai-engine\",inference_mode=\"Non-streaming\"}) unless on() (sum(increase(energyiq_ai_llm_ttft_seconds_count{job=\"ai-engine\"}[$__range])) > 0)",
+          "legendFormat": "Status",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "decimals": 0,
+          "noValue": "Awaiting first call",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "-1": { "text": "Non-streaming active", "color": "#8b949e" },
+                "-2": { "text": "Awaiting stream call", "color": "#8b949e" }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "#8b949e", "value": null },
+              { "color": "green", "value": 0 },
+              { "color": "orange", "value": 600 },
+              { "color": "red", "value": 1500 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "orientation": "vertical",
+        "textMode": "value",
+        "colorMode": "value",
+        "graphMode": "none",
+        "text": { "valueSize": 22 }
+      }
+    },
+    {
+      "id": 26,
+      "type": "stat",
+      "title": "Model & Mode Identity",
+      "description": "Separates configured capability (Capable) from actual execution mode (Last Used) dynamically from runtime telemetry.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "energyiq-prometheus"
+      },
+      "gridPos": { "x": 18, "y": 19, "w": 6, "h": 4 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "energyiq_ai_runtime_info{job=\"ai-engine\"}",
+          "legendFormat": "Model: {{model_display_name}}",
+          "instant": true
+        },
+        {
+          "refId": "B",
+          "expr": "energyiq_ai_runtime_info{job=\"ai-engine\"}",
+          "legendFormat": "Dev: {{model_developer}}",
+          "instant": true
+        },
+        {
+          "refId": "C",
+          "expr": "energyiq_ai_runtime_info{job=\"ai-engine\"}",
+          "legendFormat": "Capable: {{inference_mode}}",
+          "instant": true
+        },
+        {
+          "refId": "D",
+          "expr": "energyiq_ai_last_inference_info{job=\"ai-engine\"}",
+          "legendFormat": "Last Used: {{inference_mode}}",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Unavailable",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [{ "color": "#58a6ff", "value": null }]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "orientation": "horizontal",
+        "textMode": "name",
+        "colorMode": "value",
+        "graphMode": "none",
+        "text": { "titleSize": 10, "valueSize": 11 }
+      }
+    },
+    {
+      "id": 14,
+      "type": "stat",
+      "title": "Connectivity & Artifacts",
+      "description": "Distinguishes configured credentials from verified live connectivity (real upstream calls), plus inactive local Ollama (gray), fallback, and ML artifact footprint.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "energyiq-prometheus"
+      },
+      "gridPos": { "x": 18, "y": 23, "w": 6, "h": 4 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "energyiq_ai_provider_last_call_success{job=\"ai-engine\",provider=\"groq\"}",
+          "legendFormat": "Connectivity",
+          "instant": true
+        },
+        {
+          "refId": "B",
+          "expr": "energyiq_ai_provider_configured{job=\"ai-engine\",provider=\"groq\"}",
+          "legendFormat": "Groq Key",
+          "instant": true
+        },
+        {
+          "refId": "C",
+          "expr": "energyiq_ai_provider_configured{job=\"ai-engine\",provider=\"ollama\"}",
+          "legendFormat": "Local Ollama",
+          "instant": true
+        },
+        {
+          "refId": "D",
+          "expr": "energyiq_ai_provider_configured{job=\"ai-engine\",provider=\"deterministic\"}",
+          "legendFormat": "Fallback",
+          "instant": true
+        },
+        {
+          "refId": "E",
+          "expr": "energyiq_ai_models_artifact_bytes{job=\"ai-engine\"}",
+          "legendFormat": "ML Artifacts",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Untested",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": { "text": "OFF", "color": "#8b949e" },
+                "1": { "text": "UP", "color": "green" }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "#8b949e", "value": null },
+              { "color": "green", "value": 1 }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "Connectivity" },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": { "text": "FAIL", "color": "red" },
+                      "1": { "text": "Healthy", "color": "green" }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Groq Key" },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": { "text": "MISSING", "color": "#8b949e" },
+                      "1": { "text": "SET", "color": "#58a6ff" }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "ML Artifacts" },
+            "properties": [
+              { "id": "unit", "value": "bytes" },
+              { "id": "mappings", "value": [] },
+              { "id": "color", "value": { "mode": "fixed", "fixedColor": "#58a6ff" } }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "orientation": "horizontal",
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "graphMode": "none",
+        "text": { "titleSize": 10, "valueSize": 11 }
+      }
+    },
+    {
+      "id": 15,
+      "type": "table",
+      "title": "AI Operations Summary (Selected Range)",
+      "description": "Range-accurate breakdown separating User requests (AI Advisor prompts) from internal/direct ML tool operations (Demand/Solar Forecasting, Anomaly Detection, Energy Optimization). App Success includes grounded deterministic fallbacks; Fallback % shows degraded-LLM share.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "energyiq-prometheus"
+      },
+      "gridPos": { "x": 0, "y": 27, "w": 24, "h": 8 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (operation) (increase(energyiq_ai_operations_total{job=\"ai-engine\"}[$__range])) > 0",
+          "format": "table",
+          "instant": true
+        },
+        {
+          "refId": "B",
+          "expr": "1000 * (sum by (operation) (rate(energyiq_ai_operation_duration_seconds_sum{job=\"ai-engine\"}[$__range])) / (sum by (operation) (rate(energyiq_ai_operation_duration_seconds_count{job=\"ai-engine\"}[$__range])) > 0))",
+          "format": "table",
+          "instant": true
+        },
+        {
+          "refId": "C",
+          "expr": "100 * ((sum by (operation) (increase(energyiq_ai_operations_total{job=\"ai-engine\",status=~\"success|fallback\"}[$__range])) or vector(0)) / (sum by (operation) (increase(energyiq_ai_operations_total{job=\"ai-engine\"}[$__range])) > 0))",
+          "format": "table",
+          "instant": true
+        },
+        {
+          "refId": "D",
+          "expr": "100 * ((sum by (operation) (increase(energyiq_ai_operations_total{job=\"ai-engine\",status=\"fallback\"}[$__range])) or (0 * sum by (operation) (increase(energyiq_ai_operations_total{job=\"ai-engine\"}[$__range])))) / (sum by (operation) (increase(energyiq_ai_operations_total{job=\"ai-engine\"}[$__range])) > 0))",
+          "format": "table",
+          "instant": true
+        },
+        {
+          "refId": "E",
+          "expr": "(((sum by (operation) (increase(energyiq_ai_operations_total{job=\"ai-engine\",status=~\"success|fallback\"}[$__range])) or vector(0)) / (sum by (operation) (increase(energyiq_ai_operations_total{job=\"ai-engine\"}[$__range])) > 0)) >= bool 0.9)",
+          "format": "table",
+          "instant": true
+        }
+      ],
+      "transformations": [
+        { "id": "joinByField", "options": { "byField": "operation", "mode": "outer" } },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time 1": true,
+              "Time 2": true,
+              "Time 3": true,
+              "Time 4": true,
+              "Time 5": true,
+              "Time": true
+            },
+            "renameByName": {
+              "operation": "Operation",
+              "Value #A": "Requests",
+              "Value #B": "Avg Latency",
+              "Value #C": "App Success (%)",
+              "Value #D": "Fallback (%)",
+              "Value #E": "Status"
+            },
+            "indexByName": {
+              "operation": 0,
+              "Value #A": 1,
+              "Value #B": 2,
+              "Value #C": 3,
+              "Value #D": 4,
+              "Value #E": 5
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "—",
+          "custom": { "align": "left" }
+        },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "Operation" },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "anomalies": { "text": "Anomaly Detection (Tool/ML)" },
+                      "advisor": { "text": "AI Advisor (User Query)" },
+                      "forecast_demand": { "text": "Demand Forecasting (Tool/ML)" },
+                      "forecast_solar": { "text": "Solar Forecasting (Tool/ML)" },
+                      "optimize": { "text": "Energy Optimization (Tool/ML)" }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Requests" },
+            "properties": [
+              { "id": "unit", "value": "short" },
+              { "id": "decimals", "value": 0 }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Avg Latency" },
+            "properties": [
+              { "id": "unit", "value": "ms" },
+              { "id": "decimals", "value": 1 }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "App Success (%)" },
+            "properties": [
+              { "id": "unit", "value": "percent" },
+              { "id": "decimals", "value": 1 }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Fallback (%)" },
+            "properties": [
+              { "id": "unit", "value": "percent" },
+              { "id": "decimals", "value": 1 }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Status" },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": { "text": "DEGRADED", "color": "orange" },
+                      "1": { "text": "OK", "color": "green" }
+                    }
+                  }
+                ]
+              },
+              { "id": "custom.displayMode", "value": "color-text" }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "footer": { "show": false }
+      }
+    },
+    {
+      "id": 16,
+      "type": "stat",
+      "title": "Energy Savings (Latest)",
+      "description": "SIMULATED / OPTIMIZED_RECOMMENDATION: grid import delta (baseline minus optimized kWh) on latest comparable solve. Negative values are physically legitimate when 90% BESS round-trip conversion losses exceed avoided import.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "energyiq-prometheus"
+      },
+      "gridPos": { "x": 0, "y": 35, "w": 6, "h": 4 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "energyiq_ai_optimization_last_energy_savings_kwh{job=\"ai-engine\"} and on() (energyiq_ai_operations_total{job=\"ai-engine\",operation=\"optimize\",status=\"success\"} > 0)",
+          "legendFormat": "kWh",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "kwatth",
+          "decimals": 1,
+          "noValue": "Awaiting optimization",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "#8b949e", "value": null },
+              { "color": "#f59e0b", "value": -1000000 },
+              { "color": "#3fb950", "value": 0 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "orientation": "vertical",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none"
+      }
+    },
+    {
+      "id": 17,
+      "type": "stat",
+      "title": "Cost Savings (Latest)",
+      "description": "SIMULATED / OPTIMIZED_RECOMMENDATION: estimated tariff cost delta (baseline minus optimized USD) on latest comparable solve.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "energyiq-prometheus"
+      },
+      "gridPos": { "x": 6, "y": 35, "w": 6, "h": 4 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "energyiq_ai_optimization_last_savings_currency{job=\"ai-engine\"} and on() (energyiq_ai_operations_total{job=\"ai-engine\",operation=\"optimize\",status=\"success\"} > 0)",
+          "legendFormat": "USD",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "decimals": 2,
+          "noValue": "Awaiting optimization",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "#8b949e", "value": null },
+              { "color": "#f85149", "value": -1000000 },
+              { "color": "#3fb950", "value": 0 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "orientation": "vertical",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none"
+      }
+    },
+    {
+      "id": 18,
+      "type": "stat",
+      "title": "Peak Reduction (Latest)",
+      "description": "SIMULATED / OPTIMIZED_RECOMMENDATION: peak grid import reduction (baseline minus optimized kW) on latest comparable solve.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "energyiq-prometheus"
+      },
+      "gridPos": { "x": 12, "y": 35, "w": 6, "h": 4 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "energyiq_ai_optimization_last_peak_reduction_kw{job=\"ai-engine\"} and on() (energyiq_ai_operations_total{job=\"ai-engine\",operation=\"optimize\",status=\"success\"} > 0)",
+          "legendFormat": "kW",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "kwatt",
+          "decimals": 1,
+          "noValue": "Awaiting optimization",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "#8b949e", "value": null },
+              { "color": "#f85149", "value": -1000000 },
+              { "color": "#67e8f9", "value": 0 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "orientation": "vertical",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none"
+      }
+    },
+    {
+      "id": 19,
+      "type": "stat",
+      "title": "Recommendations (Range)",
+      "description": "Optimization schedules and Advisor action proposals generated over the selected range (SIMULATED).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "energyiq-prometheus"
+      },
+      "gridPos": { "x": 18, "y": 35, "w": 6, "h": 4 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(increase(energyiq_ai_recommendations_total{job=\"ai-engine\"}[$__range])) or vector(0)",
+          "legendFormat": "Recommendations",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "noValue": "0",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "#8b949e", "value": null },
+              { "color": "#a78bfa", "value": 0.5 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "orientation": "vertical",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none"
+      }
+    },
+    {
+      "id": 27,
+      "type": "stat",
+      "title": "User Queries (24h)",
+      "description": "Rolling 24-hour Advisor user prompt volume (handles container restarts via increase([24h])). Independent of the 1h default graph window.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "energyiq-prometheus"
+      },
+      "gridPos": { "x": 0, "y": 39, "w": 6, "h": 3 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(increase(energyiq_ai_operations_total{job=\"ai-engine\",operation=\"advisor\"}[24h])) or vector(0)",
+          "legendFormat": "User Queries",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "noValue": "0",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "#8b949e", "value": null },
+              { "color": "#58a6ff", "value": 0.5 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "orientation": "vertical",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none"
+      }
+    },
+    {
+      "id": 28,
+      "type": "stat",
+      "title": "Total AI Ops (24h)",
+      "description": "Rolling 24-hour total AI operations including internal Advisor tool calls (Forecast, Anomaly, Optimization). Independent of the 1h default graph window.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "energyiq-prometheus"
+      },
+      "gridPos": { "x": 6, "y": 39, "w": 6, "h": 3 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(increase(energyiq_ai_operations_total{job=\"ai-engine\"}[24h])) or vector(0)",
+          "legendFormat": "Total Ops",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "noValue": "0",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "#8b949e", "value": null },
+              { "color": "#58a6ff", "value": 0.5 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "orientation": "vertical",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none"
+      }
+    },
+    {
+      "id": 29,
+      "type": "stat",
+      "title": "Tokens (24h)",
+      "description": "Rolling 24-hour provider-reported input + output tokens (cached subset excluded to avoid double-counting).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "energyiq-prometheus"
+      },
+      "gridPos": { "x": 12, "y": 39, "w": 6, "h": 3 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(increase(energyiq_ai_llm_tokens_total{job=\"ai-engine\",type=~\"input|output\"}[24h]))",
+          "legendFormat": "Tokens 24h",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 1,
+          "noValue": "No tokens",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "#8b949e", "value": null },
+              { "color": "#a78bfa", "value": 0.1 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "orientation": "vertical",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none"
+      }
+    },
+    {
+      "id": 30,
+      "type": "stat",
+      "title": "Est. Cost (24h)",
+      "description": "Rolling 24-hour estimated equivalent paid cost (matches Tokens 24h window). NOT actual billed expense (GroqCloud Free Tier = $0.00 billed).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "energyiq-prometheus"
+      },
+      "gridPos": { "x": 18, "y": 39, "w": 6, "h": 3 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(increase(energyiq_ai_llm_equivalent_cost_usd_total{job=\"ai-engine\"}[24h]))",
+          "legendFormat": "Est. USD 24h",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "decimals": 6,
+          "noValue": "N/A",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "#8b949e", "value": null },
+              { "color": "#67e8f9", "value": 0.000001 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "orientation": "vertical",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none"
+      }
+    }
+  ]
+}

@@ -25,8 +25,16 @@ export function resolveGrafanaEmbedState(
     ((import.meta.env.VITE_GRAFANA_PUBLIC_BASE_URL as string | undefined)?.replace(/\/+$/, '') ?? '');
   const blockedLocalhostInCloud = Boolean(rawBaseUrl && isCloudMode && isLocalhostUrl(rawBaseUrl));
   const baseUrl = blockedLocalhostInCloud ? '' : rawBaseUrl;
+  const catalogIncludesDashboard = Boolean(
+    catalog?.publicDashboards?.some((d) => d.id === descriptor.id),
+  );
+  const notProvisioned = Boolean(
+    catalog?.grafanaReachable && baseUrl && !blockedLocalhostInCloud && !catalogIncludesDashboard,
+  );
   const embedUrl = baseUrl ? `${baseUrl}${descriptor.publicPath}` : '';
-  const available = Boolean(catalog?.grafanaReachable && baseUrl && !blockedLocalhostInCloud);
+  const available = Boolean(
+    catalog?.grafanaReachable && baseUrl && !blockedLocalhostInCloud && catalogIncludesDashboard,
+  );
 
-  return { isCloudMode, baseUrl, embedUrl, available };
+  return { isCloudMode, baseUrl, embedUrl, available, notProvisioned };
 }
